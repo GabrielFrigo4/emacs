@@ -13,15 +13,32 @@
 ;;; ICONS
 ;;; --------------------------------
 
+(defun interface/resolve-nerd-icons-font (&optional frame)
+  "Resolve preferred non-monospace Nerd Font family available on FRAME."
+  (or (and (fboundp 'typography/find-first-font)
+           (typography/find-first-font
+            '("Symbols Nerd Font"
+              "JetBrainsMono Nerd Font Propo"
+              "JetBrainsMono NF"
+              "JetBrainsMono Nerd Font"
+              "Symbols Nerd Font Mono")
+            frame))
+      "Symbols Nerd Font"))
+
 (defun interface/nerd-icons-set-font-a (orig-fn &optional font-family frame)
-  "Run ORIG-FN with FONT-FAMILY only when FRAME is a graphical display."
+  "Run ORIG-FN with non-mono FONT-FAMILY only when FRAME is graphical."
   (let ((target (or frame (selected-frame))))
     (when (and (frame-live-p target) (display-graphic-p target))
-      (funcall orig-fn font-family target))))
+      (let ((resolved (or font-family (interface/resolve-nerd-icons-font target))))
+        (when (boundp 'nerd-icons-font-family)
+          (setq nerd-icons-font-family resolved))
+        (funcall orig-fn resolved target)))))
 
 (use-package nerd-icons
   :ensure (:type git :host github :repo "emacsmirror/nerd-icons" :branch "master")
-  :custom (nerd-icons-scale-factor 1.2)
+  :custom
+  (nerd-icons-font-family "Symbols Nerd Font")
+  (nerd-icons-scale-factor 1.2)
   :config
   (when (fboundp 'nerd-icons-set-font)
     (advice-add 'nerd-icons-set-font :around #'interface/nerd-icons-set-font-a)))
@@ -263,25 +280,30 @@
   :group 'faces)
 
 (defun interface/dashboard-icon (fn name face raw-tty)
-  "Render Nerd Icon via FN for NAME and FACE unless RAW-TTY is non-nil."
+  "Render proportional Nerd Icon via FN for NAME and FACE unless RAW-TTY."
   (if (or raw-tty (not (fboundp fn)))
       ""
-    (funcall fn name :face face :v-adjust 0.0)))
+    (let* ((nerd-icons-scale-factor 1.0)
+           (icon (funcall fn name :v-adjust 0.0))
+           (icon-family (or (bound-and-true-p nerd-icons-font-family)
+                            "Symbols Nerd Font"))
+           (merged `(:family ,icon-family
+                     :height 1.0
+                     :inherit (,face interface/dashboard-button-face))))
+      (propertize icon 'face merged 'font-lock-face merged))))
 
-(defun interface/dashboard-make-button (icon title help action face raw-tty &optional wide-icon)
+(defun interface/dashboard-make-button (icon title help action face raw-tty)
   "Build a clean Dashboard navigator button tuple without square brackets.
-ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
-  (let* ((has-icon (and (not raw-tty) (stringp icon) (not (string-empty-p icon))))
-         (pad-left (if (and has-icon wide-icon) " " ""))
-         (label (if raw-tty title (concat pad-left title " ")))
-         (btn-face (if raw-tty 'dashboard-navigator face)))
-    (list (if raw-tty "" (concat " " icon))
-          label
+ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
+  (let ((btn-face (if raw-tty 'dashboard-navigator face))
+        (pad (if raw-tty "" (propertize " " 'face face))))
+    (list (if raw-tty "" icon)
+          title
           help
           action
           btn-face
-          ""
-          "")))
+          pad
+          pad)))
 
 (defun interface/dashboard-navigator-buttons (&optional frame)
   "Build per-frame navigator buttons rows for Dashboard on FRAME."
@@ -297,7 +319,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
             (lambda (&rest _)
               (when (fboundp 'project-switch-project)
                 (call-interactively #'project-switch-project)))
-            'interface/dashboard-button-face raw-tty t)
+            'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-console" 'font-lock-string-face raw-tty)
             "Aweshell" "Abrir Aweshell"
@@ -305,7 +327,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
               (if (fboundp 'aweshell/toggle)
                   (aweshell/toggle)
                 (eshell)))
-            'interface/dashboard-button-face raw-tty t)
+            'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-monitor" 'font-lock-keyword-face raw-tty)
             "Terminal" "Abrir Terminal"
@@ -313,7 +335,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
               (cond
                ((fboundp 'shell/open-terminal) (call-interactively #'shell/open-terminal))
                ((fboundp 'eat) (call-interactively #'eat))))
-            'interface/dashboard-button-face raw-tty t)
+            'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
             "Antigravity" "Abrir Antigravity"
@@ -321,7 +343,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
                ((fboundp 'agy) (call-interactively #'agy))))
-            'interface/dashboard-button-face raw-tty t)))
+            'interface/dashboard-button-face raw-tty)))
          (os-button
           (cond
            ((and (eq system-type 'windows-nt) (executable-find "wsl.exe"))
@@ -331,7 +353,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
              (lambda (&rest _)
                (when (fboundp 'shell/open-wsl)
                  (call-interactively #'shell/open-wsl)))
-             'interface/dashboard-button-face raw-tty t))
+             'interface/dashboard-button-face raw-tty))
            ((eq system-type 'darwin)
             (interface/dashboard-make-button
              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
@@ -339,7 +361,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
              (lambda (&rest _)
                (when (fboundp 'emacs/open-file-manager)
                  (emacs/open-file-manager)))
-             'interface/dashboard-button-face raw-tty t))
+             'interface/dashboard-button-face raw-tty))
            ((memq system-type '(berkeley-unix gnu/linux))
             (interface/dashboard-make-button
              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_outline" 'font-lock-doc-face raw-tty)
@@ -348,7 +370,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
                (cond
                 ((fboundp 'mandoc) (call-interactively #'mandoc))
                 ((fboundp 'man) (call-interactively #'man))))
-             'interface/dashboard-button-face raw-tty t))))
+             'interface/dashboard-button-face raw-tty))))
          (apps-row
           (delq nil
                 (list
@@ -358,7 +380,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
                   (lambda (&rest _)
                     (when (fboundp 'aweww)
                       (call-interactively #'aweww)))
-                  'interface/dashboard-button-face raw-tty t)
+                  'interface/dashboard-button-face raw-tty)
                  (when (bound-and-true-p notes/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-notebook_outline" 'font-lock-function-name-face raw-tty)
@@ -366,21 +388,21 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
                     (lambda (&rest _)
                       (when (fboundp 'notes/open)
                         (call-interactively #'notes/open)))
-                    'interface/dashboard-button-face raw-tty t))
+                    'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_page_variant_outline" 'font-lock-string-face raw-tty)
                   "Reader" "Abrir Livro (PDF/EPUB/DJVU)"
                   (lambda (&rest _)
                     (when (fboundp 'apps/open-reader)
                       (call-interactively #'apps/open-reader)))
-                  'interface/dashboard-button-face raw-tty t)
+                  'interface/dashboard-button-face raw-tty)
                  os-button
                  (when (bound-and-true-p org-suite/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
                     "Agenda" "Painel do Dia"
                     (lambda (&rest _) (org-agenda nil "d"))
-                    'interface/dashboard-button-face raw-tty t)))))
+                    'interface/dashboard-button-face raw-tty)))))
          (desktop-row
           (when os-wm-p
             (list
@@ -390,21 +412,21 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
               (lambda (&rest _)
                 (when (fboundp 'emacs/os-app-launcher)
                   (emacs/os-app-launcher)))
-              'interface/dashboard-button-face raw-tty t)
+              'interface/dashboard-button-face raw-tty)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
               "Browser" "Navegador Externo"
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-browser)
                   (emacs/open-browser)))
-              'interface/dashboard-button-face raw-tty t)
+              'interface/dashboard-button-face raw-tty)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
               "Files" "Gerenciador de Arquivos"
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-file-manager)
                   (emacs/open-file-manager)))
-              'interface/dashboard-button-face raw-tty t)))))
+              'interface/dashboard-button-face raw-tty)))))
     (delq nil (list core-row apps-row desktop-row))))
 
 (defun interface/dashboard-safe-click (&optional event)
@@ -422,7 +444,10 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
                             (widget-at pt)
                             (and (> pt (point-min))
                                  (or (get-char-property (1- pt) 'button)
-                                     (widget-at (1- pt)))))))
+                                     (widget-at (1- pt))))
+                            (and (< pt (point-max))
+                                 (or (get-char-property (1+ pt) 'button)
+                                     (widget-at (1+ pt)))))))
             (when widget
               (widget-apply-action widget ev)
               t))))

@@ -27,7 +27,11 @@
   "Prioritized list of emoji fallback fonts.")
 
 (defvar typography/symbol-fonts
-  '("Symbols Nerd Font Mono"
+  '("Symbols Nerd Font"
+    "JetBrainsMono Nerd Font Propo"
+    "JetBrainsMono NF"
+    "JetBrainsMono Nerd Font"
+    "Symbols Nerd Font Mono"
     "Noto Sans Symbols"
     "Noto Sans Symbols 2"
     "Symbola")
@@ -122,6 +126,9 @@
           (when-let* ((emoji (typography/find-first-font typography/emoji-fonts target-frame)))
             (set-fontset-font t 'emoji (font-spec :family emoji) target-frame 'prepend))
           (when-let* ((symbol (typography/find-first-font typography/symbol-fonts target-frame)))
+            (when (and (boundp 'nerd-icons-font-family)
+                       (string-match-p "Nerd Font" symbol))
+              (setq nerd-icons-font-family symbol))
             (set-fontset-font t 'symbol (font-spec :family symbol) target-frame 'append)
             (dolist (range '((#xe000 . #xf8ff) (#xf0000 . #xfffff) (#x23fb . #x23fe) #x2b58))
               (set-fontset-font t range (font-spec :family symbol) target-frame 'append))))))))
