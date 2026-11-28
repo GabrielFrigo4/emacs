@@ -99,6 +99,56 @@ With prefix ARG on Windows, launch internal `eat' instead of `wt.exe'."
       (shell/open-windows-terminal default-directory)
     (call-interactively #'eat)))
 
+(defun shell/resolve-antigravity-ide ()
+  "Resolve the Antigravity IDE executable path when installed."
+  (or (executable-find "antigravity-ide")
+      (executable-find "antigravity")
+      (when (eq system-type 'windows-nt)
+        (let ((local-app (getenv "LOCALAPPDATA"))
+              (prog-files (or (getenv "ProgramFiles") (getenv "PROGRAMFILES"))))
+          (seq-find
+           #'file-exists-p
+           (delq nil
+                 (list (when local-app
+                         (expand-file-name "Programs/Antigravity/Antigravity.exe" local-app))
+                       (when local-app
+                         (expand-file-name "Programs/antigravity/Antigravity.exe" local-app))
+                       (when prog-files
+                         (expand-file-name "Antigravity/Antigravity.exe" prog-files)))))))))
+
+(defun shell/open-antigravity (&optional arg)
+  "Open Antigravity IDE on Windows (with CLI fallback) or inline CLI on UNIX.
+With prefix ARG, force the inline CLI session."
+  (interactive "P")
+  (let* ((proj (and (fboundp 'project-current) (project-current nil)))
+         (root (expand-file-name
+                (or (and proj (fboundp 'project-root) (project-root proj))
+                    default-directory))))
+    (if (and (eq system-type 'windows-nt) (not arg))
+        (if-let* ((ide (shell/resolve-antigravity-ide)))
+            (progn
+              (start-process "antigravity-ide" nil ide root)
+              'ide)
+          (shell/open-windows-terminal root "agy")
+          'wt-cli)
+      (when (fboundp 'agy-inline)
+        (call-interactively #'agy-inline))
+      'inline)))
+
+(defun shell/open-wsl (&optional dir)
+  "Open WSL in Windows Terminal at DIR when available."
+  (interactive)
+  (if-let* ((wsl (executable-find "wsl.exe")))
+      (let ((target-dir (expand-file-name (or dir default-directory)))
+            (wt (executable-find "wt.exe")))
+        (if wt
+            (start-process "windows-terminal-wsl" nil wt "-d" target-dir wsl)
+          (let ((default-directory target-dir))
+            (start-process "wsl" nil wsl)))
+        t)
+    (message "WSL (wsl.exe) não encontrado no PATH.")
+    nil))
+
 (defun shell/eat-windows-conhost-command (cols rows cmd-args)
   "Build `conhost.exe' headless ConPTY command for COLS, ROWS, and CMD-ARGS."
   (append (list (or (executable-find "conhost.exe") "conhost.exe")

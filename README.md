@@ -245,7 +245,7 @@ EMACS_NOTES=1 EMACS_ORG_SUITE=0 emacs
 #### 🧩 Engenharia de Subsistemas & Terminal Híbrido no Windows
 
 - **Subsistemas Desacopláveis:** cada funcionalidade em `editor/`, `apps/`, `lang/` e `tools/` opera atrás de chaves (`EMACS_SCROLL`, `EMACS_TREESIT`, `EMACS_LSP`, `EMACS_MINUET`, `EMACS_AI`, `EMACS_EAF`, `EMACS_LATEX`, `EMACS_ORG_SUITE`, `EMACS_NOTES`, `EMACS_CP`). Subsistemas inativos têm **zero efeito colateral** no boot e não criam diretórios forçados em `$HOME`.
-- **Dashboard Limpo (Sem `[ ]`):** botões do navegador em formato de _chips_ sem colchetes, clique blindado contra erros de troca de buffer (`interface/dashboard-safe-click`) e atalhos condicionais por contexto (`Projects`, `Aweshell`, `Terminal`, `Agy`, `Aweww`, `Notes`, além de `Agenda`/`Apps`/`Browser`/`Files` apenas quando ativos).
+- **Dashboard Limpo (Sem `[ ]`):** botões em formato de _chips_ com borda fina uniforme (`1px`), clique restaurado (`interface/dashboard-safe-click` + `dashboard-mouse-1`), e layout em 2 linhas adaptativas: Linha 1 (`Projects`, `Aweshell`, `Terminal`, `Antigravity` abrindo a IDE no Windows com fallback CLI ou `agy-inline` no UNIX) e Linha 2 (`Aweww`, `Notes`, `Reader` em `C-c o R`, mais botão contextual por SO: `WSL` no Windows, `Man` no Linux/FreeBSD, `Finder` no macOS), além de `Agenda` (`EMACS_ORG_SUITE=1`) e `Apps`/`Browser`/`Files` em `EMACS_OS_MODE`.
 - **Terminal no Windows 11 (`shell/open-terminal`):** `aweshell` opera nativamente dentro do Emacs; `C-c E` e `agy*` delegam TUIs pesadas para o **Windows Terminal (`wt.exe`)** por padrão (`shell/windows-prefer-wt`), mantendo o `eat` com desativação defensiva de `PSReadLine` disponível via `C-c C-e` / `C-u C-c E`.
 
 ---

@@ -103,7 +103,33 @@
             (setq test/captured-messages nil)
             (display-warning '(native-compiler) "my-config.el:10:1: Warning: sample authorial warning")
             (unless (seq-filter (lambda (m) (string-match-p "my-config" m)) test/captured-messages)
-              (error "Authorial native-compiler warning was improperly filtered"))))
+              (error "Authorial native-compiler warning was improperly filtered"))
+
+            (unwind-protect
+                (progn
+                  (with-current-buffer (get-buffer-create "*Warnings*")
+                    (let ((inhibit-read-only t))
+                      (erase-buffer)
+                      (insert " ■  Warning (files): Missing ‘lexical-binding’ cookie in \"/usr/share/emacs/site-lisp/site-start.d/asy-init.el\".\nYou can add one with ‘M-x elisp-enable-lexical-binding RET’.\nSee ‘(elisp)Selecting Lisp Dialect’ and ‘(elisp)Converting to Lexical Binding’\nfor more information.\n ■  Warning (files): Missing ‘lexical-binding’ cookie in \"/usr/share/emacs/site-lisp/site-start.d/cmake-init.el\".\nYou can add one with ‘M-x elisp-enable-lexical-binding RET’.\nfor more information.\n")))
+                  (emacs/prune-preinit-external-warnings)
+                  (when (get-buffer "*Warnings*")
+                    (error "Pre-init external site-start.d warnings buffer was not pruned"))
+
+                  (with-current-buffer (get-buffer-create "*Warnings*")
+                    (let ((inhibit-read-only t))
+                      (erase-buffer)
+                      (insert " ■  Warning (files): Missing ‘lexical-binding’ cookie in \"/usr/share/emacs/site-lisp/site-start.d/asy-init.el\".\nDetails line.\n ■  Warning (init): Sample authorial warning\n")))
+                  (emacs/prune-preinit-external-warnings)
+                  (unless (get-buffer "*Warnings*")
+                    (error "Mixed *Warnings* buffer was improperly deleted"))
+                  (with-current-buffer "*Warnings*"
+                    (when (string-match-p "asy-init" (buffer-string))
+                      (error "External site-start.d warning survived mixed prune"))
+                    (unless (string-match-p "Sample authorial warning" (buffer-string))
+                      (error "Authorial warning was removed during mixed prune"))))
+              (when-let* ((wbuf (get-buffer "*Warnings*")))
+                (let ((kill-buffer-query-functions nil))
+                  (kill-buffer wbuf))))))
       (delete-directory temp-dir t))))
 
 (test/run-obsolete-filter-suite)

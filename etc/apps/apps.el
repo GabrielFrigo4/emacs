@@ -393,6 +393,58 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
 (setq-default dired-dwim-target t
               wdired-allow-to-change-permissions t)
 
+(defun apps/resolve-reader-dirs ()
+  "Resolve readable book/document root directories without creating missing dirs."
+  (let* ((home (expand-file-name "~/"))
+         (candidates
+          (delq nil
+                (list (getenv "EMACS_BOOKS_DIR")
+                      (expand-file-name "Books" home)
+                      (expand-file-name "Livros" home)
+                      (expand-file-name "OneDrive/Documentos" home)
+                      (expand-file-name "OneDrive/Documents" home)
+                      (expand-file-name "Documentos" home)
+                      (expand-file-name "Documents" home)
+                      (expand-file-name "Downloads" home)))))
+    (delete-dups (seq-filter #'file-directory-p candidates))))
+
+(defun apps--collect-reader-files (dir &optional depth)
+  "Collect PDF, EPUB, DJVU, and CBZ files under DIR up to recursion DEPTH."
+  (let ((level (or depth 0))
+        (max-depth 4)
+        (skip-dirs '(".git" "node_modules" "var" "tmp" ".cache" "build" "target" ".venv" "__pycache__"))
+        (case-fold-search t)
+        (acc nil))
+    (when (and (<= level max-depth) (file-directory-p dir))
+      (dolist (entry (ignore-errors (directory-files dir t "\\`[^.]")))
+        (let ((name (file-name-nondirectory entry)))
+          (cond
+           ((file-directory-p entry)
+            (unless (or (file-symlink-p entry) (member name skip-dirs))
+              (dolist (sub (apps--collect-reader-files entry (1+ level)))
+                (push sub acc))))
+           ((and (file-regular-p entry)
+                 (string-match-p "\\.\\(pdf\\|epub\\|djvu\\|cbz\\)\\'" name))
+            (push entry acc))))))
+    (nreverse acc)))
+
+(defun apps/open-reader ()
+  "Select and open a PDF, EPUB, DJVU, or CBZ file from reader directories."
+  (interactive)
+  (let* ((dirs (apps/resolve-reader-dirs))
+         (files (delete-dups (apply #'append (mapcar #'apps--collect-reader-files dirs)))))
+    (if (null files)
+        (let ((default-directory (file-name-as-directory (or (car dirs) "~/"))))
+          (call-interactively #'find-file))
+      (let* ((pairs (mapcar (lambda (f) (cons (abbreviate-file-name f) f)) files))
+             (choice (completing-read "Abrir livro/documento (PDF/EPUB/DJVU): "
+                                      (mapcar #'car pairs) nil t))
+             (path (cdr (assoc choice pairs))))
+        (when (and path (file-readable-p path))
+          (find-file path))))))
+
+(global-set-key (kbd "C-c o R") #'apps/open-reader)
+
 ;;; ================================
 ;;; WEB BROWSING
 ;;; ================================

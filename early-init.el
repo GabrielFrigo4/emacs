@@ -309,6 +309,28 @@ TYPE is the entity type string."
 (advice-add 'lwarn :around #'emacs/filter-lwarn)
 (advice-add 'byte-compile-warn-obsolete :around #'emacs/filter-byte-compile-warn-obsolete)
 
+(defun emacs/prune-preinit-external-warnings ()
+  "Remove pre-`early-init' external `site-start.d' warnings from `*Warnings*'."
+  (when-let* ((buf (get-buffer "*Warnings*")))
+    (with-current-buffer buf
+      (let ((inhibit-read-only t))
+        (save-excursion
+          (goto-char (point-min))
+          (while (re-search-forward
+                  "^[^\n]*Warning (files): Missing [^\n]*lexical-binding[^\n]*\"\\(/usr/\\(?:local/\\)?share/emacs/\\|/etc/emacs/\\)[^\n]*\n?"
+                  nil t)
+            (let ((beg (match-beginning 0)))
+              (while (and (not (eobp))
+                          (not (looking-at-p "^[[:space:]■⛔]*\\(?:Warning\\|Error\\) (")))
+                (forward-line 1))
+              (delete-region beg (point)))))
+        (when (string-blank-p (buffer-string))
+          (let ((kill-buffer-query-functions nil))
+            (kill-buffer buf)))))))
+
+(emacs/prune-preinit-external-warnings)
+(add-hook 'after-init-hook #'emacs/prune-preinit-external-warnings)
+
 ;;; ================================
 ;;; FRAME & UI GEOMETRY
 ;;; ================================
