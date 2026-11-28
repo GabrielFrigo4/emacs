@@ -242,39 +242,163 @@
                           (process-get proc 'buffers)))
                    server-clients))))
 
+(defface interface/dashboard-button-face
+  '((((class color) (min-colors 256))
+     (:background "#252526"
+      :foreground "#d4d4d4"
+      :box (:line-width (-4 . -2) :color "#3c3c3c")
+      :weight semi-bold))
+    (t (:foreground "cyan" :weight bold)))
+  "Face for polished Dashboard navigator chip buttons."
+  :group 'faces)
+
+(defface interface/dashboard-button-hover-face
+  '((((class color) (min-colors 256))
+     (:background "#2d3b55"
+      :foreground "#ffffff"
+      :box (:line-width (-4 . -2) :color "#569cd6")
+      :weight bold))
+    (t (:background "blue" :foreground "white" :weight bold)))
+  "Face for hovered Dashboard navigator chip buttons."
+  :group 'faces)
+
 (defun interface/dashboard-icon (fn name face raw-tty)
   "Render Nerd Icon via FN for NAME and FACE unless RAW-TTY is non-nil."
   (if (or raw-tty (not (fboundp fn)))
       ""
     (funcall fn name :face face :v-adjust 0.0)))
 
+(defun interface/dashboard-make-button (icon title help action face raw-tty)
+  "Build a clean Dashboard navigator button tuple without square brackets.
+ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
+  (let ((label (if raw-tty title (concat " " title " ")))
+        (btn-face (if raw-tty 'dashboard-navigator face)))
+    (list (if raw-tty "" (concat " " icon))
+          label
+          help
+          action
+          btn-face
+          ""
+          "")))
+
 (defun interface/dashboard-navigator-buttons (&optional frame)
-  "Build per-frame navigator buttons row for Dashboard on FRAME."
+  "Build per-frame navigator buttons rows for Dashboard on FRAME."
   (let* ((target (or frame (selected-frame)))
          (raw-tty (eq (interface/frame-visual-class target) 'tty))
+         (os-wm-p (member (getenv "EMACS_OS_MODE") '("x11" "wayland")))
          (_ (unless raw-tty (require 'nerd-icons nil t)))
-         (buttons
-          (list
-           (list (interface/dashboard-icon 'nerd-icons-codicon "nf-cod-terminal" 'font-lock-string-face raw-tty)
-                 "Aweshell" "Abrir Aweshell" (lambda (&rest _) (aweshell/toggle)))
-           (list (interface/dashboard-icon 'nerd-icons-devicon "nf-dev-terminal" 'font-lock-keyword-face raw-tty)
-                 "Eat" "Abrir Terminal Eat" (lambda (&rest _) (call-interactively #'eat)))
-           (list (interface/dashboard-icon 'nerd-icons-faicon "nf-fa-globe" 'font-lock-type-face raw-tty)
-                 "Aweww" "Navegador Web Interno" (lambda (&rest _) (call-interactively #'aweww)))
-           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
-                 "Agy" "Abrir Agy Inline" (lambda (&rest _) (when (fboundp 'agy-inline) (call-interactively #'agy-inline))))
-           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-apps" 'font-lock-function-name-face raw-tty)
-                 "Apps" "Lançador de Aplicativos" (lambda (&rest _) (when (fboundp 'emacs/os-app-launcher) (emacs/os-app-launcher))))
-           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
-                 "Browser" "Navegador Externo" (lambda (&rest _) (when (fboundp 'emacs/open-browser) (emacs/open-browser))))
-           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
-                 "Files" "Gerenciador de Arquivos" (lambda (&rest _) (when (fboundp 'emacs/open-file-manager) (emacs/open-file-manager)))))))
-    (when (bound-and-true-p org-suite/enable)
-      (setq buttons
-            (append buttons
-                    (list (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
-                                "Agenda" "Painel do Dia (Org)" (lambda (&rest _) (org-agenda nil "d")))))))
-    (list buttons)))
+         (primary
+          (delq nil
+                (list
+                 (interface/dashboard-make-button
+                  (interface/dashboard-icon 'nerd-icons-octicon "nf-oct-repo" 'font-lock-type-face raw-tty)
+                  "Projects" "Alternar Projeto"
+                  (lambda (&rest _)
+                    (when (fboundp 'project-switch-project)
+                      (call-interactively #'project-switch-project)))
+                  'interface/dashboard-button-face raw-tty)
+                 (interface/dashboard-make-button
+                  (interface/dashboard-icon 'nerd-icons-codicon "nf-cod-terminal" 'font-lock-string-face raw-tty)
+                  "Aweshell" "Abrir Aweshell"
+                  (lambda (&rest _)
+                    (if (fboundp 'aweshell/toggle)
+                        (aweshell/toggle)
+                      (eshell)))
+                  'interface/dashboard-button-face raw-tty)
+                 (interface/dashboard-make-button
+                  (interface/dashboard-icon 'nerd-icons-devicon "nf-dev-terminal" 'font-lock-keyword-face raw-tty)
+                  "Terminal" "Abrir Terminal"
+                  (lambda (&rest _)
+                    (cond
+                     ((fboundp 'shell/open-terminal) (call-interactively #'shell/open-terminal))
+                     ((fboundp 'eat) (call-interactively #'eat))))
+                  'interface/dashboard-button-face raw-tty)
+                 (interface/dashboard-make-button
+                  (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
+                  "Agy" "Abrir Agy"
+                  (lambda (&rest _)
+                    (when (fboundp 'agy-inline)
+                      (call-interactively #'agy-inline)))
+                  'interface/dashboard-button-face raw-tty)
+                 (interface/dashboard-make-button
+                  (interface/dashboard-icon 'nerd-icons-faicon "nf-fa-globe" 'font-lock-type-face raw-tty)
+                  "Aweww" "Navegador Web Interno"
+                  (lambda (&rest _)
+                    (when (fboundp 'aweww)
+                      (call-interactively #'aweww)))
+                  'interface/dashboard-button-face raw-tty)
+                 (when (bound-and-true-p notes/enable)
+                   (interface/dashboard-make-button
+                    (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-notebook_outline" 'font-lock-function-name-face raw-tty)
+                    "Notes" "Abrir Notas"
+                    (lambda (&rest _)
+                      (when (fboundp 'notes/open)
+                        (call-interactively #'notes/open)))
+                    'interface/dashboard-button-face raw-tty))
+                 (when (bound-and-true-p org-suite/enable)
+                   (interface/dashboard-make-button
+                    (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
+                    "Agenda" "Painel do Dia"
+                    (lambda (&rest _) (org-agenda nil "d"))
+                    'interface/dashboard-button-face raw-tty)))))
+         (desktop-row
+          (when os-wm-p
+            (list
+             (interface/dashboard-make-button
+              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-apps" 'font-lock-function-name-face raw-tty)
+              "Apps" "Lançador de Aplicativos"
+              (lambda (&rest _)
+                (when (fboundp 'emacs/os-app-launcher)
+                  (emacs/os-app-launcher)))
+              'interface/dashboard-button-face raw-tty)
+             (interface/dashboard-make-button
+              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
+              "Browser" "Navegador Externo"
+              (lambda (&rest _)
+                (when (fboundp 'emacs/open-browser)
+                  (emacs/open-browser)))
+              'interface/dashboard-button-face raw-tty)
+             (interface/dashboard-make-button
+              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
+              "Files" "Gerenciador de Arquivos"
+              (lambda (&rest _)
+                (when (fboundp 'emacs/open-file-manager)
+                  (emacs/open-file-manager)))
+              'interface/dashboard-button-face raw-tty)))))
+    (if desktop-row
+        (list primary desktop-row)
+      (list primary))))
+
+(defun interface/dashboard-safe-click (&optional event)
+  "Invoke Dashboard widget at EVENT safely without spurious buffer-switch errors."
+  (interactive (list last-input-event))
+  (condition-case err
+      (let* ((ev (or event last-input-event))
+             (posn (and (listp ev) (event-start ev)))
+             (win (and (posnp posn) (posn-window posn)))
+             (pt (or (and (posnp posn) (posn-point posn)) (point))))
+        (when (and (window-live-p win) (not (eq win (selected-window))))
+          (select-window win))
+        (when (integerp pt)
+          (let ((widget (or (widget-at pt)
+                            (and (> pt (point-min)) (widget-at (1- pt))))))
+            (when widget
+              (widget-apply-action widget ev)
+              t))))
+    (error
+     (message "Dashboard: %s" (error-message-string err))
+     nil)))
+
+(defun interface/dashboard-mouse-1-override (&rest _)
+  "Ignore duplicate `mouse-1' release on Dashboard to prevent stale-buffer errors."
+  (interactive)
+  nil)
+
+(defun interface/dashboard-widget-click-a (orig-fn &rest args)
+  "Guard `widget-button-click' ORIG-FN with ARGS inside `dashboard-mode' buffers."
+  (if (derived-mode-p 'dashboard-mode)
+      (interface/dashboard-safe-click (or (car args) last-input-event))
+    (apply orig-fn args)))
 
 (defun interface/dashboard-adapt-to-frame (&optional frame)
   "Return per-frame dashboard configuration plist for FRAME without global mutation."
@@ -382,6 +506,10 @@
         dashboard-navigator-buttons (interface/dashboard-navigator-buttons)
         dashboard-items '((recents  . 5)
                           (projects . 5)))
+  (when (fboundp 'dashboard-mouse-1)
+    (advice-add 'dashboard-mouse-1 :override #'interface/dashboard-mouse-1-override))
+  (when (fboundp 'widget-button-click)
+    (advice-add 'widget-button-click :around #'interface/dashboard-widget-click-a))
   (when (fboundp 'dashboard-resize-on-hook)
     (advice-add 'dashboard-resize-on-hook :around #'interface/dashboard-resize-a))
   (when (fboundp 'dashboard-initialize)
@@ -395,7 +523,9 @@
             (lambda ()
               (setq-local display-line-numbers nil)
               (setq-local display-line-numbers-type nil)
-              (display-line-numbers-mode -1))))
+              (display-line-numbers-mode -1)
+              (when (display-graphic-p (selected-frame))
+                (face-remap-add-relative 'highlight 'interface/dashboard-button-hover-face)))))
 
 ;;; --------------------------------
 ;;; TTY HIGH-CONTRAST FACE ADAPTER

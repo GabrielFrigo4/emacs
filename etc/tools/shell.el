@@ -58,6 +58,47 @@
           (eat-compile-terminfo)
         (error nil)))))
 
+(defcustom shell/windows-prefer-wt t
+  "When non-nil, prefer Windows Terminal (`wt.exe') for heavy TUIs on Windows."
+  :type 'boolean
+  :group 'shell)
+
+(defun shell/open-windows-terminal (&optional dir command)
+  "Open native Windows Terminal (`wt.exe') at DIR running optional COMMAND.
+Falls back to `pwsh', `powershell', or `cmd.exe' when `wt.exe' is unavailable."
+  (interactive)
+  (let* ((target-dir (expand-file-name (or dir default-directory)))
+         (wt (executable-find "wt.exe"))
+         (pwsh (or (executable-find "pwsh") (executable-find "powershell")))
+         (cmd-bin (or pwsh (executable-find "cmd") "cmd.exe")))
+    (if wt
+        (let ((args (list "-d" target-dir)))
+          (when (and (stringp command) (not (string-empty-p command)))
+            (setq args (append args
+                               (if pwsh
+                                   (list pwsh "-NoLogo" "-Command" command)
+                                 (list cmd-bin "/c" command)))))
+          (apply #'start-process "windows-terminal" nil wt args))
+      (let ((default-directory target-dir))
+        (if (and (stringp command) (not (string-empty-p command)))
+            (start-process "win-shell" nil cmd-bin
+                           (if pwsh "-NoLogo" "/c")
+                           (if pwsh "-Command" command)
+                           (if pwsh command ""))
+          (start-process "win-shell" nil cmd-bin))))
+    t))
+
+(defun shell/open-terminal (&optional arg)
+  "Open appropriate interactive terminal (`eat' on UNIX, Windows Terminal on Windows).
+With prefix ARG on Windows, launch internal `eat' instead of `wt.exe'."
+  (interactive "P")
+  (if (and (eq system-type 'windows-nt)
+           shell/windows-prefer-wt
+           (not arg)
+           (executable-find "wt.exe"))
+      (shell/open-windows-terminal default-directory)
+    (call-interactively #'eat)))
+
 (defun shell/eat-windows-conhost-command (cols rows cmd-args)
   "Build `conhost.exe' headless ConPTY command for COLS, ROWS, and CMD-ARGS."
   (append (list (or (executable-find "conhost.exe") "conhost.exe")
@@ -66,6 +107,11 @@
                 "--height" (number-to-string (max 6 (or rows 24)))
                 "--feature" "pty")
           cmd-args))
+
+(defun shell/eat-windows-ps-interactive-args (shell-bin)
+  "Build interactive args for SHELL-BIN disabling PSReadLine under pipe ConPTY."
+  (list shell-bin "-NoLogo" "-NoExit" "-Command"
+        "Remove-Module PSReadLine -ErrorAction SilentlyContinue"))
 
 (defun shell/eat-windows-unwrap-command (cmd-list)
   "Translate Unix `eat' wrapper CMD-LIST into native Windows argv list."
@@ -89,18 +135,26 @@
                                   (> (length prog) 1))
                              (substring prog 1 -1)
                            prog))
-             (base (downcase (file-name-nondirectory shell-bin))))
+             (base (downcase (file-name-nondirectory shell-bin)))
+             (clean-base (downcase (file-name-nondirectory clean-prog))))
         (cond
          ((or (equal clean-prog shell-bin)
               (file-executable-p clean-prog)
               (executable-find clean-prog))
-          (list clean-prog))
+          (if (string-match-p "\\`\\(pwsh\\|powershell\\)\\(\\.exe\\)?\\'" clean-base)
+              (shell/eat-windows-ps-interactive-args clean-prog)
+            (list clean-prog)))
          ((string-match-p "pwsh\\|powershell" base)
           (list shell-bin "-NoLogo" "-Command" prog))
          ((string-match-p "\\`nu" base)
           (list shell-bin "-c" prog))
          (t
           (list shell-bin "/c" prog)))))
+     ((and (= (length tail) 1)
+           (stringp (car tail))
+           (string-match-p "\\`\\(pwsh\\|powershell\\)\\(\\.exe\\)?\\'"
+                           (downcase (file-name-nondirectory (car tail)))))
+      (shell/eat-windows-ps-interactive-args (car tail)))
      (t tail))))
 
 (defun shell/eat-windows-exec-a (orig-fn buffer name command startfile switches)
@@ -108,7 +162,13 @@
   (if (not (eq system-type 'windows-nt))
       (funcall orig-fn buffer name command startfile switches)
     (let* ((orig-make-process (symbol-function 'make-process))
-           (process-connection-type nil))
+           (process-connection-type nil)
+           (process-environment
+            (cons "TERM=xterm-256color"
+                  (seq-remove (lambda (e)
+                                (or (string-prefix-p "TERM=" e)
+                                    (string-prefix-p "WT_SESSION=" e)))
+                              process-environment))))
       (cl-letf (((symbol-function 'make-process)
                  (lambda (&rest plist)
                    (let* ((cmd (plist-get plist :command))
@@ -161,13 +221,13 @@
   (when-windows
    (advice-add 'eat-exec :around #'shell/eat-windows-exec-a)
    (advice-add 'eat--1 :around #'shell/eat-windows-1-a)
+   (defun eat--t-line-feed ()
+     "Go to the next line preserving column, scrolling if necessary."
+     (eat--t-index))
+   (define-advice eat--t-handle-output (:filter-args (args) preserve-crlf)
+     (list (replace-regexp-in-string "\r\n" "\r\0\n" (car args) t t)))
    (when (boundp 'eat-mode-map)
-     (define-key eat-mode-map (kbd "C-c C-r") #'eat/windows-refresh)))
-  (defun eat--t-line-feed ()
-    "Go to the next line preserving column, scrolling if necessary."
-    (eat--t-index))
-  (define-advice eat--t-handle-output (:filter-args (args) preserve-crlf)
-    (list (replace-regexp-in-string "\r\n" "\r\0\n" (car args) t t))))
+     (define-key eat-mode-map (kbd "C-c C-r") #'eat/windows-refresh))))
 
 (use-package aweshell
   :ensure nil
@@ -233,9 +293,15 @@
 Dispatches through `eat', `vterm', or `ansi-term' with cleanup.
 Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
   (require 'aweshell nil t)
-  (let ((parent-buf (current-buffer))
-        (show-fn (or display-fn #'pop-to-buffer-same-window)))
-    (cond
+  (if (and (eq system-type 'windows-nt)
+           shell/windows-prefer-wt
+           (executable-find "wt.exe"))
+      (progn
+        (shell/open-windows-terminal default-directory cmd-str)
+        nil)
+    (let ((parent-buf (current-buffer))
+          (show-fn (or display-fn #'pop-to-buffer-same-window)))
+      (cond
      ((and (require 'eat nil t) (fboundp 'eat-exec))
       (let ((buf (get-buffer-create buf-name)))
         (with-current-buffer buf
@@ -282,7 +348,7 @@ Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
             (aweshell/attach-visual-cleanup term-buf parent-buf))
           (when-let* ((proc (get-buffer-process term-buf)))
             (process-send-string proc (concat cmd-str "; exit\n"))))
-        term-buf)))))
+        term-buf))))))
 
 ;;;###autoload
 (defun agy-inline (&optional arg)

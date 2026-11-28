@@ -113,10 +113,12 @@ With prefix ARG (C-u C-c RET), open `gptel-menu'."
                                    :request-params '(:think :json-false)))
 
   (setq-default gptel-directives
-                '((default . "Você é um assistente técnico conciso e preciso integrado ao GNU Emacs. Forneça respostas diretas e objetivas, sem explicações desnecessárias.")
-                  (code    . "Você é um engenheiro de software experiente com foco em UNIX, POSIX, C, Rust e Elisp. Escreva código limpo, performático, seguro e sem código de transição.")
-                  (org     . "Você é um assistente especializado em Org-mode, estruturação de notas técnicas, planejamento e documentação em prosa clara.")
-                  (concise . "Forneça exclusivamente a resposta ou comando solicitado, com zero texto introdutório ou conclusivo.")))
+                '((default  . "Você é um assistente técnico conciso e preciso integrado ao GNU Emacs. Forneça respostas diretas e objetivas, sem explicações desnecessárias.")
+                  (code     . "Você é um engenheiro de software experiente com foco em UNIX, POSIX, C, Rust e Elisp. Escreva código limpo, performático, seguro e sem código de transição.")
+                  (org      . "Você é um assistente especializado em Org-mode, estruturação de notas técnicas, planejamento e documentação em prosa clara.")
+                  (cp-coach . "Você é um treinador de programação competitiva (ICPC/Codeforces). Ajude com análise assintótica, invariantes e casos de borda antes de escrever código C++23.")
+                  (gamedev  . "Você é um especialista em arquitetura de jogos e engines leves em C, Lua e Raylib/SDL. Foque em game loops determinísticos, memória e tooling simples.")
+                  (concise  . "Forneça exclusivamente a resposta ou comando solicitado, com zero texto introdutório ou conclusivo.")))
 
   (setq-default gptel-system-prompt
                 (alist-get 'default gptel-directives))

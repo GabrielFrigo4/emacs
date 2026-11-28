@@ -14,7 +14,8 @@
   (or noninteractive
       (and (getenv "EMACS_TEST_DIR") t)
       (and user-emacs-directory
-           (string-match-p "/Documents/Environment/Editor/Emacs" (expand-file-name user-emacs-directory))))
+           (string-match-p "/\\(Documents\\|Documentos\\)/Environment/Editor/Emacs"
+                           (expand-file-name user-emacs-directory))))
   "Non-nil when running in test, batch, or development workbench mode.")
 
 (defvar emacs/temp-storage-dir
@@ -209,7 +210,7 @@ TARGET may be a file path string or warning text.  Checks `load-file-name',
                          (stringp user-emacs-directory)
                          (expand-file-name user-emacs-directory))))
     (or (and (stringp target)
-             (string-match-p "/\\(elpaca\\|elpa\\|var/lib/elpaca\\)/" target))
+             (string-match-p "\\(/\\(elpaca\\|elpa\\|var/lib/elpaca\\)/\\|/usr/\\(local/\\)?share/emacs/\\|/etc/emacs/\\)" target))
         (seq-some
          (lambda (file)
            (let ((clean (expand-file-name file)))
@@ -220,15 +221,53 @@ TARGET may be a file path string or warning text.  Checks `load-file-name',
                  (if (string-match-p "\\`\\(etc\\|lib\\|usr\\|test\\)/\\|\\`\\(early-init\\|init\\)\\.el\\'" rel)
                      nil
                    (string-match-p "\\`var/" rel))))
-              ((string-match-p "/usr/\\(local/\\)?share/emacs/" clean) t)
+              ((string-match-p "\\(/usr/\\(local/\\)?share/emacs/\\|/etc/emacs/\\)" clean) t)
               (t nil))))
          candidates))))
+
+(defun emacs/user-config-file-mentioned-p (msg)
+  "Return non-nil when MSG references a configuration file owned by `user-emacs-directory'."
+  (when (and (stringp msg)
+             (boundp 'user-emacs-directory)
+             (stringp user-emacs-directory))
+    (let ((root (expand-file-name user-emacs-directory))
+          (start 0)
+          (matched nil))
+      (while (and (not matched)
+                  (string-match "\\([A-Za-z0-9_.-]+\\.el\\)" msg start))
+        (let ((fname (match-string 1 msg)))
+          (setq start (match-end 0))
+          (when (or (file-exists-p (expand-file-name fname root))
+                    (cl-some (lambda (dir)
+                               (let ((sub (expand-file-name dir root)))
+                                 (and (file-directory-p sub)
+                                      (not (null (directory-files-recursively
+                                                  sub (concat "\\`" (regexp-quote fname) "\\'")))))))
+                             '("etc" "lib" "usr/local" "test")))
+            (setq matched t))))
+      matched)))
 
 (defun emacs/obsolete-warning-p (category msg)
   "Return non-nil if CATEGORY or MSG represents an obsolescence warning."
   (or (eq category 'obsolete)
       (and (consp category) (memq 'obsolete category))
       (and (stringp msg) (string-match-p "\\b\\(obsolete\\|deprecated\\)\\b" msg))))
+
+(defun emacs/external-warning-p (category msg)
+  "Return non-nil when CATEGORY warning MSG comes from external or third-party code."
+  (let ((cat-list (if (consp category) category (list category))))
+    (or (and (emacs/obsolete-warning-p category msg)
+             (or (emacs/external-package-p) (emacs/external-package-p msg)))
+        (and (memq 'files cat-list)
+             (stringp msg)
+             (string-match-p "Missing .*lexical-binding" msg)
+             (or (emacs/external-package-p) (emacs/external-package-p msg)))
+        (and (memq 'native-compiler cat-list)
+             (not (emacs/user-config-file-mentioned-p msg))
+             (or (emacs/external-package-p)
+                 (emacs/external-package-p msg)
+                 (and (stringp msg)
+                      (string-match-p "\\`[A-Za-z0-9_.-]+\\.el:" msg)))))))
 
 (defun emacs/filter-macroexp-warning (orig-fn msg form &optional category compile-only arg)
   "Filter obsolescence warnings in `macroexp-warn-and-return' for external packages.
@@ -241,21 +280,19 @@ and ARG match the signature of `macroexp-warn-and-return'."
     (funcall orig-fn msg form category compile-only arg)))
 
 (defun emacs/filter-display-warning (orig-fn type message &optional level buffer-name)
-  "Filter obsolescence warnings in `display-warning' for external packages.
+  "Filter external warnings in `display-warning' leaving user config intact.
 ORIG-FN is the original function.  TYPE is the warning symbol or list.
 MESSAGE is the warning text.  LEVEL and BUFFER-NAME are optional parameters."
-  (if (and (emacs/obsolete-warning-p type message)
-           (or (emacs/external-package-p) (emacs/external-package-p message)))
+  (if (emacs/external-warning-p type message)
       nil
     (funcall orig-fn type message level buffer-name)))
 
 (defun emacs/filter-lwarn (orig-fn type level message &rest args)
-  "Filter obsolescence warnings in `lwarn' for external packages.
+  "Filter external warnings in `lwarn' leaving user config intact.
 ORIG-FN is the original function.  TYPE and LEVEL define category and severity.
 MESSAGE and ARGS are formatted via `format-message'."
   (let ((formatted-msg (if args (apply #'format-message message args) message)))
-    (if (and (emacs/obsolete-warning-p type formatted-msg)
-             (or (emacs/external-package-p) (emacs/external-package-p formatted-msg)))
+    (if (emacs/external-warning-p type formatted-msg)
         nil
       (apply orig-fn type level message args))))
 
@@ -328,7 +365,7 @@ TYPE is the entity type string."
               (redraw-display))))
 
 (when (featurep 'native-compile)
-  (setq-default native-comp-async-report-warnings-errors 'silent)
+  (setq-default native-comp-async-report-warnings-errors nil)
   (let* ((storage (or (bound-and-true-p emacs/temp-storage-dir) user-emacs-directory))
          (eln-cache-dir (expand-file-name "var/cache/eln-cache/" storage)))
     (unless (file-exists-p eln-cache-dir) (make-directory eln-cache-dir t))

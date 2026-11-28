@@ -148,7 +148,7 @@
 (global-set-key (kbd "C-c M-e")  'eat)
 (global-set-key (kbd "C-c C-e")  'eat)
 (global-set-key (kbd "C-c e")    'eshell)
-(global-set-key (kbd "C-c E")    'eat)
+(global-set-key (kbd "C-c E")    'shell/open-terminal)
 (global-set-key (kbd "C-c C-s")  'shell-command)
 (global-set-key (kbd "C-c C-a")  'aweshell/toggle)
 
@@ -162,7 +162,7 @@
 (global-set-key (kbd "C-c o d") 'emacs/open-file-manager)
 (global-set-key (kbd "C-c o t") 'emacs/open-terminal)
 (global-set-key (kbd "C-c o a") 'aweshell/new)
-(global-set-key (kbd "C-c o e") 'eat)
+(global-set-key (kbd "C-c o e") 'shell/open-terminal)
 (global-set-key (kbd "C-c o z") 'olivetti-mode)
 (global-set-key (kbd "C-c o I") 'agy-inline)
 (global-set-key (kbd "<f5>")    'recompile)

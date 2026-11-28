@@ -50,6 +50,16 @@
 (declare-function aweshell--build-windows-ps-cmd "usr/local/aweshell/aweshell")
 (declare-function aweshell--got-worktree-p "usr/local/aweshell/aweshell")
 (declare-function aweshell/theme-got-branch "usr/local/aweshell/aweshell-theme")
+(declare-function interface/dashboard-navigator-buttons "etc/init/interface")
+(declare-function interface/dashboard-safe-click "etc/init/interface")
+(declare-function interface/dashboard-mouse-1-override "etc/init/interface")
+(declare-function emacs/subsystems-status "init")
+(declare-function emacs/subsystem-enabled-p "init")
+(declare-function notes/resolve-dir "etc/apps/org")
+(declare-function cp/new-problem "etc/tools/cp")
+(declare-function cp/resolve-templates-dirs "etc/tools/cp")
+(declare-function shell/open-terminal "etc/tools/shell")
+(declare-function shell/eat-windows-unwrap-command "etc/tools/shell")
 (declare-function shell--run-terminal-command "etc/tools/shell")
 (declare-function eat--eshell-exec-visual "eat")
 
@@ -723,6 +733,139 @@
             (test-guards/assert (string-equal (aweshell/theme-got-branch) "main"))))
       (ignore-errors (delete-directory fake-root t)))))
 
+;;; ================================
+;;; KEYBINDING COLLISION TESTS
+;;; ================================
+
+(defun test-guards/run-keybinding-collision-tests ()
+  "Verify `rust-mode' does not collide with global `C-c r' and `C-c E' maps cleanly."
+  (let ((global-r (lookup-key (current-global-map) (kbd "C-c r"))))
+    (when global-r
+      (test-guards/assert (eq global-r 'consult-ripgrep)
+                          "Global C-c r must remain consult-ripgrep")))
+  (test-guards/assert (eq (lookup-key (current-global-map) (kbd "C-c E"))
+                          'shell/open-terminal)
+                      "Global C-c E must dispatch shell/open-terminal")
+  (test-guards/assert (eq (lookup-key (current-global-map) (kbd "C-c o Q"))
+                          'notes/quick)
+                      "Global C-c o Q must bind notes/quick")
+  (when (require 'rust-mode nil t)
+    (test-guards/assert (eq (lookup-key rust-mode-map (kbd "C-c C-f"))
+                            'rust-format-buffer)
+                        "rust-mode-map must bind C-c C-f cleanly")))
+
+;;; ================================
+;;; DASHBOARD & BUTTON POLISH TESTS
+;;; ================================
+
+(defun test-guards/run-dashboard-tests ()
+  "Verify bracketless Dashboard chip buttons, conditional rows, and safe click."
+  (let* ((rows (interface/dashboard-navigator-buttons (selected-frame)))
+         (primary (car rows))
+         (titles (mapcar (lambda (b) (string-trim (cadr b))) primary)))
+    (test-guards/assert (= (length rows) 1)
+                        "Without EMACS_OS_MODE, Dashboard shows 1 compact navigator row")
+    (test-guards/assert (member "Aweshell" titles))
+    (test-guards/assert (member "Terminal" titles))
+    (dolist (btn primary)
+      (test-guards/assert (string-empty-p (nth 5 btn))
+                          "Navigator button prefix must be empty (no '[' bracket)")
+      (test-guards/assert (string-empty-p (nth 6 btn))
+                          "Navigator button suffix must be empty (no ']' bracket)")))
+  (let ((process-environment (cons "EMACS_OS_MODE=wayland" process-environment)))
+    (test-guards/assert (= (length (interface/dashboard-navigator-buttons (selected-frame))) 2)
+                        "EMACS_OS_MODE adds second row with desktop Apps/Browser/Files"))
+  (test-guards/assert (null (interface/dashboard-mouse-1-override))
+                      "dashboard-mouse-1 override must be a safe no-op")
+  (with-temp-buffer
+    (test-guards/assert (null (interface/dashboard-safe-click '(down-mouse-1)))
+                        "Safe click outside a widget must return nil without error")))
+
+;;; ================================
+;;; SUBSYSTEM ISOLATION TESTS
+;;; ================================
+
+(defun test-guards/run-subsystem-isolation-tests ()
+  "Verify `emacs/subsystems-registry', Notes read-only cascade, and CP starter."
+  (test-guards/assert (assq 'org-suite emacs/subsystems-registry))
+  (test-guards/assert (assq 'notes emacs/subsystems-registry))
+  (test-guards/assert (assq 'cp emacs/subsystems-registry))
+  (test-guards/assert (not (emacs/subsystem-enabled-p 'org-suite))
+                      "org-suite must stay opt-in by default")
+  (test-guards/assert (emacs/subsystem-enabled-p 'notes)
+                      "notes lightweight layer must be active by default")
+  (unwind-protect
+      (progn
+        (cl-letf (((symbol-function 'pop-to-buffer) #'ignore))
+          (emacs/subsystems-status))
+        (let ((sbuf (get-buffer "*Subsystems*")))
+          (test-guards/assert (buffer-live-p sbuf)
+                              "emacs/subsystems-status must create *Subsystems* buffer")
+          (with-current-buffer sbuf
+            (test-guards/assert (string-match-p "org-suite" (buffer-string))))))
+    (when-let* ((sbuf (get-buffer "*Subsystems*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer sbuf))))
+  (let* ((tmp-root (make-temp-file "emacs-subsys-test-" t))
+         (fake-home (expand-file-name "home" tmp-root))
+         (cp-dir (expand-file-name "cp" tmp-root)))
+    (unwind-protect
+        (progn
+          (make-directory fake-home t)
+          (make-directory cp-dir t)
+          (let ((process-environment (cl-list* (format "HOME=%s" fake-home)
+                                               "EMACS_NOTES_DIR="
+                                               process-environment)))
+            (test-guards/assert (string-equal
+                                 (directory-file-name (notes/resolve-dir))
+                                 fake-home))
+            (test-guards/assert (not (file-exists-p (expand-file-name "org" fake-home)))
+                                "notes/resolve-dir must never force-create ~/org"))
+          (let ((default-directory (file-name-as-directory cp-dir))
+                (src (expand-file-name "solve.cpp" cp-dir)))
+            (cl-letf (((symbol-function 'cp/workspace) #'ignore)
+                      (global-display-line-numbers-mode nil))
+              (cp/new-problem "solve" "cpp"))
+            (unwind-protect
+                (with-current-buffer (get-file-buffer src)
+                  (test-guards/assert (string-match-p "ios::sync_with_stdio" (buffer-string))
+                                      "cp/new-problem must seed minimal C++23 skeleton"))
+              (when-let* ((b (get-file-buffer src)))
+                (let ((kill-buffer-query-functions nil))
+                  (kill-buffer b))))))
+      (ignore-errors (delete-directory tmp-root t)))))
+
+;;; ================================
+;;; WINDOWS TERMINAL HYBRID TESTS
+;;; ================================
+
+(defun test-guards/run-windows-terminal-tests ()
+  "Verify Windows Terminal dispatch and PSReadLine suppression for ConPTY `eat'."
+  (let ((eat-called nil)
+        (wt-called nil)
+        (shell/windows-prefer-wt t))
+    (cl-letf (((symbol-function 'executable-find)
+               (lambda (bin) (when (string= bin "wt.exe") "C:/wt.exe")))
+              ((symbol-function 'shell/open-windows-terminal)
+               (lambda (&rest _) (setq wt-called t)))
+              ((symbol-function 'eat)
+               (lambda () (interactive) (setq eat-called t))))
+      (let ((system-type 'windows-nt))
+        (shell/open-terminal))
+      (test-guards/assert wt-called
+                          "On windows-nt with wt.exe, shell/open-terminal dispatches to Windows Terminal")
+      (test-guards/assert (not eat-called))))
+  (let ((eat-called nil))
+    (cl-letf (((symbol-function 'eat)
+               (lambda () (interactive) (setq eat-called t))))
+      (let ((system-type 'gnu/linux))
+        (shell/open-terminal))
+      (test-guards/assert eat-called
+                          "On UNIX, shell/open-terminal dispatches to native eat")))
+  (let ((unwrapped (shell/eat-windows-unwrap-command '("pwsh.exe"))))
+    (test-guards/assert (member "Remove-Module PSReadLine -ErrorAction SilentlyContinue" unwrapped)
+                        "Windows eat pwsh wrapper must disable PSReadLine cleanly")))
+
 (test-guards/run-gtk-tests)
 (test-guards/run-hover-tests)
 (test-guards/run-socket-tests)
@@ -732,4 +875,8 @@
 (test-guards/run-w32-visual-tests)
 (test-guards/run-ergonomics-tests)
 (test-guards/run-aweshell-parity-tests)
+(test-guards/run-keybinding-collision-tests)
+(test-guards/run-dashboard-tests)
+(test-guards/run-subsystem-isolation-tests)
+(test-guards/run-windows-terminal-tests)
 (message "Runtime guard regression tests passed.")

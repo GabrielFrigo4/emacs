@@ -96,21 +96,22 @@ O Emacs alinha perfeitamente seu ciclo de cursor ao padrão do ecossistema:
 
 ## 📁 Catálogo da Estrutura
 
-| Arquivo / Diretório                      | Descrição                                                              |
-| :--------------------------------------- | :--------------------------------------------------------------------- |
-| [`TODO.md`](TODO.md)                     | Roadmap estratégico, matriz de status e backlog de evolução            |
-| [`CONTRIBUTING.md`](CONTRIBUTING.md)     | Guia de contribuição, configuração de ganchos Git e quality gates      |
-| [`emacs.sh`](emacs.sh)                   | Interface unificada de componente (CLI para test, doctor, indent)      |
-| [`init.el`](init.el)                     | Ponto de entrada, feature toggles e carregamento central               |
-| [`early-init.el`](early-init.el)         | Otimizações de boot e caminhos do native-comp cache                    |
-| [`lib/core.el`](lib/core.el)             | Macros de detecção de SO e rotinas de auto-indentação                  |
-| [`etc/init/`](etc/init/)                 | Bootstrap do Elpaca, atalhos globais e interface visual                |
-| [`etc/editor/`](etc/editor/)             | Módulos de LSP, scroll suave, tree-sitter e conclusão                  |
-| [`etc/apps/`](etc/apps/)                 | Extensões opcionais: Org-mode, IA (gptel/ellama), EAF                  |
-| [`etc/lang/`](etc/lang/)                 | Configurações específicas para LaTeX, Lisp, Markdown                   |
-| [`etc/tools/`](etc/tools/)               | Ferramentas de Git, GitHub, manpages e shell interativo                |
-| [`usr/local/`](usr/local/)               | Modos Elisp vendor in-tree (`aweshell`, `aweww`, `emacs-lisp-ts-mode`) |
-| [`bin/indent-all.sh`](bin/indent-all.sh) | Script POSIX de auto-indentação de arquivos de configuração            |
+| Arquivo / Diretório                        | Descrição                                                                 |
+| :----------------------------------------- | :------------------------------------------------------------------------ |
+| [`TODO.md`](TODO.md)                       | Roadmap estratégico, matriz de status e backlog de evolução               |
+| [`docs/SUBSYSTEMS.md`](docs/SUBSYSTEMS.md) | Engenharia dos ramos modulares, toggles `EMACS_*` e isolamento zero-bloat |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md)       | Guia de contribuição, configuração de ganchos Git e quality gates         |
+| [`emacs.sh`](emacs.sh)                     | Interface unificada de componente (CLI para test, doctor, indent)         |
+| [`init.el`](init.el)                       | Ponto de entrada, feature toggles e carregamento central                  |
+| [`early-init.el`](early-init.el)           | Otimizações de boot e caminhos do native-comp cache                       |
+| [`lib/core.el`](lib/core.el)               | Macros de detecção de SO e rotinas de auto-indentação                     |
+| [`etc/init/`](etc/init/)                   | Bootstrap do Elpaca, atalhos globais e interface visual                   |
+| [`etc/editor/`](etc/editor/)               | Módulos de LSP, scroll suave, tree-sitter e conclusão                     |
+| [`etc/apps/`](etc/apps/)                   | Extensões opcionais: Org-mode, IA (gptel/ellama), EAF                     |
+| [`etc/lang/`](etc/lang/)                   | Configurações específicas para LaTeX, Lisp, Markdown                      |
+| [`etc/tools/`](etc/tools/)                 | Ferramentas de Git, GitHub, manpages e shell interativo                   |
+| [`usr/local/`](usr/local/)                 | Modos Elisp vendor in-tree (`aweshell`, `aweww`, `emacs-lisp-ts-mode`)    |
+| [`bin/indent-all.sh`](bin/indent-all.sh)   | Script POSIX de auto-indentação de arquivos de configuração               |
 
 ---
 
@@ -232,13 +233,20 @@ A configuração opera de forma **100% autônoma e reentrante**:
 - **Tree-sitter & LaTeX:** Auto-ativados se o suporte estiver compilado no Emacs (`treesit-available-p`) ou os compiladores (`latex`/`pdflatex`) estiverem no PATH.
 - Em ambientes sem esses recursos, a inicialização ocorre de forma pura e instantânea (&lt; 50ms), sem alertas ou falhas.
 
-Caso deseje forçar ou desativar recursos explicitamente, utilize as variáveis de ambiente:
+Caso deseje forçar ou desativar subsistemas explicitamente, utilize as variáveis de ambiente (consulte a arquitetura completa e a matriz em [`docs/SUBSYSTEMS.md`](docs/SUBSYSTEMS.md) ou execute `M-x emacs/subsystems-status`):
 
 ```sh
 EMACS_AI=1 emacs
 EMACS_EAF=0 emacs
 EMACS_LSP=0 emacs
+EMACS_NOTES=1 EMACS_ORG_SUITE=0 emacs
 ```
+
+#### 🧩 Engenharia de Subsistemas & Terminal Híbrido no Windows
+
+- **Subsistemas Desacopláveis:** cada funcionalidade em `editor/`, `apps/`, `lang/` e `tools/` opera atrás de chaves (`EMACS_SCROLL`, `EMACS_TREESIT`, `EMACS_LSP`, `EMACS_MINUET`, `EMACS_AI`, `EMACS_EAF`, `EMACS_LATEX`, `EMACS_ORG_SUITE`, `EMACS_NOTES`, `EMACS_CP`). Subsistemas inativos têm **zero efeito colateral** no boot e não criam diretórios forçados em `$HOME`.
+- **Dashboard Limpo (Sem `[ ]`):** botões do navegador em formato de _chips_ sem colchetes, clique blindado contra erros de troca de buffer (`interface/dashboard-safe-click`) e atalhos condicionais por contexto (`Projects`, `Aweshell`, `Terminal`, `Agy`, `Aweww`, `Notes`, além de `Agenda`/`Apps`/`Browser`/`Files` apenas quando ativos).
+- **Terminal no Windows 11 (`shell/open-terminal`):** `aweshell` opera nativamente dentro do Emacs; `C-c E` e `agy*` delegam TUIs pesadas para o **Windows Terminal (`wt.exe`)** por padrão (`shell/windows-prefer-wt`), mantendo o `eat` com desativação defensiva de `PSReadLine` disponível via `C-c C-e` / `C-u C-c E`.
 
 ---
 

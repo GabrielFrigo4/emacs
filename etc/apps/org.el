@@ -219,4 +219,61 @@
     (setq-default gptel-default-mode 'org-mode
                   gptel-org-branching-context t)))
 
+;;; ================================
+;;; LIGHTWEIGHT NOTES SUBSYSTEM
+;;; ================================
+
+(defun notes/resolve-dir ()
+  "Resolve the active notes root directory without creating missing folders."
+  (let* ((home (expand-file-name "~/"))
+         (candidates
+          (delq nil
+                (list (getenv "EMACS_NOTES_DIR")
+                      (expand-file-name "org" home)
+                      (expand-file-name "Notes" home)
+                      (expand-file-name "Notas" home)
+                      (expand-file-name "OneDrive/Documentos" home)
+                      (expand-file-name "OneDrive/Documents" home)
+                      (expand-file-name "Documentos" home)
+                      (expand-file-name "Documents" home)
+                      home))))
+    (or (seq-find #'file-directory-p candidates) home)))
+
+(defun notes/open ()
+  "Open a file inside the resolved notes root directory."
+  (interactive)
+  (let ((default-directory (file-name-as-directory (notes/resolve-dir))))
+    (cond
+     ((fboundp 'consult-fd) (consult-fd default-directory))
+     ((fboundp 'project-find-file) (call-interactively #'find-file))
+     (t (call-interactively #'find-file)))))
+
+(defun notes/search ()
+  "Search text inside the resolved notes root directory."
+  (interactive)
+  (let ((default-directory (file-name-as-directory (notes/resolve-dir))))
+    (if (fboundp 'consult-ripgrep)
+        (consult-ripgrep default-directory)
+      (call-interactively #'rgrep))))
+
+(defun notes/quick ()
+  "Open an ephemeral scratch notes buffer with zero forced filesystem state."
+  (interactive)
+  (let ((buf (get-buffer-create "*notes-quick*")))
+    (with-current-buffer buf
+      (when (eq major-mode 'fundamental-mode)
+        (cond
+         ((and (bound-and-true-p org-suite/enable) (fboundp 'org-mode))
+          (org-mode))
+         ((fboundp 'markdown-mode)
+          (markdown-mode))
+         (t
+          (text-mode)))))
+    (switch-to-buffer buf)))
+
+(when (bound-and-true-p notes/enable)
+  (global-set-key (kbd "C-c o N") #'notes/open)
+  (global-set-key (kbd "C-c o S") #'notes/search)
+  (global-set-key (kbd "C-c o Q") #'notes/quick))
+
 (provide 'feature-org)

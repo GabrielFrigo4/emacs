@@ -124,9 +124,60 @@
       (set-window-buffer bottom-win out-buf)
       (select-window src-win))))
 
+(defun cp/resolve-templates-dirs ()
+  "Discover external competitive programming repositories without bundling bloat."
+  (let* ((home (expand-file-name "~/"))
+         (xdg-docs (or (getenv "XDG_DOCUMENTS_DIR")
+                       (seq-find #'file-directory-p
+                                 (list (expand-file-name "Documentos" home)
+                                       (expand-file-name "Documents" home)))))
+         (candidates
+          (delq nil
+                (list (getenv "CP_TEMPLATES_DIR")
+                      (when xdg-docs (expand-file-name "Training/Algorithms" xdg-docs))
+                      (when xdg-docs (expand-file-name "Training/Marathon" xdg-docs))
+                      (expand-file-name "Documentos/Training/Algorithms" home)
+                      (expand-file-name "Documentos/Training/Marathon" home)
+                      (expand-file-name "Documents/Training/Algorithms" home)
+                      (expand-file-name "Documents/Training/Marathon" home)))))
+    (delete-dups (seq-filter #'file-directory-p candidates))))
+
+(defun cp/new-problem (name &optional lang)
+  "Create problem source NAME in LANG (default `cpp') and open `cp/workspace'."
+  (interactive
+   (list (read-string "Problema (ex: a, solve): " "a")
+         (when current-prefix-arg
+           (completing-read "Linguagem: " '("cpp" "c" "py" "lua") nil t nil nil "cpp"))))
+  (let* ((ext (or lang "cpp"))
+         (clean-name (if (string-match-p "\\." name) name (format "%s.%s" name ext)))
+         (target (expand-file-name clean-name default-directory)))
+    (find-file target)
+    (when (and (zerop (buffer-size))
+               (member (downcase (or (file-name-extension target) "")) '("cpp" "cc" "cxx")))
+      (insert "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}\n"))
+    (cp/workspace)))
+
+(defun cp/insert-snippet ()
+  "Insert a snippet dynamically discovered from external training repositories."
+  (interactive)
+  (let* ((dirs (cp/resolve-templates-dirs))
+         (files (apply #'append
+                       (mapcar (lambda (d)
+                                 (directory-files-recursively d "\\.\\(cpp\\|hpp\\|h\\)\\'"))
+                               dirs))))
+    (if (null files)
+        (message "Nenhum repositório externo de treino encontrado em $CP_TEMPLATES_DIR ou Training/.")
+      (let* ((pairs (mapcar (lambda (f) (cons (file-name-nondirectory f) f)) files))
+             (choice (completing-read "Inserir snippet CP: " (mapcar #'car pairs) nil t))
+             (path (cdr (assoc choice pairs))))
+        (when (and path (file-readable-p path))
+          (insert-file-contents path))))))
+
 (when (bound-and-true-p cp/enable)
   (global-set-key (kbd "<f9>") #'cp/compile-and-run)
   (global-set-key (kbd "C-c C-p r") #'cp/compile-and-run)
-  (global-set-key (kbd "C-c C-p w") #'cp/workspace))
+  (global-set-key (kbd "C-c C-p w") #'cp/workspace)
+  (global-set-key (kbd "C-c C-p n") #'cp/new-problem)
+  (global-set-key (kbd "C-c C-p i") #'cp/insert-snippet))
 
 (provide 'feature-cp)

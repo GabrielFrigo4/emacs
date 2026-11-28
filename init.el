@@ -27,7 +27,7 @@
 (defvar emacs/workbench-p
   (or noninteractive
       (and (getenv "EMACS_TEST_DIR") t)
-      (string-match-p "/Documents/Environment/Editor/Emacs" emacs-dir))
+      (string-match-p "/\\(Documents\\|Documentos\\)/Environment/Editor/Emacs" emacs-dir))
   "Non-nil when running in test, batch, or development workbench mode.")
 
 (defvar emacs/temp-storage-dir
@@ -174,7 +174,60 @@
       lsp/enable       (getenv-bool "EMACS_LSP" t)
       latex/enable     (getenv-bool "EMACS_LATEX" #'latex-detect-p)
       org-suite/enable (getenv-bool "EMACS_ORG_SUITE" nil)
+      notes/enable     (getenv-bool "EMACS_NOTES" t)
       cp/enable        (getenv-bool "EMACS_CP" t))
+
+(defvar emacs/subsystems-registry
+  '((scroll    :branch "editor" :env "EMACS_SCROLL"    :var scroll/enable
+               :description "Scroll suave adaptativo (ultra-scroll / pixel-scroll)")
+    (treesit   :branch "editor" :env "EMACS_TREESIT"   :var treesit/enable
+               :description "Gramaticas Tree-sitter nativas (ABI >= 14)")
+    (lsp       :branch "editor" :env "EMACS_LSP"       :var lsp/enable
+               :description "LSP (lsp-mode) + Yasnippet + diagnosticos")
+    (minuet    :branch "apps"   :env "EMACS_MINUET"    :var minuet/enable
+               :description "Autocompletar inline por IA (requer chave API)")
+    (ai        :branch "apps"   :env "EMACS_AI"        :var ia/enable
+               :description "Assistentes gptel / ellama / org-ai (Ollama ou API)")
+    (eaf       :branch "apps"   :env "EMACS_EAF"       :var eaf/enable
+               :description "Emacs Application Framework (GUI + Python opt/eaf)")
+    (latex     :branch "lang"   :env "EMACS_LATEX"     :var latex/enable
+               :description "AUCTeX + previews + compilacao PDF XeLaTeX")
+    (org-suite :branch "apps"   :env "EMACS_ORG_SUITE" :var org-suite/enable
+               :description "Suite estendida Org (~ /org, Denote, org-noter, ox-pandoc)")
+    (notes     :branch "apps"   :env "EMACS_NOTES"     :var notes/enable
+               :description "Cascata leve de notas (Org/Markdown sem criar pastas)")
+    (cp        :branch "tools"  :env "EMACS_CP"        :var cp/enable
+               :description "Runner de programacao competitiva e workspace 3 paineis"))
+  "Declarative registry of toggleable modular subsystems.")
+
+(defun emacs/subsystem-enabled-p (name)
+  "Return non-nil when registered subsystem NAME is currently active."
+  (when-let* ((spec (cdr (assq name emacs/subsystems-registry)))
+              (sym (plist-get spec :var)))
+    (and (boundp sym) (symbol-value sym) t)))
+
+(defun emacs/subsystems-status ()
+  "Display a read-only overview of all registered modular subsystems."
+  (interactive)
+  (let ((buf (get-buffer-create "*Subsystems*")))
+    (with-current-buffer buf
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert "SUBSISTEMAS MODULARES DO EMACS\n")
+        (insert (make-string 72 ?=) "\n\n")
+        (dolist (entry emacs/subsystems-registry)
+          (let* ((name (car entry))
+                 (spec (cdr entry))
+                 (active (emacs/subsystem-enabled-p name)))
+            (insert (format "%-11s | %-6s | %-15s | %-7s | %s\n"
+                            name
+                            (plist-get spec :branch)
+                            (plist-get spec :env)
+                            (if active "ATIVO" "OFF")
+                            (plist-get spec :description)))))
+        (goto-char (point-min)))
+      (special-mode))
+    (pop-to-buffer buf)))
 
 ;; ================================
 ;; LOCAL PACKAGES

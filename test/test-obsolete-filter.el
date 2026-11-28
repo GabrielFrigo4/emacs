@@ -82,7 +82,28 @@
             (let ((byte-compile-current-file user-file))
               (byte-compile-warn-obsolete 'when-let "macro"))
             (unless (seq-filter (lambda (m) (string-match-p "when-let" m)) test/captured-messages)
-              (error "byte-compile-warn-obsolete improperly silenced for user config"))))
+              (error "byte-compile-warn-obsolete improperly silenced for user config"))
+
+            (setq test/captured-messages nil)
+            (display-warning '(files) "Missing ‘lexical-binding’ cookie in \"/usr/share/emacs/site-lisp/site-start.d/cmake-init.el\".")
+            (when (seq-filter (lambda (m) (string-match-p "cmake-init" m)) test/captured-messages)
+              (error "site-start.d lexical-binding warning was not filtered"))
+
+            (setq test/captured-messages nil)
+            (let ((load-file-name "/usr/share/emacs/site-lisp/site-start.d/asy-init.el"))
+              (lwarn '(files) :warning "Missing 'lexical-binding' cookie in %s" load-file-name))
+            (when (seq-filter (lambda (m) (string-match-p "asy-init" m)) test/captured-messages)
+              (error "lwarn site-start.d warning was not filtered"))
+
+            (setq test/captured-messages nil)
+            (display-warning '(native-compiler) "typescript-mode.el:2021:5: Warning: the function 'flyspell-generic-progmode-verify' is not known to be defined.")
+            (when (seq-filter (lambda (m) (string-match-p "typescript-mode" m)) test/captured-messages)
+              (error "External native-compiler warning was not filtered"))
+
+            (setq test/captured-messages nil)
+            (display-warning '(native-compiler) "my-config.el:10:1: Warning: sample authorial warning")
+            (unless (seq-filter (lambda (m) (string-match-p "my-config" m)) test/captured-messages)
+              (error "Authorial native-compiler warning was improperly filtered"))))
       (delete-directory temp-dir t))))
 
 (test/run-obsolete-filter-suite)
