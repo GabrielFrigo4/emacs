@@ -104,7 +104,9 @@
     (when (facep 'menu)
       (set-face-attribute 'menu nil :background (car colors) :foreground (cdr colors)))
     (when (facep 'scroll-bar)
-      (set-face-attribute 'scroll-bar nil :background "#1e1e1e" :foreground "#333333")))
+      (set-face-attribute 'scroll-bar nil :background "#1e1e1e" :foreground "#333333"))
+    (when (and (display-graphic-p) (facep 'window-divider))
+      (set-face-attribute 'window-divider nil :foreground "#2d2d30")))
   (when (fboundp 'interface/apply-tty-faces)
     (interface/apply-tty-faces))
   (add-hook 'org-mode-hook #'doom-themes-org-config))
@@ -126,7 +128,9 @@
           (when (facep 'menu)
             (set-face-attribute 'menu target :background (car colors) :foreground (cdr colors)))
           (when (facep 'scroll-bar)
-            (set-face-attribute 'scroll-bar target :background "#1e1e1e" :foreground "#333333")))))))
+            (set-face-attribute 'scroll-bar target :background "#1e1e1e" :foreground "#333333"))
+          (when (and (display-graphic-p target) (facep 'window-divider))
+            (set-face-attribute 'window-divider target :foreground "#2d2d30")))))))
 
 (defun interface/doom-modeline-per-frame-icons-a (orig-fn &rest args)
   "Invoke ORIG-FN with ARGS disabling `doom-modeline-icon' on raw TTY frames."
@@ -141,6 +145,7 @@
   :init (doom-modeline-mode 1)
   :custom
   (doom-modeline-icon t)
+  (doom-modeline-modal-icon t)
   (doom-modeline-height 26)
   (doom-modeline-bar-width 4)
   (doom-modeline-buffer-file-name-style 'truncate-upto-project)
@@ -237,6 +242,40 @@
                           (process-get proc 'buffers)))
                    server-clients))))
 
+(defun interface/dashboard-icon (fn name face raw-tty)
+  "Render Nerd Icon via FN for NAME and FACE unless RAW-TTY is non-nil."
+  (if (or raw-tty (not (fboundp fn)))
+      ""
+    (funcall fn name :face face :v-adjust 0.0)))
+
+(defun interface/dashboard-navigator-buttons (&optional frame)
+  "Build per-frame navigator buttons row for Dashboard on FRAME."
+  (let* ((target (or frame (selected-frame)))
+         (raw-tty (eq (interface/frame-visual-class target) 'tty))
+         (_ (unless raw-tty (require 'nerd-icons nil t)))
+         (buttons
+          (list
+           (list (interface/dashboard-icon 'nerd-icons-codicon "nf-cod-terminal" 'font-lock-string-face raw-tty)
+                 "Aweshell" "Abrir Aweshell" (lambda (&rest _) (aweshell/toggle)))
+           (list (interface/dashboard-icon 'nerd-icons-devicon "nf-dev-terminal" 'font-lock-keyword-face raw-tty)
+                 "Eat" "Abrir Terminal Eat" (lambda (&rest _) (call-interactively #'eat)))
+           (list (interface/dashboard-icon 'nerd-icons-faicon "nf-fa-globe" 'font-lock-type-face raw-tty)
+                 "Aweww" "Navegador Web Interno" (lambda (&rest _) (call-interactively #'aweww)))
+           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
+                 "Agy" "Abrir Agy Inline" (lambda (&rest _) (when (fboundp 'agy-inline) (call-interactively #'agy-inline))))
+           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-apps" 'font-lock-function-name-face raw-tty)
+                 "Apps" "Lançador de Aplicativos" (lambda (&rest _) (when (fboundp 'emacs/os-app-launcher) (emacs/os-app-launcher))))
+           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
+                 "Browser" "Navegador Externo" (lambda (&rest _) (when (fboundp 'emacs/open-browser) (emacs/open-browser))))
+           (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
+                 "Files" "Gerenciador de Arquivos" (lambda (&rest _) (when (fboundp 'emacs/open-file-manager) (emacs/open-file-manager)))))))
+    (when (bound-and-true-p org-suite/enable)
+      (setq buttons
+            (append buttons
+                    (list (list (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
+                                "Agenda" "Painel do Dia (Org)" (lambda (&rest _) (org-agenda nil "d")))))))
+    (list buttons)))
+
 (defun interface/dashboard-adapt-to-frame (&optional frame)
   "Return per-frame dashboard configuration plist for FRAME without global mutation."
   (let* ((target (or frame (selected-frame)))
@@ -248,7 +287,8 @@
           :display-icons (not raw-tty)
           :icon-type (if raw-tty 'text 'nerd-icons)
           :heading-icons (not raw-tty)
-          :file-icons (not raw-tty))))
+          :file-icons (not raw-tty)
+          :navigator-buttons (interface/dashboard-navigator-buttons target))))
 
 (defun interface/dashboard-buffer-for-frame (&optional frame)
   "Return the class-specific dashboard buffer rendered for FRAME."
@@ -261,6 +301,7 @@
          (dashboard-icon-type (plist-get cfg :icon-type))
          (dashboard-set-heading-icons (plist-get cfg :heading-icons))
          (dashboard-set-file-icons (plist-get cfg :file-icons))
+         (dashboard-navigator-buttons (plist-get cfg :navigator-buttons))
          (buf (get-buffer-create buf-name)))
     (when (and (fboundp 'dashboard-insert-startupify-lists)
                (with-current-buffer buf
@@ -281,7 +322,8 @@
          (dashboard-display-icons-p (plist-get cfg :display-icons))
          (dashboard-icon-type (plist-get cfg :icon-type))
          (dashboard-set-heading-icons (plist-get cfg :heading-icons))
-         (dashboard-set-file-icons (plist-get cfg :file-icons)))
+         (dashboard-set-file-icons (plist-get cfg :file-icons))
+         (dashboard-navigator-buttons (plist-get cfg :navigator-buttons)))
     (when (get-buffer-window dashboard-buffer-name target)
       (funcall orig-fn frame))))
 
@@ -294,7 +336,8 @@
          (dashboard-display-icons-p (plist-get cfg :display-icons))
          (dashboard-icon-type (plist-get cfg :icon-type))
          (dashboard-set-heading-icons (plist-get cfg :heading-icons))
-         (dashboard-set-file-icons (plist-get cfg :file-icons)))
+         (dashboard-set-file-icons (plist-get cfg :file-icons))
+         (dashboard-navigator-buttons (plist-get cfg :navigator-buttons)))
     (apply orig-fn args)))
 
 (defun interface/show-dashboard (&optional frame)
@@ -326,13 +369,17 @@
     (setq initial-buffer-choice #'interface/dashboard-buffer-for-frame))
   (setq dashboard-center-content t
         dashboard-show-shortcuts nil
-        dashboard-set-navigator t
-        dashboard-navigator-buttons
-        `(((,"" "Aweshell" "Abrir Aweshell" (lambda (&rest _) (aweshell/toggle)))
-           (,"" "Aweww" "Navegador Web Interno" (lambda (&rest _) (call-interactively #'aweww)))
-           (,"" "Apps" "Lançador de Aplicativos" (lambda (&rest _) (when (fboundp 'emacs/os-app-launcher) (emacs/os-app-launcher))))
-           (,"" "Browser" "Navegador Externo" (lambda (&rest _) (when (fboundp 'emacs/open-browser) (emacs/open-browser))))
-           (,"" "Files" "Gerenciador de Arquivos" (lambda (&rest _) (when (fboundp 'emacs/open-file-manager) (emacs/open-file-manager))))))
+        dashboard-startupify-list '(dashboard-insert-banner
+                                    dashboard-insert-newline
+                                    dashboard-insert-banner-title
+                                    dashboard-insert-newline
+                                    dashboard-insert-navigator
+                                    dashboard-insert-newline
+                                    dashboard-insert-init-info
+                                    dashboard-insert-items
+                                    dashboard-insert-newline
+                                    dashboard-insert-footer)
+        dashboard-navigator-buttons (interface/dashboard-navigator-buttons)
         dashboard-items '((recents  . 5)
                           (projects . 5)))
   (when (fboundp 'dashboard-resize-on-hook)
@@ -461,7 +508,10 @@
     (when (frame-live-p target)
       (interface/apply-tool-bar target)
       (set-frame-parameter target 'menu-bar-lines
-                           (if (display-graphic-p target) 1 0)))))
+                           (if (and (display-graphic-p target)
+                                    (not (display-w32-p target)))
+                               1
+                             0)))))
 
 (defun interface/apply-scroll-bar (&optional frame)
   "Apply scroll-bar state and colors per-frame to FRAME."
@@ -495,6 +545,9 @@
         (interface/apply-tool-bar target)
         (interface/apply-menu-bar target)
         (interface/apply-scroll-bar target)
+        (when (and (bound-and-true-p scroll/enable)
+                   (fboundp 'auto-scroll-bar))
+          (auto-scroll-bar target))
         (if (display-graphic-p target)
             (progn
               (set-frame-parameter target 'background-color "#1e1e1e")
@@ -529,12 +582,19 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
     (when (and (display-graphic-p target)
                (not (eq (frame-parameter target 'window-system) 'pgtk))
                (not (eq (window-system target) 'pgtk)))
-      (let* ((frame-width (frame-pixel-width target))
-             (frame-height (frame-pixel-height target))
-             (display-width (display-pixel-width target))
-             (display-height (display-pixel-height target))
-             (pos-x (max 0 (/ (- display-width frame-width) 2)))
-             (pos-y (max 0 (/ (- display-height frame-height) 2))))
+      (let* ((workarea (or (and (fboundp 'frame-monitor-workarea)
+                                (frame-monitor-workarea target))
+                           (list 0 0 (display-pixel-width target) (display-pixel-height target))))
+             (wx (nth 0 workarea))
+             (wy (nth 1 workarea))
+             (ww (nth 2 workarea))
+             (wh (nth 3 workarea))
+             (outer (and (fboundp 'frame-geometry)
+                         (cdr (assq 'outer-size (frame-geometry target)))))
+             (frame-width (or (and (consp outer) (car outer)) (frame-pixel-width target)))
+             (frame-height (or (and (consp outer) (cdr outer)) (frame-pixel-height target)))
+             (pos-x (+ wx (max 0 (/ (- ww frame-width) 2))))
+             (pos-y (+ wy (max 0 (/ (- wh frame-height) 2)))))
         (set-frame-position target pos-x pos-y)))))
 
 (defun frame/new-setup (frame)
@@ -663,8 +723,9 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
 (defun buffer/setup-eol ()
   "Do not show ^M in files containing mixed UNIX and DOS line endings."
   (interactive)
-  (setq buffer-display-table (make-display-table))
-  (aset buffer-display-table ?\^M []))
+  (unless standard-display-table
+    (setq standard-display-table (make-display-table)))
+  (aset standard-display-table ?\^M []))
 
 (add-hook 'after-init-hook #'buffer/setup-eol)
 
@@ -782,5 +843,64 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
 
 (when (and (featurep 'pgtk) (not noninteractive))
   (run-with-timer 0.03 0.03 #'interface/pgtk-poll-mouse-hover))
+
+;;; --------------------------------
+;;; VISUAL & NAVIGATION POLISH
+;;; --------------------------------
+
+(defun interface/enable-dired-icons ()
+  "Enable `nerd-icons-dired-mode' in Dired unless on a raw TTY frame."
+  (unless (and (fboundp 'display-raw-tty-p)
+               (display-raw-tty-p (selected-frame)))
+    (when (fboundp 'nerd-icons-dired-mode)
+      (nerd-icons-dired-mode 1))))
+
+(use-package nerd-icons-dired
+  :ensure (:type git :host github :repo "emacsmirror/nerd-icons-dired" :branch "main")
+  :hook (dired-mode . interface/enable-dired-icons))
+
+(defun interface/sync-diff-hl-margin (&optional frame)
+  "Toggle `diff-hl-margin-mode' based on graphical capability of FRAME."
+  (let ((target (or frame (selected-frame))))
+    (when (and (frame-live-p target) (fboundp 'diff-hl-margin-mode))
+      (diff-hl-margin-mode (if (display-graphic-p target) -1 1)))))
+
+(use-package diff-hl
+  :ensure (:type git :host github :repo "emacsmirror/diff-hl" :branch "master")
+  :config
+  (global-diff-hl-mode 1)
+  (diff-hl-flydiff-mode 1)
+  (add-hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh)
+  (add-hook 'after-make-frame-functions #'interface/sync-diff-hl-margin)
+  (add-hook 'server-after-make-frame-hook #'interface/sync-diff-hl-margin)
+  (interface/sync-diff-hl-margin))
+
+(use-package helpful
+  :ensure (:type git :host github :repo "emacsmirror/helpful" :branch "master")
+  :defer t
+  :bind
+  (("C-h f" . helpful-callable)
+   ("C-h v" . helpful-variable)
+   ("C-h k" . helpful-key)
+   ("C-h x" . helpful-command)))
+
+(use-package olivetti
+  :ensure (:type git :host github :repo "emacsmirror/olivetti" :branch "master")
+  :commands (olivetti-mode)
+  :custom
+  (olivetti-body-width 84)
+  (olivetti-minimum-body-width 72))
+
+(defun interface/enable-colorful-mode ()
+  "Enable `colorful-mode' only on graphical frames."
+  (when (and (display-graphic-p (selected-frame))
+             (fboundp 'colorful-mode))
+    (colorful-mode 1)))
+
+(use-package colorful-mode
+  :ensure (:type git :host github :repo "emacsmirror/colorful-mode" :branch "main")
+  :commands (colorful-mode)
+  :custom (colorful-use-prefix t)
+  :hook ((prog-mode css-mode css-ts-mode) . interface/enable-colorful-mode))
 
 (provide 'init-interface)

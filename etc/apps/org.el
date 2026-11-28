@@ -78,7 +78,11 @@
   (setq org-babel-C-compiler "clang")
   (setq org-babel-C++-compiler "clang++")
   (when-unix (setq-default org-babel-sh-command "zsh"))
-  (when-windows (setq-default org-babel-sh-command "cmdproxy.exe"))
+  (when-windows
+   (setq-default org-babel-sh-command
+                 (or (executable-find "bash")
+                     (executable-find "sh")
+                     "cmdproxy.exe")))
 
   (setq-default org-src-lang-modes
                 (append '(("c" . c-ts) ("C" . c-ts) ("cc" . c-ts) ("CC" . c++-ts)
@@ -101,7 +105,7 @@
    'org-babel-load-languages
    '((C . t) (haskell . t) (java . t) (lua . t) (python . t) (ruby . t)
      (lisp . t) (js . t) (css . t) (emacs-lisp . t) (shell . t) (eshell . t)
-     (makefile . t) (org . t) (mermaid . t) (latex . t))))
+     (makefile . t) (org . t) (latex . t))))
 
 (defun org/setup-modern (&optional frame)
   "Toggle `org-modern-mode' locally on Org buffers based on FRAME display."
@@ -131,6 +135,88 @@
 (use-package ob-mermaid
   :ensure (:type git :host github :repo "emacsmirror/ob-mermaid" :branch "master")
   :after org
-  :config (setq ob-mermaid-cli-path "mmdc"))
+  :config
+  (setq ob-mermaid-cli-path "mmdc")
+  (add-to-list 'org-babel-load-languages '(mermaid . t))
+  (org-babel-do-load-languages 'org-babel-load-languages org-babel-load-languages))
+
+(when (bound-and-true-p org-suite/enable)
+  (let ((notes-dir (expand-file-name "~/org/notes")))
+    (unless (file-directory-p notes-dir)
+      (make-directory notes-dir t)))
+
+  (with-eval-after-load 'org
+    (setq org-agenda-files (list (expand-file-name "~/org")
+                                 (expand-file-name "~/org/notes"))
+          org-todo-keywords '((sequence "TODO(t)" "NEXT(n)" "PROG(p)" "WAIT(w@/!)" "|" "DONE(d!)" "CANCELLED(c@)"))
+          org-log-done 'time
+          org-refile-targets '((org-agenda-files :maxlevel . 3))
+          org-agenda-custom-commands
+          '(("d" "Painel do Dia"
+             ((agenda "" ((org-agenda-span 7)))
+              (todo "NEXT|PROG")
+              (tags-todo "+INBOX"))))
+          org-capture-templates
+          '(("t" "Todo [Inbox]" entry
+             (file+headline (expand-file-name "inbox.org" org-directory) "Tasks")
+             "* TODO %?\n  %i\n  %a" :prepend t)
+            ("n" "Nota Rápida" entry
+             (file+headline org-default-notes-file "Notes")
+             "* %? :NOTE:\n  %U\n  %i" :prepend t)
+            ("j" "Diário Técnico" entry
+             (file+datetree (expand-file-name "journal.org" org-directory))
+             "* %?\nEntrada criada em %U\n  %i")
+            ("c" "Snippet / Código" entry
+             (file+headline org-default-notes-file "Code")
+             "* %? :CODE:\n  %U\n  %a\n  #+begin_src\n  %i\n  #+end_src" :prepend t)
+            ("p" "Nota de Estudo / PDF" entry
+             (file+headline (expand-file-name "studies.org" org-directory) "Studies")
+             "* %? :STUDY:\n  %U\n  %a\n  %i" :prepend t))))
+
+  (use-package denote
+    :ensure (:type git :host github :repo "emacsmirror/denote" :branch "master")
+    :defer t
+    :bind (("C-c d n" . denote)
+           ("C-c d f" . denote-open-or-create)
+           ("C-c d l" . denote-link))
+    :custom
+    (denote-directory (expand-file-name "~/org/notes")))
+
+  (use-package org-appear
+    :ensure (:type git :host github :repo "emacsmirror/org-appear" :branch "master")
+    :hook (org-mode . org-appear-mode))
+
+  (use-package org-download
+    :ensure (:type git :host github :repo "emacsmirror/org-download" :branch "master")
+    :defer t
+    :bind ("C-c o y" . org-download-clipboard)
+    :custom
+    (org-download-image-dir (expand-file-name "~/org/img")))
+
+  (use-package org-noter
+    :ensure (:type git :host github :repo "emacsmirror/org-noter"
+                   :branch "master"
+                   :files ("*.el" "modules" (:exclude "*-test-utils.el" "*-devel.el")))
+    :defer t
+    :bind ("C-c o n" . org-noter)
+    :custom
+    (org-noter-notes-search-path (list (expand-file-name "~/org/notes"))))
+
+  (use-package engrave-faces
+    :ensure (:type git :host github :repo "emacsmirror/engrave-faces" :branch "master")
+    :defer t)
+
+  (with-eval-after-load 'ox-latex
+    (setq org-latex-compiler "xelatex"
+          org-latex-pdf-process '("latexmk -xelatex -quiet -shell-escape -f %f")
+          org-latex-src-block-backend 'engraved))
+
+  (use-package ox-pandoc
+    :ensure (:type git :host github :repo "emacsmirror/ox-pandoc" :branch "master")
+    :after org)
+
+  (with-eval-after-load 'gptel
+    (setq-default gptel-default-mode 'org-mode
+                  gptel-org-branching-context t)))
 
 (provide 'feature-org)

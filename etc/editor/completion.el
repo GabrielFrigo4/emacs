@@ -9,7 +9,6 @@
   (vertico-cycle t)
   (read-buffer-completion-ignore-case t)
   (read-file-name-completion-ignore-case t)
-  (completion-styles '(basic substring partial-completion flex))
   :config
   (vertico-mode)
   (require 'vertico-multiform nil t)
@@ -18,10 +17,40 @@
           '((evil-ex (vertico-preselect . prompt))))
     (vertico-multiform-mode 1)))
 
+(use-package orderless
+  :ensure (:type git :host github :repo "emacsmirror/orderless" :branch "master")
+  :custom
+  (completion-styles '(orderless basic))
+  (completion-category-defaults nil)
+  (completion-category-overrides '((file (styles partial-completion)))))
+
+(use-package marginalia
+  :ensure (:type git :host github :repo "emacsmirror/marginalia" :branch "master")
+  :config
+  (marginalia-mode 1))
+
+(defun completion/nerd-icons-completion-guard-a (orig-fn &rest args)
+  "Skip completion icons from ORIG-FN with ARGS on raw TTY frames."
+  (if (and (fboundp 'display-raw-tty-p)
+           (display-raw-tty-p (selected-frame)))
+      ""
+    (apply orig-fn args)))
+
+(use-package nerd-icons-completion
+  :ensure (:type git :host github :repo "emacsmirror/nerd-icons-completion" :branch "main")
+  :after marginalia
+  :config
+  (when (fboundp 'nerd-icons-completion-get-icon)
+    (advice-add 'nerd-icons-completion-get-icon :around
+                #'completion/nerd-icons-completion-guard-a))
+  (nerd-icons-completion-mode 1)
+  (add-hook 'marginalia-mode-hook #'nerd-icons-completion-marginalia-setup))
+
 (use-package company
   :ensure (:type git :host github :repo "emacsmirror/company" :branch "master")
-  :hook (after-init . global-company-mode)
+  :hook (elpaca-after-init . global-company-mode)
   :config
+  (global-company-mode 1)
   (setq-default company-minimum-prefix-length 2)
   (setq-default company-dabbrev-downcase 0)
   (setq-default company-idle-delay 0.2)
@@ -75,6 +104,11 @@
   :defer t
   :bind
   (("C-c f" . consult-fd)
-   ("C-c h" . (lambda () (interactive) (consult-fd default-directory)))))
+   ("C-c h" . (lambda () (interactive) (consult-fd default-directory)))
+   ("C-x b" . consult-buffer)
+   ("M-s l" . consult-line)
+   ("C-c r" . consult-ripgrep)
+   ("M-s i" . consult-imenu)
+   ("M-y" . consult-yank-pop)))
 
 (provide 'feature-completion)

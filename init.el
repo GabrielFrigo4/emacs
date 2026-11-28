@@ -111,6 +111,10 @@
 (setq ido-save-directory-list-file (expand-file-name "ido.last" cache-dir)
       tramp-persistency-file-name  (expand-file-name "tramp" cache-dir)
       recentf-save-file            (expand-file-name "recentf" cache-dir)
+      savehist-file                (expand-file-name "savehist" cache-dir)
+      save-place-file              (expand-file-name "places" cache-dir)
+      nov-save-place-file          (expand-file-name "nov-places" cache-dir)
+      project-list-file            (expand-file-name "projects" cache-dir)
       mc/list-file                 (expand-file-name "mc-lists.el" cache-dir))
 
 ;; ================================
@@ -162,13 +166,15 @@
   "Auto-detect if LaTeX compiler is present in system."
   (and (or (executable-find "latex") (executable-find "pdflatex")) t))
 
-(setq scroll/enable  (getenv-bool "EMACS_SCROLL" t)
-      treesit/enable (getenv-bool "EMACS_TREESIT" #'treesit-detect-p)
-      minuet/enable  (getenv-bool "EMACS_MINUET" #'minuet-detect-p)
-      ia/enable      (getenv-bool "EMACS_AI" #'ai-detect-p)
-      eaf/enable     (getenv-bool "EMACS_EAF" #'eaf-detect-p)
-      lsp/enable     (getenv-bool "EMACS_LSP" t)
-      latex/enable   (getenv-bool "EMACS_LATEX" #'latex-detect-p))
+(setq scroll/enable    (getenv-bool "EMACS_SCROLL" t)
+      treesit/enable   (getenv-bool "EMACS_TREESIT" #'treesit-detect-p)
+      minuet/enable    (getenv-bool "EMACS_MINUET" #'minuet-detect-p)
+      ia/enable        (getenv-bool "EMACS_AI" #'ai-detect-p)
+      eaf/enable       (getenv-bool "EMACS_EAF" #'eaf-detect-p)
+      lsp/enable       (getenv-bool "EMACS_LSP" t)
+      latex/enable     (getenv-bool "EMACS_LATEX" #'latex-detect-p)
+      org-suite/enable (getenv-bool "EMACS_ORG_SUITE" nil)
+      cp/enable        (getenv-bool "EMACS_CP" t))
 
 ;; ================================
 ;; LOCAL PACKAGES

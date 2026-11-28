@@ -13,11 +13,11 @@
   (setq evil-want-integration t)
   (setq evil-want-keybinding nil)
   (setq evil-default-state 'emacs)
+  (setq evil-buffer-regexps nil)
   (setq evil-intercept-esc 'always)
   (setq evil-esc-delay 0.01)
   :config
-  (evil-mode 1)
-
+  (setq evil-buffer-regexps nil)
   (dolist (mode-list '(evil-motion-state-modes
                        evil-insert-state-modes
                        evil-normal-state-modes
@@ -33,6 +33,25 @@
   (setq-default evil-visual-state-modes   '())
   (setq-default evil-replace-state-modes  '())
   (setq-default evil-operator-state-modes '())
+
+  (defun emacs/evil-force-emacs-initial-state (&rest _)
+    "Always return `emacs' as initial Evil state across all buffers and modes."
+    'emacs)
+
+  (defun emacs/evil-coerce-set-initial-state (orig-fn mode state)
+    "Call ORIG-FN for MODE forcing STATE to `emacs' when non-nil."
+    (funcall orig-fn mode (when state 'emacs)))
+
+  (advice-add 'evil-initial-state-for-buffer :override #'emacs/evil-force-emacs-initial-state)
+  (advice-add 'evil-initial-state :override #'emacs/evil-force-emacs-initial-state)
+  (advice-add 'evil-set-initial-state :around #'emacs/evil-coerce-set-initial-state)
+
+  (evil-mode 1)
+
+  (dolist (buf (buffer-list))
+    (with-current-buffer buf
+      (when (bound-and-true-p evil-local-mode)
+        (evil-emacs-state))))
 
   (defun evil-initial-state-for-buffer (&optional _buffer)
     "Always start every buffer in `emacs' state unless explicitly toggled with C-z."
@@ -308,6 +327,11 @@
 (use-package multiple-cursors
   :defer t
   :ensure (:type git :host github :repo "emacsmirror/multiple-cursors" :branch "master"))
+
+(use-package avy
+  :ensure (:type git :host github :repo "emacsmirror/avy" :branch "master")
+  :defer t
+  :bind ("M-j" . avy-goto-char-timer))
 
 ;; --------------------------------
 ;; FORMATTING CONFIGURATION

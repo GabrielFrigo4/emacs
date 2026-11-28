@@ -43,7 +43,24 @@ Configures formatting and import organization before saving."
           (add-hook (intern (concat (symbol-name ts-mode) "-hook")) #'lsp-deferred))))
 
     (add-hook 'go-mode-hook #'lsp/go-install-save-hooks)
-    (add-hook (intern (concat (symbol-name (treesit/get-mode 'go-mode)) "-hook")) #'lsp/go-install-save-hooks)))
+    (add-hook (intern (concat (symbol-name (treesit/get-mode 'go-mode)) "-hook")) #'lsp/go-install-save-hooks)
+
+    (dolist (spec '((rust-mode   . ("rust-analyzer"))
+                    (lua-mode    . ("lua-language-server"))
+                    (zig-mode    . ("zls"))
+                    (python-mode . ("pyright-langserver" "basedpyright-langserver" "pylsp"))))
+      (let ((mode (car spec))
+            (bins (cdr spec)))
+        (when (seq-some #'executable-find bins)
+          (add-hook (intern (concat (symbol-name mode) "-hook")) #'lsp-deferred)
+          (let ((ts-mode (treesit/get-mode mode)))
+            (unless (eq ts-mode mode)
+              (add-hook (intern (concat (symbol-name ts-mode) "-hook")) #'lsp-deferred))))))))
+
+(use-package dape
+  :ensure (:type git :host github :repo "emacsmirror/dape" :branch "master")
+  :defer t
+  :commands (dape dape-breakpoint-toggle))
 
 (use-package lsp-ui
   :ensure (:type git :host github :repo "emacsmirror/lsp-ui" :branch "master")

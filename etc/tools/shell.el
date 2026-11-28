@@ -16,7 +16,7 @@
                  :branch "dev"
                  :files ("*.el" "*.texi"
                          "dir"
-                         "*.info" "*.texi"
+                         "*.info"
                          "*.ti" ("e" "e/*")
                          ("term" "term/*.el")
                          ("integration" "integration/*")
@@ -39,10 +39,16 @@
         eat-very-visible-vertical-bar-cursor-type '(bar nil nil)
         eat-very-visible-horizontal-bar-cursor-type '(hbar nil nil))
   :config
-  (setq eat-shell (or (executable-find "zsh")
-                      (executable-find "bash")
-                      (executable-find "sh")
-                      "sh"))
+  (setq eat-shell (if (eq system-type 'windows-nt)
+                      (or (executable-find "pwsh")
+                          (executable-find "nu")
+                          (executable-find "powershell")
+                          (executable-find "cmd")
+                          "cmd.exe")
+                    (or (executable-find "zsh")
+                        (executable-find "bash")
+                        (executable-find "sh")
+                        "sh")))
   (unless (and (boundp 'eat-term-terminfo-directory)
                (file-directory-p eat-term-terminfo-directory)
                (or (file-exists-p (expand-file-name "e/eat-truecolor" eat-term-terminfo-directory))
@@ -52,8 +58,111 @@
           (eat-compile-terminfo)
         (error nil)))))
 
+(defun shell/eat-windows-conhost-command (cols rows cmd-args)
+  "Build `conhost.exe' headless ConPTY command for COLS, ROWS, and CMD-ARGS."
+  (append (list (or (executable-find "conhost.exe") "conhost.exe")
+                "--headless"
+                "--width" (number-to-string (max 20 (or cols 80)))
+                "--height" (number-to-string (max 6 (or rows 24)))
+                "--feature" "pty")
+          cmd-args))
+
+(defun shell/eat-windows-unwrap-command (cmd-list)
+  "Translate Unix `eat' wrapper CMD-LIST into native Windows argv list."
+  (let* ((tail (if (and (equal (car cmd-list) "/usr/bin/env")
+                        (member ".." cmd-list))
+                   (cdr (member ".." cmd-list))
+                 cmd-list))
+         (shell-bin (if (boundp 'eat-shell)
+                        eat-shell
+                      (or (executable-find "pwsh")
+                          (executable-find "cmd")
+                          "cmd.exe"))))
+    (cond
+     ((and (equal (nth 0 tail) "/usr/bin/env")
+           (equal (nth 1 tail) "sh")
+           (equal (nth 2 tail) "-c")
+           (stringp (nth 3 tail)))
+      (let* ((prog (string-trim (nth 3 tail)))
+             (clean-prog (if (and (string-prefix-p "\"" prog)
+                                  (string-suffix-p "\"" prog)
+                                  (> (length prog) 1))
+                             (substring prog 1 -1)
+                           prog))
+             (base (downcase (file-name-nondirectory shell-bin))))
+        (cond
+         ((or (equal clean-prog shell-bin)
+              (file-executable-p clean-prog)
+              (executable-find clean-prog))
+          (list clean-prog))
+         ((string-match-p "pwsh\\|powershell" base)
+          (list shell-bin "-NoLogo" "-Command" prog))
+         ((string-match-p "\\`nu" base)
+          (list shell-bin "-c" prog))
+         (t
+          (list shell-bin "/c" prog)))))
+     (t tail))))
+
+(defun shell/eat-windows-exec-a (orig-fn buffer name command startfile switches)
+  "Run ORIG-FN for BUFFER, NAME, COMMAND, STARTFILE, SWITCHES via ConPTY on Windows."
+  (if (not (eq system-type 'windows-nt))
+      (funcall orig-fn buffer name command startfile switches)
+    (let* ((orig-make-process (symbol-function 'make-process))
+           (process-connection-type nil))
+      (cl-letf (((symbol-function 'make-process)
+                 (lambda (&rest plist)
+                   (let* ((cmd (plist-get plist :command))
+                          (size (when (and (boundp 'eat-terminal) eat-terminal
+                                           (fboundp 'eat-term-size))
+                                  (eat-term-size eat-terminal)))
+                          (cols (or (car size) (window-max-chars-per-line) 80))
+                          (rows (or (cdr size) (floor (window-screen-lines)) 24))
+                          (win-cmd (shell/eat-windows-conhost-command
+                                    cols rows (shell/eat-windows-unwrap-command cmd)))
+                          (patched (plist-put (copy-sequence plist) :command win-cmd)))
+                     (setq patched (plist-put patched :connection-type 'pipe))
+                     (setq patched (plist-put patched :coding 'no-conversion))
+                     (apply orig-make-process patched)))))
+        (funcall orig-fn buffer name command startfile switches)))))
+
+(defun shell/eat-windows-1-a (orig-fn program arg display-buffer-fn)
+  "Invoke `eat--1' ORIG-FN directly with PROGRAM on Windows without `/usr/bin/env'."
+  (if (not (eq system-type 'windows-nt))
+      (funcall orig-fn program arg display-buffer-fn)
+    (let ((target-program (or program (funcall eat-default-shell-function)))
+          (buffer (cond
+                   ((numberp arg)
+                    (get-buffer-create (format "%s<%d>" eat-buffer-name arg)))
+                   (arg
+                    (generate-new-buffer eat-buffer-name))
+                   (t
+                    (get-buffer-create eat-buffer-name)))))
+      (with-current-buffer buffer
+        (unless (eq major-mode #'eat-mode)
+          (eat-mode))
+        (funcall display-buffer-fn buffer)
+        (unless (and eat-terminal
+                     (eat-term-parameter eat-terminal 'eat--process))
+          (eat-exec buffer (buffer-name) target-program nil nil))
+        buffer))))
+
+(defun eat/windows-refresh ()
+  "Restart the current Windows `eat' terminal buffer to match current window dimensions."
+  (interactive)
+  (when (derived-mode-p 'eat-mode)
+    (let ((dir default-directory)
+          (kill-buffer-query-functions nil))
+      (kill-buffer (current-buffer))
+      (let ((default-directory dir))
+        (call-interactively #'eat)))))
+
 (with-eval-after-load 'eat
   (add-hook 'eat-mode-hook #'shell/configure-eat-mode)
+  (when-windows
+   (advice-add 'eat-exec :around #'shell/eat-windows-exec-a)
+   (advice-add 'eat--1 :around #'shell/eat-windows-1-a)
+   (when (boundp 'eat-mode-map)
+     (define-key eat-mode-map (kbd "C-c C-r") #'eat/windows-refresh)))
   (defun eat--t-line-feed ()
     "Go to the next line preserving column, scrolling if necessary."
     (eat--t-index))
@@ -119,11 +228,13 @@
                                     (if (string-empty-p arg-str) "" (concat " " arg-str)))))
       cmd)))
 
-(defun shell--run-terminal-command (cmd-str buf-name)
+(defun shell--run-terminal-command (cmd-str buf-name &optional display-fn)
   "Execute CMD-STR in dedicated terminal buffer BUF-NAME.
-Dispatches through `eat', `vterm', or `ansi-term' with cleanup."
+Dispatches through `eat', `vterm', or `ansi-term' with cleanup.
+Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
   (require 'aweshell nil t)
-  (let ((parent-buf (current-buffer)))
+  (let ((parent-buf (current-buffer))
+        (show-fn (or display-fn #'pop-to-buffer-same-window)))
     (cond
      ((and (require 'eat nil t) (fboundp 'eat-exec))
       (let ((buf (get-buffer-create buf-name)))
@@ -131,14 +242,26 @@ Dispatches through `eat', `vterm', or `ansi-term' with cleanup."
           (unless (eq major-mode #'eat-mode)
             (eat-mode))
           (setq-local eshell-parent-buffer parent-buf)
-          (pop-to-buffer-same-window buf)
-          (eat-exec buf buf-name "/usr/bin/env" nil (list "sh" "-c" cmd-str))
+          (funcall show-fn buf)
+          (if (eq system-type 'windows-nt)
+              (let ((win-shell (or (executable-find "pwsh")
+                                   (executable-find "powershell")
+                                   (executable-find "cmd")
+                                   "cmd.exe")))
+                (if (string-match-p "pwsh\\|powershell" (downcase (file-name-nondirectory win-shell)))
+                    (eat-exec buf buf-name win-shell nil (list "-NoLogo" "-Command" cmd-str))
+                  (eat-exec buf buf-name win-shell nil (list "/c" cmd-str))))
+            (let ((env-bin (executable-find "env")))
+              (if env-bin
+                  (eat-exec buf buf-name env-bin nil (list "sh" "-c" cmd-str))
+                (eat-exec buf buf-name
+                          (or (executable-find "sh") shell-file-name)
+                          nil
+                          (list (or (bound-and-true-p shell-command-switch) "-c") cmd-str)))))
           (when (fboundp 'aweshell/attach-visual-cleanup)
             (aweshell/attach-visual-cleanup buf parent-buf))
           (when (fboundp 'eat-semi-char-mode)
-            (eat-semi-char-mode))
-          (when (bound-and-true-p evil-mode)
-            (evil-insert-state)))
+            (eat-semi-char-mode)))
         buf))
      ((and (require 'vterm nil t) (fboundp 'vterm))
       (let* ((vterm-shell cmd-str)
@@ -160,6 +283,26 @@ Dispatches through `eat', `vterm', or `ansi-term' with cleanup."
           (when-let* ((proc (get-buffer-process term-buf)))
             (process-send-string proc (concat cmd-str "; exit\n"))))
         term-buf)))))
+
+;;;###autoload
+(defun agy-inline (&optional arg)
+  "Open Google Antigravity CLI in a side window for current project or directory.
+With prefix ARG, continue the previous session (`-c')."
+  (interactive "P")
+  (let* ((proj (and (fboundp 'project-current) (project-current nil)))
+         (root (or (and proj (fboundp 'project-root) (project-root proj))
+                   default-directory))
+         (default-directory root)
+         (cmd (if arg (shell--agy-command "-c") (shell--agy-command)))
+         (side-action (if (>= (frame-width) 120)
+                          '((side . right) (window-width . 0.42))
+                        '((side . bottom) (window-height . 0.40)))))
+    (shell--run-terminal-command
+     cmd "*agy-inline*"
+     (lambda (buf)
+       (let ((win (display-buffer-in-side-window buf side-action)))
+         (when (window-live-p win)
+           (select-window win)))))))
 
 ;;;###autoload
 (defun agy ()

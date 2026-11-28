@@ -43,6 +43,10 @@
 
 ## 📌 Backlog & Próximos Passos
 
+- **Ativar e Integrar `org-suite/enable` (`EMACS_ORG_SUITE=1`):** Migrar anotações e documentos Markdown atualmente mantidos no OneDrive para o ecossistema `~/org/` + `denote`, habilitando agenda unificada (`C-c a d`), `org-noter` com PDFs, `org-appear`, `org-download` e geração de PDFs via `ox-latex` (`xelatex`/`engrave-faces`) e `ox-pandoc`.
+- **Migrar Repositório de Programação Competitiva (GitHub → `usr/snippets/`):** Importar templates e estruturas C++ (boilerplate CP, DSU, SegTree, Fenwick, Dijkstra, busca binária) para `usr/snippets/` em integração com o módulo [`etc/tools/cp.el`](etc/tools/cp.el) (`cp/run` em `<f9>` e `cp/workspace`).
+- **Configurar Ecossistema de IA & Game Dev:** Configurar credenciais no Vault / daemon Ollama local (`gemma4`), diretivas especializadas no `gptel` (`cp-coach`, `gamedev`), e templates de projetos para jogos em C + Lua (SDL/Raylib/Love2D) com debug via `dape`.
+
 ---
 
 > [!TIP]

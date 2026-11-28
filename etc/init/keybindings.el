@@ -163,6 +163,10 @@
 (global-set-key (kbd "C-c o t") 'emacs/open-terminal)
 (global-set-key (kbd "C-c o a") 'aweshell/new)
 (global-set-key (kbd "C-c o e") 'eat)
+(global-set-key (kbd "C-c o z") 'olivetti-mode)
+(global-set-key (kbd "C-c o I") 'agy-inline)
+(global-set-key (kbd "<f5>")    'recompile)
+(global-set-key (kbd "C-c k")   'compile)
 
 (global-unset-key (kbd "M-<down-mouse-1>"))
 (global-set-key (kbd "M-<mouse-1>")    'mc/add-cursor-on-click)

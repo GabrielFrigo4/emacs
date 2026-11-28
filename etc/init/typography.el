@@ -51,13 +51,17 @@
 ;;; ================================
 
 (defun typography/setup-w32-directwrite (&optional frame)
-  "Configure DirectWrite font backend on Windows FRAME for crisp rendering."
+  "Configure HarfBuzz and DirectWrite font rendering on Windows FRAME."
   (let ((target (or frame (selected-frame))))
     (when (and (frame-live-p target)
                (display-w32-p target))
-      (setq-default w32-use-visible-system-caret t)
-      (add-to-list 'default-frame-alist '(font-backend directwrite gdi))
-      (set-frame-parameter target 'font-backend '(directwrite gdi)))))
+      (setq-default w32-use-visible-system-caret nil
+                    w32-inhibit-dwrite nil)
+      (setq default-frame-alist
+            (cons '(font-backend harfbuzz uniscribe gdi)
+                  (assq-delete-all 'font-backend default-frame-alist)))
+      (unless (equal (frame-parameter target 'font-backend) '(harfbuzz uniscribe gdi))
+        (set-frame-parameter target 'font-backend '(harfbuzz uniscribe gdi))))))
 
 ;;; ================================
 ;;; HARFBUZZ LIGATURES
@@ -107,13 +111,20 @@
       (with-selected-frame target-frame
         (when-let* ((primary (typography/find-first-font typography/primary-fonts target-frame)))
           (let ((height 120))
-            (set-face-attribute 'default target-frame :family primary :height height)
-            (set-frame-parameter target-frame 'font (format "%s-%d" primary (/ height 10)))))
+            (set-face-attribute 'default target-frame
+                                :family primary
+                                :height height
+                                :foundry 'unspecified)
+            (when (or (not (display-w32-p target-frame))
+                      (not (equal (face-attribute 'default :family target-frame) primary)))
+              (set-frame-parameter target-frame 'font (format "%s-%d" primary (/ height 10))))))
         (when (fboundp 'set-fontset-font)
           (when-let* ((emoji (typography/find-first-font typography/emoji-fonts target-frame)))
             (set-fontset-font t 'emoji (font-spec :family emoji) target-frame 'prepend))
           (when-let* ((symbol (typography/find-first-font typography/symbol-fonts target-frame)))
-            (set-fontset-font t 'symbol (font-spec :family symbol) target-frame 'append)))))))
+            (set-fontset-font t 'symbol (font-spec :family symbol) target-frame 'append)
+            (dolist (range '((#xe000 . #xf8ff) (#xf0000 . #xfffff) (#x23fb . #x23fe) #x2b58))
+              (set-fontset-font t range (font-spec :family symbol) target-frame 'append))))))))
 
 ;;; ================================
 ;;; TTY CONSOLE FALLBACK

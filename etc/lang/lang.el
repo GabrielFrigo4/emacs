@@ -132,6 +132,13 @@
   (setq-default c-basic-offset 4)
   (setq-default c-default-style "bsd"))
 
+(defun lang/setup-c-header-switch ()
+  "Bind `C-c C-o' to `ff-find-other-file' locally in C/C++ buffers."
+  (local-set-key (kbd "C-c C-o") #'ff-find-other-file))
+
+(dolist (hook '(c-mode-hook c++-mode-hook c-ts-mode-hook c++-ts-mode-hook))
+  (add-hook hook #'lang/setup-c-header-switch))
+
 ;; --------------------------------
 ;; INDENTATION DEFAULTS
 ;; --------------------------------

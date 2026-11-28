@@ -48,8 +48,9 @@
         frame-inhibit-implied-resize t
         frame-background-mode 'dark))
 
-(setenv "GTK_APPLICATION_PREFER_DARK_THEME" "1")
-(setenv "ADW_DEBUG_COLOR_SCHEME" "prefer-dark")
+(unless (eq system-type 'windows-nt)
+  (setenv "GTK_APPLICATION_PREFER_DARK_THEME" "1")
+  (setenv "ADW_DEBUG_COLOR_SCHEME" "prefer-dark"))
 
 ;;; ================================
 ;;; DESKTOP & GTK ENVIRONMENT
@@ -178,10 +179,13 @@
         (if light-p "adw-gtk3" "adw-gtk3-dark"))))
 
 (let ((env-theme (getenv "GTK_THEME")))
-  (when (or (null env-theme)
-            (string-empty-p env-theme)
-            (emacs/legacy-gtk-theme-p env-theme))
-    (setenv "GTK_THEME" (emacs/resolve-gtk-theme))))
+  (if (eq system-type 'windows-nt)
+      (when (emacs/legacy-gtk-theme-p env-theme)
+        (setenv "GTK_THEME" nil))
+    (when (or (null env-theme)
+              (string-empty-p env-theme)
+              (emacs/legacy-gtk-theme-p env-theme))
+      (setenv "GTK_THEME" (emacs/resolve-gtk-theme)))))
 
 ;;; ================================
 ;;; WARNINGS & OBSOLESCENCE FILTER
@@ -281,10 +285,20 @@ TYPE is the entity type string."
   (setq default-frame-alist (append alist default-frame-alist)
         initial-frame-alist (append alist initial-frame-alist)))
 
+(when (eq system-type 'windows-nt)
+  (setq w32-follow-system-dark-mode t
+        w32-use-visible-system-caret nil
+        w32-inhibit-dwrite nil))
+
 (dolist (ws '(x pgtk w32 ns haiku))
   (let* ((entry (assq ws window-system-default-frame-alist))
-         (gui-alist '((background-color . "#1e1e1e")
-                      (foreground-color . "#d4d4d4"))))
+         (gui-alist (if (eq ws 'w32)
+                        '((background-color . "#1e1e1e")
+                          (foreground-color . "#d4d4d4")
+                          (font-backend harfbuzz uniscribe gdi)
+                          (menu-bar-lines . 0))
+                      '((background-color . "#1e1e1e")
+                        (foreground-color . "#d4d4d4")))))
     (if entry
         (setcdr entry (append gui-alist (cdr entry)))
       (push (cons ws gui-alist) window-system-default-frame-alist))))

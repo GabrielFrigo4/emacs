@@ -138,14 +138,25 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
   :mode ("\\.pdf\\'" . pdf-view-mode)
   :magic ("%PDF" . pdf-view-mode)
   :config
+  (when-windows
+   (when-let* ((epdf (executable-find "epdfinfo")))
+     (setq pdf-info-epdfinfo-program epdf)))
   (pdf-tools-install :no-query)
-  (setq-default pdf-view-display-size 'fit-page
+  (setq-default pdf-view-display-size 'fit-width
                 pdf-view-use-scaling t
                 pdf-view-use-imagemagick nil
-                pdf-view-resize-factor 1.1
+                pdf-view-resize-factor 1.15
+                pdf-cache-image-limit 64
+                pdf-cache-prefetch-delay 0.5
+                pdf-roll-vertical-margin 6
+                pdf-roll-margin-color "#2d2d30"
                 pdf-view-midnight-colors '("#e5e9f0" . "#1e1e22"))
 
   (add-hook 'pdf-view-mode-hook #'apps/reader-view-hook)
+  (add-hook 'pdf-view-mode-hook
+            (lambda ()
+              (when (fboundp 'pdf-view-roll-minor-mode)
+                (pdf-view-roll-minor-mode 1))))
 
   (with-eval-after-load 'pdf-view
     (define-key pdf-view-mode-map (kbd "j") #'pdf-view-next-line-or-next-page)
@@ -177,6 +188,9 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
     (define-key pdf-view-mode-map (kbd "m") #'pdf-view-midnight-minor-mode)
     (define-key pdf-view-mode-map (kbd "o") #'pdf-outline)
     (define-key pdf-view-mode-map (kbd "t") #'pdf-outline)
+    (define-key pdf-view-mode-map (kbd "/") #'isearch-forward)
+    (define-key pdf-view-mode-map (kbd "s") #'pdf-occur)
+    (define-key pdf-view-mode-map (kbd "a") #'pdf-annot-add-highlight-markup-annotation)
     (define-key pdf-view-mode-map (kbd "g") #'pdf-view-goto-page)
     (define-key pdf-view-mode-map (kbd "G") #'pdf-view-last-page)
     (define-key pdf-view-mode-map (kbd "q") #'quit-window))
@@ -213,9 +227,19 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
                         (kbd "m") #'pdf-view-midnight-minor-mode
                         (kbd "o") #'pdf-outline
                         (kbd "t") #'pdf-outline
+                        (kbd "/") #'isearch-forward
+                        (kbd "s") #'pdf-occur
+                        (kbd "a") #'pdf-annot-add-highlight-markup-annotation
                         (kbd "g") #'pdf-view-goto-page
                         (kbd "G") #'pdf-view-last-page
                         (kbd "q") #'quit-window))))
+
+(use-package saveplace-pdf-view
+  :ensure (:type git :host github :repo "emacsmirror/saveplace-pdf-view" :branch "master")
+  :after pdf-tools
+  :config
+  (unless noninteractive
+    (save-place-mode 1)))
 
 (use-package djvu
   :defer t
@@ -226,32 +250,79 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
   :ensure (:type git :host github :repo "emacsmirror/nov" :branch "master")
   :mode ("\\.epub\\'" . nov-mode)
   :config
-  (setq-default nov-text-width t)
+  (setq-default nov-text-width 80
+                nov-variable-pitch t)
+
+  (defvar-local apps/nov--reflow-timer nil
+    "Debounce timer for reflowing `nov-mode' documents on window width change.")
+
+  (defun apps/nov-scroll-down ()
+    "Scroll forward smoothly in `nov-mode' buffers."
+    (interactive)
+    (if (and (display-graphic-p) (fboundp 'pixel-scroll-precision-scroll-down))
+        (pixel-scroll-precision-scroll-down 60)
+      (scroll-up-line 3)))
+
+  (defun apps/nov-scroll-up ()
+    "Scroll backward smoothly in `nov-mode' buffers."
+    (interactive)
+    (if (and (display-graphic-p) (fboundp 'pixel-scroll-precision-scroll-up))
+        (pixel-scroll-precision-scroll-up 60)
+      (scroll-down-line 3)))
 
   (defun apps/nov-mode-hook ()
-    "Configure `visual-line-mode' and disable line numbers and header in `nov-mode'."
+    "Configure distraction-free reading ergonomics for `nov-mode'."
     (visual-line-mode 1)
+    (when (fboundp 'variable-pitch-mode)
+      (variable-pitch-mode 1))
+    (setq-local line-spacing 0.25)
     (when (fboundp 'display-line-numbers-mode)
       (display-line-numbers-mode -1))
     (when (fboundp 'hl-line-mode)
       (hl-line-mode -1))
-    (setq-local header-line-format nil))
+    (setq-local header-line-format nil)
+    (when (and (display-graphic-p (selected-frame))
+               (fboundp 'olivetti-mode))
+      (olivetti-mode 1))
+    (when-let* ((win (get-buffer-window (current-buffer) t)))
+      (set-window-parameter win 'nov--last-width (window-body-width win))))
 
   (defun apps/nov-window-size-change (frame)
-    "Reflow open `nov-mode' documents across all windows on FRAME after resize."
-    (dolist (win (window-list frame))
-      (with-current-buffer (window-buffer win)
-        (when (eq major-mode 'nov-mode)
-          (ignore-errors (nov-render-document))))))
+    "Reflow open `nov-mode' documents on FRAME only when window width changes."
+    (dolist (win (window-list frame 'no-minibuf))
+      (when (window-live-p win)
+        (let ((buf (window-buffer win)))
+          (with-current-buffer buf
+            (when (eq major-mode 'nov-mode)
+              (let ((cur-w (window-body-width win))
+                    (prev-w (window-parameter win 'nov--last-width)))
+                (unless (eql cur-w prev-w)
+                  (set-window-parameter win 'nov--last-width cur-w)
+                  (when (timerp apps/nov--reflow-timer)
+                    (cancel-timer apps/nov--reflow-timer))
+                  (setq apps/nov--reflow-timer
+                        (run-with-idle-timer
+                         0.25 nil
+                         (lambda (target-buf)
+                           (when (buffer-live-p target-buf)
+                             (with-current-buffer target-buf
+                               (let ((ratio (if (> (point-max) 1)
+                                                (/ (float (point)) (point-max))
+                                              0.0)))
+                                 (ignore-errors (nov-render-document))
+                                 (goto-char (max (point-min)
+                                                 (min (point-max)
+                                                      (round (* ratio (point-max))))))))))
+                         buf))))))))))
 
   (add-hook 'nov-mode-hook #'apps/nov-mode-hook)
   (add-hook 'window-size-change-functions #'apps/nov-window-size-change)
 
   (with-eval-after-load 'nov
-    (define-key nov-mode-map (kbd "j") #'scroll-up-line)
-    (define-key nov-mode-map (kbd "k") #'scroll-down-line)
-    (define-key nov-mode-map (kbd "<down>") #'scroll-up-line)
-    (define-key nov-mode-map (kbd "<up>") #'scroll-down-line)
+    (define-key nov-mode-map (kbd "j") #'apps/nov-scroll-down)
+    (define-key nov-mode-map (kbd "k") #'apps/nov-scroll-up)
+    (define-key nov-mode-map (kbd "<down>") #'apps/nov-scroll-down)
+    (define-key nov-mode-map (kbd "<up>") #'apps/nov-scroll-up)
     (define-key nov-mode-map (kbd "n") #'nov-next-document)
     (define-key nov-mode-map (kbd "J") #'nov-next-document)
     (define-key nov-mode-map (kbd "<next>") #'nov-next-document)
@@ -267,6 +338,7 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
     (define-key nov-mode-map (kbd "0") #'text-scale-adjust)
     (define-key nov-mode-map (kbd "o") #'nov-goto-toc)
     (define-key nov-mode-map (kbd "t") #'nov-goto-toc)
+    (define-key nov-mode-map (kbd "/") #'isearch-forward)
     (define-key nov-mode-map (kbd "g") #'beginning-of-buffer)
     (define-key nov-mode-map (kbd "G") #'end-of-buffer)
     (define-key nov-mode-map (kbd "q") #'quit-window))
@@ -274,10 +346,10 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
   (with-eval-after-load 'evil
     (when (fboundp 'evil-define-key*)
       (evil-define-key* '(normal motion) nov-mode-map
-                        (kbd "j") #'scroll-up-line
-                        (kbd "k") #'scroll-down-line
-                        (kbd "<down>") #'scroll-up-line
-                        (kbd "<up>") #'scroll-down-line
+                        (kbd "j") #'apps/nov-scroll-down
+                        (kbd "k") #'apps/nov-scroll-up
+                        (kbd "<down>") #'apps/nov-scroll-down
+                        (kbd "<up>") #'apps/nov-scroll-up
                         (kbd "n") #'nov-next-document
                         (kbd "J") #'nov-next-document
                         (kbd "<next>") #'nov-next-document
@@ -293,6 +365,7 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
                         (kbd "0") #'text-scale-adjust
                         (kbd "o") #'nov-goto-toc
                         (kbd "t") #'nov-goto-toc
+                        (kbd "/") #'isearch-forward
                         (kbd "g") #'beginning-of-buffer
                         (kbd "G") #'end-of-buffer
                         (kbd "q") #'quit-window))))
@@ -525,7 +598,7 @@ inspeciona os primeiros 1024 bytes procurando por byte nulo (\\0)."
       (when (and (file-directory-p expanded)
                  (not (member expanded exec-path)))
         (setq exec-path (append exec-path (list expanded)))
-        (setenv "PATH" (concat (getenv "PATH") ":" expanded))))))
+        (setenv "PATH" (concat (getenv "PATH") path-separator expanded))))))
 
 (defvar emacs/desktop-app-flatpak-map
   '(("onlyoffice" . ("org.onlyoffice.desktopeditors"))
@@ -727,16 +800,21 @@ Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
    (when current-prefix-arg
      (list (read-directory-name "Abrir terminal na pasta: " default-directory))))
   (let* ((target-dir (expand-file-name (or dir default-directory)))
-         (term-bin (seq-find #'executable-find
-                             '("foot" "xterm" "ptyxis" "konsole" "alacritty" "wezterm" "kitty" "gnome-terminal")))
+         (candidates (if (eq system-type 'windows-nt)
+                         '("wt" "wezterm" "alacritty" "kitty" "pwsh")
+                       '("foot" "xterm" "ptyxis" "konsole" "alacritty" "wezterm" "kitty" "gnome-terminal")))
+         (term-bin (seq-find #'executable-find candidates))
          (process-connection-type nil))
     (if term-bin
-        (let ((default-directory target-dir))
+        (let ((default-directory target-dir)
+              (term-name (file-name-sans-extension (file-name-nondirectory term-bin))))
           (cond
-           ((string-equal term-bin "foot")
-            (start-process "emacs-ext-term" nil "foot" "-D" target-dir))
-           ((string-equal term-bin "xterm")
-            (start-process "emacs-ext-term" nil "xterm" "-bc" "-bcf" "600" "-bcn" "600"))
+           ((string-equal term-name "foot")
+            (start-process "emacs-ext-term" nil term-bin "-D" target-dir))
+           ((string-equal term-name "xterm")
+            (start-process "emacs-ext-term" nil term-bin "-bc" "-bcf" "600" "-bcn" "600"))
+           ((string-equal term-name "wt")
+            (start-process "emacs-ext-term" nil term-bin "-d" target-dir))
            (t
             (start-process "emacs-ext-term" nil term-bin)))
           (message "Terminal externo (%s) aberto em: %s" term-bin target-dir))

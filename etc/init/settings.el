@@ -165,6 +165,39 @@
 (global-auto-revert-mode 1)
 (setq-default global-auto-revert-non-file-buffers t)
 
+(unless noninteractive
+  (setq-default recentf-max-saved-items 100
+                recentf-max-menu-items 25)
+  (when (fboundp 'recentf-mode)
+    (recentf-mode 1))
+  (setq-default history-length 256)
+  (when (fboundp 'savehist-mode)
+    (savehist-mode 1))
+  (when (fboundp 'save-place-mode)
+    (save-place-mode 1)))
+
+(when (fboundp 'winner-mode)
+  (winner-mode 1))
+
+(setq scroll-conservatively 101
+      scroll-margin 2
+      mouse-wheel-progressive-speed nil
+      mouse-wheel-scroll-amount '(3 ((shift) . 1) ((control) . nil)))
+
+(when (and (not noninteractive) (fboundp 'pixel-scroll-precision-mode))
+  (pixel-scroll-precision-mode 1))
+
+(setq-default compilation-scroll-output 'first-error)
+(with-eval-after-load 'compile
+  (require 'ansi-color)
+  (add-hook 'compilation-filter-hook #'ansi-color-compilation-filter))
+
+(add-hook 'dired-mode-hook
+          (lambda ()
+            (unless (and (fboundp 'display-raw-tty-p)
+                         (display-raw-tty-p (selected-frame)))
+              (hl-line-mode 1))))
+
 (if-darwin
  (setq-default mac-command-modifier 'meta
                mac-option-modifier 'super))
@@ -275,6 +308,9 @@
   (setq-local indent-tabs-mode 1)
   (setq-local truncate-lines t)
   (superword-mode 1)
+  (unless (and (fboundp 'display-raw-tty-p)
+               (display-raw-tty-p (selected-frame)))
+    (hl-line-mode 1))
   (when (fboundp 'highlight-numbers-mode)
     (highlight-numbers-mode 1))
   (visual-line-mode -1))

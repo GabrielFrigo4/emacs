@@ -81,6 +81,8 @@ With prefix ARG (C-u C-c RET), open `gptel-menu'."
   (("C-c G"   . gptel)
    ("C-c M-g" . gptel)
    ("C-c RET" . gptel/send-safe)
+   ("C-c R"   . gptel-rewrite)
+   ("C-c +"   . gptel-add)
    ("C-c ?"   . gptel-menu)
    ("C-c M"   . gptel-select-model)
    ("C-c M-m" . gptel-select-model)
