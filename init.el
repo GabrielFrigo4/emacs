@@ -139,7 +139,7 @@
        t))
 
 (defun ai-detect-p ()
-  "Auto-detect if AI credentials, tokens or local Ollama daemon are present."
+  "Auto-detect if AI credentials, CLI backends or local Ollama daemon are present."
   (and (or (getenv "GEMINI_API_KEY")
            (getenv "OPENAI_API_KEY")
            (getenv "DEEPSEEK_API_KEY")
@@ -147,6 +147,9 @@
            (file-exists-p (expand-file-name ".authinfo.gpg" home-dir))
            (file-exists-p (expand-file-name "tokens/authinfo" vault-dir))
            (file-exists-p (expand-file-name "tokens/authinfo.gpg" vault-dir))
+           (executable-find "agy")
+           (file-exists-p (expand-file-name ".gemini/antigravity-cli/bin/agy" home-dir))
+           (executable-find "claude")
            (and (fboundp 'ollama-detect-p) (ollama-detect-p)))
        t))
 
@@ -170,6 +173,7 @@
       treesit/enable   (getenv-bool "EMACS_TREESIT" #'treesit-detect-p)
       minuet/enable    (getenv-bool "EMACS_MINUET" #'minuet-detect-p)
       ia/enable        (getenv-bool "EMACS_AI" #'ai-detect-p)
+      acp/enable       (getenv-bool "EMACS_ACP" nil)
       eaf/enable       (getenv-bool "EMACS_EAF" #'eaf-detect-p)
       lsp/enable       (getenv-bool "EMACS_LSP" t)
       latex/enable     (getenv-bool "EMACS_LATEX" #'latex-detect-p)
@@ -187,7 +191,9 @@
     (minuet    :branch "apps"   :env "EMACS_MINUET"    :var minuet/enable
                :description "Autocompletar inline por IA (requer chave API)")
     (ai        :branch "apps"   :env "EMACS_AI"        :var ia/enable
-               :description "Assistentes gptel / ellama / org-ai (Ollama ou API)")
+               :description "3 camadas de IA: Ollama local, APIs (Gemini/OpenAI/Claude/DeepSeek) e CLI (agy/claude)")
+    (acp       :branch "apps"   :env "EMACS_ACP"       :var acp/enable
+               :description "Sessoes estruturadas ACP (agy acp / agent-shell)")
     (eaf       :branch "apps"   :env "EMACS_EAF"       :var eaf/enable
                :description "Emacs Application Framework (GUI + Python opt/eaf)")
     (latex     :branch "lang"   :env "EMACS_LATEX"     :var latex/enable

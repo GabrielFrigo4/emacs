@@ -117,23 +117,25 @@ With prefix ARG on Windows, launch internal `eat' instead of `wt.exe'."
                          (expand-file-name "Antigravity/Antigravity.exe" prog-files)))))))))
 
 (defun shell/open-antigravity (&optional arg)
-  "Open Antigravity IDE on Windows (with CLI fallback) or inline CLI on UNIX.
-With prefix ARG, force the inline CLI session."
+  "Open Antigravity IDE on Windows (CLI fallback) or `agy' session on UNIX.
+With prefix ARG on Windows, open `agy' in `wt.exe'; on UNIX, run `agyc'."
   (interactive "P")
   (let* ((proj (and (fboundp 'project-current) (project-current nil)))
          (root (expand-file-name
                 (or (and proj (fboundp 'project-root) (project-root proj))
                     default-directory))))
-    (if (and (eq system-type 'windows-nt) (not arg))
-        (if-let* ((ide (shell/resolve-antigravity-ide)))
+    (if (eq system-type 'windows-nt)
+        (if-let* (((not arg))
+                  (ide (shell/resolve-antigravity-ide)))
             (progn
               (start-process "antigravity-ide" nil ide root)
               'ide)
           (shell/open-windows-terminal root "agy")
           'wt-cli)
-      (when (fboundp 'agy-inline)
-        (call-interactively #'agy-inline))
-      'inline)))
+      (if arg
+          (when (fboundp 'agyc) (call-interactively #'agyc))
+        (when (fboundp 'agy) (call-interactively #'agy)))
+      'tui)))
 
 (defun shell/open-wsl (&optional dir)
   "Open WSL in Windows Terminal at DIR when available."
@@ -401,7 +403,7 @@ Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
         term-buf))))))
 
 ;;;###autoload
-(defun agy-inline (&optional arg)
+(defun agy-side (&optional arg)
   "Open Google Antigravity CLI in a side window for current project or directory.
 With prefix ARG, continue the previous session (`-c')."
   (interactive "P")
@@ -414,7 +416,7 @@ With prefix ARG, continue the previous session (`-c')."
                           '((side . right) (window-width . 0.42))
                         '((side . bottom) (window-height . 0.40)))))
     (shell--run-terminal-command
-     cmd "*agy-inline*"
+     cmd "*agy-side*"
      (lambda (buf)
        (let ((win (display-buffer-in-side-window buf side-action)))
          (when (window-live-p win)

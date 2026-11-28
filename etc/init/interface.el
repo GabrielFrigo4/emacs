@@ -318,7 +318,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
-               ((fboundp 'agy-inline) (call-interactively #'agy-inline))))
+               ((fboundp 'agy) (call-interactively #'agy))))
             'interface/dashboard-button-face raw-tty)))
          (os-button
           (cond

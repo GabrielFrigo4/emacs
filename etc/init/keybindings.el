@@ -165,6 +165,12 @@
 (global-set-key (kbd "C-c o e") 'shell/open-terminal)
 (global-set-key (kbd "C-c o z") 'olivetti-mode)
 (global-set-key (kbd "C-c o I") 'agy-inline)
+(global-set-key (kbd "C-c I i") 'agy-inline)
+(global-set-key (kbd "C-c I r") 'ai/cli-rewrite)
+(global-set-key (kbd "C-c I b") 'ai/cli-select-backend)
+(global-set-key (kbd "C-c I g") 'ai/select-gptel-backend)
+(global-set-key (kbd "C-c I a") 'ai/acp-start)
+(global-set-key (kbd "C-c I s") 'agy-side)
 (global-set-key (kbd "<f5>")    'recompile)
 (global-set-key (kbd "C-c k")   'compile)
 

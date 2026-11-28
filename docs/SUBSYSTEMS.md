@@ -17,18 +17,19 @@ A configuração do GNU Emacs organiza funcionalidades em **grandes ramos modula
 
 ## 📊 Matriz de Subsistemas Registrados
 
-| Subsistema  | Ramo     | Variável de Ambiente | Símbolo Elisp      | Padrão / Detecção                      | Papel Operacional                                             |
-| :---------- | :------- | :------------------- | :----------------- | :------------------------------------- | :------------------------------------------------------------ |
-| `scroll`    | `editor` | `EMACS_SCROLL`       | `scroll/enable`    | `t` (Ativo)                            | Scroll suave adaptativo (`ultra-scroll` / `pixel-scroll`)     |
-| `treesit`   | `editor` | `EMACS_TREESIT`      | `treesit/enable`   | `treesit-available-p`                  | Gramáticas e remapeamento nativo Tree-sitter (ABI $\ge 14$)   |
-| `lsp`       | `editor` | `EMACS_LSP`          | `lsp/enable`       | `t` (Ativo)                            | `lsp-mode`, `yasnippet` e ganchos sob demanda por binário     |
-| `minuet`    | `apps`   | `EMACS_MINUET`       | `minuet/enable`    | `GEMINI_API_KEY` ou `.authinfo`        | Completamento inline assistido por IA                         |
-| `ai`        | `apps`   | `EMACS_AI`           | `ia/enable`        | API key, Vault `.authinfo` ou `ollama` | `gptel` (`gemma4`, `cp-coach`, `gamedev`), `ellama`, `org-ai` |
-| `eaf`       | `apps`   | `EMACS_EAF`          | `eaf/enable`       | Frame gráfico + `opt/eaf` + `python3`  | Emacs Application Framework (QT/WebEngine)                    |
-| `latex`     | `lang`   | `EMACS_LATEX`        | `latex/enable`     | `latex` ou `pdflatex` no `PATH`        | AUCTeX, previews e pipeline `xelatex`                         |
-| `org-suite` | `apps`   | `EMACS_ORG_SUITE`    | `org-suite/enable` | `nil` (Opt-in)                         | Suíte estendida `~/org`, `denote`, `org-noter` e `ox-pandoc`  |
-| `notes`     | `apps`   | `EMACS_NOTES`        | `notes/enable`     | `t` (Ativo, sem criar pastas)          | Cascata leve `notes/open`, `notes/search` e `notes/quick`     |
-| `cp`        | `tools`  | `EMACS_CP`           | `cp/enable`        | `t` (Ativo)                            | Runner `<f9>`, `cp/workspace`, starter e snippets externos    |
+| Subsistema  | Ramo     | Variável de Ambiente | Símbolo Elisp      | Padrão / Detecção                     | Papel Operacional                                                                               |
+| :---------- | :------- | :------------------- | :----------------- | :------------------------------------ | :---------------------------------------------------------------------------------------------- |
+| `scroll`    | `editor` | `EMACS_SCROLL`       | `scroll/enable`    | `t` (Ativo)                           | Scroll suave adaptativo (`ultra-scroll` / `pixel-scroll`)                                       |
+| `treesit`   | `editor` | `EMACS_TREESIT`      | `treesit/enable`   | `treesit-available-p`                 | Gramáticas e remapeamento nativo Tree-sitter (ABI $\ge 14$)                                     |
+| `lsp`       | `editor` | `EMACS_LSP`          | `lsp/enable`       | `t` (Ativo)                           | `lsp-mode`, `yasnippet` e ganchos sob demanda por binário                                       |
+| `minuet`    | `apps`   | `EMACS_MINUET`       | `minuet/enable`    | `GEMINI_API_KEY` ou `.authinfo`       | Completamento inline assistido por IA                                                           |
+| `ai`        | `apps`   | `EMACS_AI`           | `ia/enable`        | API key, `.authinfo`, `ollama` ou CLI | 3 camadas: Ollama (`gemma4`), APIs (`Gemini`/`OpenAI`/`Claude`/`DeepSeek`) e CLI (`agy-inline`) |
+| `acp`       | `apps`   | `EMACS_ACP`          | `acp/enable`       | `nil` (Opt-in)                        | Sessões agênticas estruturadas (`agy acp` / `agent-shell`)                                      |
+| `eaf`       | `apps`   | `EMACS_EAF`          | `eaf/enable`       | Frame gráfico + `opt/eaf` + `python3` | Emacs Application Framework (QT/WebEngine)                                                      |
+| `latex`     | `lang`   | `EMACS_LATEX`        | `latex/enable`     | `latex` ou `pdflatex` no `PATH`       | AUCTeX, previews e pipeline `xelatex`                                                           |
+| `org-suite` | `apps`   | `EMACS_ORG_SUITE`    | `org-suite/enable` | `nil` (Opt-in)                        | Suíte estendida `~/org`, `denote`, `org-noter` e `ox-pandoc`                                    |
+| `notes`     | `apps`   | `EMACS_NOTES`        | `notes/enable`     | `t` (Ativo, sem criar pastas)         | Cascata leve `notes/open`, `notes/search` e `notes/quick`                                       |
+| `cp`        | `tools`  | `EMACS_CP`           | `cp/enable`        | `t` (Ativo)                           | Runner `<f9>`, `cp/workspace`, starter e snippets externos                                      |
 
 ---
 
@@ -61,3 +62,13 @@ No GNU Emacs para Windows (`w32`), subprocessos nativos utilizam pipes anônimos
 - **`aweshell`** é o shell primário dentro do Emacs no Windows (execução direta e ponte PowerShell sem depender de PTY).
 - **`C-c E` / `C-c o e` (`shell/open-terminal`) e `agy*`:** com `shell/windows-prefer-wt` ativo (padrão), abrem nativamente no **Windows Terminal (`wt.exe -d <dir>`)**.
 - **`C-c C-e` / `C-u C-c E` (`eat`):** quando invocado explicitamente no Windows, endurece o wrapper `conhost.exe` desativando `PSReadLine`, injetando `TERM=xterm-256color` e isolando o patch CRLF exclusivamente para `windows-nt`.
+
+---
+
+## 🧠 Arquitetura de 3 Camadas de IA (`ai` & `acp`)
+
+Os provedores de IA dentro do Emacs são **complementares** (sem concorrência):
+
+1. **Local Offline (Ollama):** `gemma4:e2b` / `gemma4:e4b` via `gptel` (zero custo, privacidade local, toggle `C-c T`).
+2. **APIs Diretas em Nuvem:** Google Gemini, OpenAI ChatGPT, Anthropic Claude (`claude-backend`) e DeepSeek com troca rápida em **`C-c I g`** (`ai/select-gptel-backend`), além de `minuet` e diretivas (`code`, `org`, `cp-coach`, `gamedev`).
+3. **Backend CLI & ACP (`agy` / `claude` / `gemini`):** **`agy-inline`** (`C-c o I` ou `C-c I i`) consulta `agy -p` assincronamente abrindo Markdown em `*ai-cli*` (ou aplica direto no buffer com `C-u` / **`C-c I r`** `ai/cli-rewrite`), **`C-c I b`** alterna o CLI ativo e **`EMACS_ACP=1`** (`C-c I a`) habilita sessões `agy acp` via `agent-shell`. Já os comandos interativos **`agy`**, `a`, `aa`, `agyc`, `agya` no Aweshell (no Windows via `wt.exe`) ou no botão **`Antigravity`** do Dashboard abrem a sessão interativa completa/IDE.
