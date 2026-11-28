@@ -571,11 +571,15 @@
 
 (defun test-guards/run-w32-visual-tests ()
   "Verify Windows w32 HarfBuzz backend, caret, menu-bar, and global EOL table."
-  (let ((params (make-hash-table :test #'eq))
-        (default-frame-alist (copy-tree default-frame-alist))
-        (orig-caret (default-value 'w32-use-visible-system-caret))
-        (orig-inhibit-dw (default-value 'w32-inhibit-dwrite))
-        (orig-display-table standard-display-table))
+  (let* ((params (make-hash-table :test #'eq))
+         (default-frame-alist (copy-tree default-frame-alist))
+         (had-caret (default-boundp 'w32-use-visible-system-caret))
+         (orig-caret (when had-caret
+                       (default-value 'w32-use-visible-system-caret)))
+         (had-inhibit-dw (default-boundp 'w32-inhibit-dwrite))
+         (orig-inhibit-dw (when had-inhibit-dw
+                            (default-value 'w32-inhibit-dwrite)))
+         (orig-display-table standard-display-table))
     (unwind-protect
         (progn
           (cl-letf (((symbol-function 'frame-live-p)
@@ -616,8 +620,12 @@
                               "buffer/setup-eol must initialize standard-display-table")
           (test-guards/assert (equal (aref standard-display-table ?\^M) [])
                               "standard-display-table must hide ^M globally"))
-      (set-default 'w32-use-visible-system-caret orig-caret)
-      (set-default 'w32-inhibit-dwrite orig-inhibit-dw)
+      (if had-caret
+          (set-default 'w32-use-visible-system-caret orig-caret)
+        (makunbound 'w32-use-visible-system-caret))
+      (if had-inhibit-dw
+          (set-default 'w32-inhibit-dwrite orig-inhibit-dw)
+        (makunbound 'w32-inhibit-dwrite))
       (setq standard-display-table orig-display-table))))
 
 ;;; ================================
