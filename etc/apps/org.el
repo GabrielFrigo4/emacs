@@ -172,14 +172,23 @@
   (add-to-list 'org-babel-load-languages '(mermaid . t))
   (org-babel-do-load-languages 'org-babel-load-languages org-babel-load-languages))
 
-(when (bound-and-true-p org-suite/enable)
+(defun org/ensure-suite-dirs (&rest _args)
+  "Ensure local Org, notes, and image directories exist on demand."
   (let* ((org-root (org/ensure-local-dir))
          (notes-dir (expand-file-name "notes" org-root))
          (img-dir (expand-file-name "img" org-root)))
-    (unless (file-directory-p notes-dir)
-      (make-directory notes-dir t))
+    (dolist (dir (list notes-dir img-dir))
+      (unless (file-directory-p dir)
+        (make-directory dir t)))
+    org-root))
+
+(when (bound-and-true-p org-suite/enable)
+  (let* ((org-root (org/local-dir))
+         (notes-dir (expand-file-name "notes" org-root))
+         (img-dir (expand-file-name "img" org-root)))
 
     (with-eval-after-load 'org
+      (advice-add 'org-agenda :before #'org/ensure-suite-dirs)
       (setq org-directory org-root
             org-default-notes-file (expand-file-name "notes.org" org-root)
             org-agenda-files (list (expand-file-name "todo.org" org-root)
@@ -211,6 +220,9 @@
     (use-package denote
       :ensure (:type git :host github :repo "emacsmirror/denote" :branch "master")
       :defer t
+      :init
+      (dolist (fn '(denote denote-open-or-create denote-link))
+        (advice-add fn :before #'org/ensure-suite-dirs))
       :bind (("C-c d n" . denote)
              ("C-c d f" . denote-open-or-create)
              ("C-c d l" . denote-link))
@@ -224,6 +236,8 @@
     (use-package org-download
       :ensure (:type git :host github :repo "emacsmirror/org-download" :branch "master")
       :defer t
+      :init
+      (advice-add 'org-download-clipboard :before #'org/ensure-suite-dirs)
       :bind ("C-c o y" . org-download-clipboard)
       :custom
       (org-download-image-dir img-dir))
@@ -233,6 +247,8 @@
                      :branch "master"
                      :files ("*.el" "modules" (:exclude "*-test-utils.el" "*-devel.el")))
       :defer t
+      :init
+      (advice-add 'org-noter :before #'org/ensure-suite-dirs)
       :bind ("C-c o n" . org-noter)
       :custom
       (org-noter-notes-search-path (list notes-dir)))
@@ -315,7 +331,6 @@
     (switch-to-buffer buf)))
 
 (when (bound-and-true-p notes/enable)
-  (global-set-key (kbd "C-c o T") #'org/open-todo)
   (global-set-key (kbd "C-c o N") #'notes/open)
   (global-set-key (kbd "C-c o S") #'notes/search)
   (global-set-key (kbd "C-c o Q") #'notes/quick))

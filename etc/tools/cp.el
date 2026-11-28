@@ -384,7 +384,7 @@
 (defalias 'cp/run #'cp/compile-and-run)
 
 (defun cp/workspace ()
-  "Configure a 3-pane competitive programming layout for source, `in.txt', and output."
+  "Open 3-pane competitive programming layout for source, `in.txt', and output."
   (interactive)
   (let* ((src-win (selected-window))
          (dir (if buffer-file-name (file-name-directory buffer-file-name) default-directory))

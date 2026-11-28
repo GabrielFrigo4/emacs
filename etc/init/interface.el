@@ -36,10 +36,12 @@
 
 (use-package nerd-icons
   :ensure (:type git :host github :repo "emacsmirror/nerd-icons" :branch "master")
+  :init
+  (setq nerd-icons-font-family (interface/resolve-nerd-icons-font))
   :custom
-  (nerd-icons-font-family "Symbols Nerd Font")
   (nerd-icons-scale-factor 1.2)
   :config
+  (setq nerd-icons-font-family (interface/resolve-nerd-icons-font))
   (when (fboundp 'nerd-icons-set-font)
     (advice-add 'nerd-icons-set-font :around #'interface/nerd-icons-set-font-a)))
 
@@ -203,13 +205,20 @@
 ;;; DASHBOARD FRAME ADAPTER
 ;;; --------------------------------
 
-(defvar dashboard-buffer-name "*dashboard*")
-(defvar dashboard-startup-banner 'logo)
-(defvar dashboard-display-icons-p t)
-(defvar dashboard-icon-type 'nerd-icons)
-(defvar dashboard-set-heading-icons t)
-(defvar dashboard-set-file-icons t)
-(defvar dashboard-navigator-buttons nil)
+(defvar dashboard-buffer-name "*dashboard*"
+  "Name of the dashboard buffer.")
+(defvar dashboard-startup-banner 'logo
+  "Banner style or index displayed on dashboard startup.")
+(defvar dashboard-display-icons-p t
+  "Non-nil to display icons across dashboard sections.")
+(defvar dashboard-icon-type 'nerd-icons
+  "Icon provider backend used by the dashboard.")
+(defvar dashboard-set-heading-icons t
+  "Non-nil to render section heading icons on the dashboard.")
+(defvar dashboard-set-file-icons t
+  "Non-nil to render file icons in dashboard item lists.")
+(defvar dashboard-navigator-buttons nil
+  "List of navigator button rows shown on the dashboard.")
 
 (defun interface/has-file-arg-p ()
   "Return non-nil if `command-line-args' contains a target file argument."
@@ -287,6 +296,7 @@
     (let* ((nerd-icons-scale-factor 1.0)
            (icon (funcall fn name :v-adjust 0.0))
            (icon-family (or (bound-and-true-p nerd-icons-font-family)
+                            (interface/resolve-nerd-icons-font)
                             "Symbols Nerd Font"))
            (merged `(:family ,icon-family
                      :height 1.15
@@ -295,7 +305,7 @@
 
 (defun interface/dashboard-make-button (icon title help action face raw-tty)
   "Build a clean Dashboard navigator button tuple without square brackets.
-ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
+ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
   (let ((btn-face (if raw-tty 'dashboard-navigator face))
         (pad (if raw-tty "" (propertize " " 'face face))))
     (list (if raw-tty "" icon)
@@ -400,7 +410,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
                     'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-server_network" 'font-lock-builtin-face raw-tty)
-                  "Remote" "Servidores SSH, Bhyve LX e WSL via TRAMP (C-c o c)"
+                  "Remote" "Cloud VPS, Local VMs & WSL via TRAMP (C-c o c)"
                   (lambda (&rest _)
                     (when (fboundp 'remote/connect)
                       (call-interactively #'remote/connect)))
@@ -525,7 +535,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
     (apply orig-fn args)))
 
 (defun interface/dashboard-adapt-to-frame (&optional frame)
-  "Return per-frame dashboard configuration plist for FRAME without global mutation."
+  "Return per-frame dashboard config plist for FRAME without global mutation."
   (let* ((target (or frame (selected-frame)))
          (class (interface/frame-visual-class target))
          (graphic (eq class 'gui))
@@ -903,7 +913,7 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
         (string-prefix-p "*eaf" name))))
 
 (defun buffer/kill-all ()
-  "Kill all Buffers. Kills EAF even with active processes, but protects other processes."
+  "Kill all buffers while protecting non-EAF buffers with active processes."
   (interactive)
   (async-sleep (expt 2 -8))
   (dolist (buffer (buffer-list))
@@ -911,7 +921,7 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
       (ignore-errors (kill-buffer buffer)))))
 
 (defun buffer/kill-all-other ()
-  "Kill all other Buffers. Kills EAF even with active processes, but protects other processes."
+  "Kill other buffers while protecting non-EAF buffers with active processes."
   (interactive)
   (async-sleep (expt 2 -8))
   (dolist (buffer (delq (current-buffer) (buffer-list)))
@@ -919,7 +929,7 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
       (ignore-errors (kill-buffer buffer)))))
 
 (defun buffer/kill-nstd ()
-  "Kill Non-Standard Buffers. PROTECTS EAF if it has active processes."
+  "Kill non-standard buffers without terminating active processes."
   (interactive)
   (dolist (buffer (buffer-list))
     (let ((name (buffer-name buffer)))
@@ -927,7 +937,7 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
         (ignore-errors (kill-buffer buffer))))))
 
 (defun buffer/kill-nstd-other ()
-  "Kill Non-Standard Buffers (except current). PROTECTS EAF if it has active processes."
+  "Kill other non-standard buffers without terminating active processes."
   (interactive)
   (dolist (buffer (delq (current-buffer) (buffer-list)))
     (let ((name (buffer-name buffer)))

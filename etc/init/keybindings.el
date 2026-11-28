@@ -31,7 +31,6 @@
           (define-key input-decode-map "\e[3~" [deletechar])
           (define-key input-decode-map "\e[3;2~" [S-delete])
           (define-key input-decode-map "\x7f" [backspace])
-          (define-key input-decode-map "\C-h" [backspace])
           (define-key input-decode-map "\e[1;5D" [C-left])
           (define-key input-decode-map "\e[1;5C" [C-right])
           (define-key input-decode-map "\e[5D"   [C-left])
@@ -39,6 +38,7 @@
           (define-key input-decode-map "\eOd"    [C-left])
           (define-key input-decode-map "\eOc"    [C-right])
           (unless graphic-p
+            (define-key input-decode-map "\C-h" [backspace])
             (dolist (pair '(("\e[A"  . [up])      ("\eOA"  . [up])
                             ("\e[B"  . [down])    ("\eOB"  . [down])
                             ("\e[C"  . [right])   ("\eOC"  . [right])

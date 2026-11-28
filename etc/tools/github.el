@@ -69,7 +69,8 @@ Returns the tag name as a string or nil on failure."
       nil)))
 
 (defun github/download-latest-release (repo-input &optional download-dir)
-  "For a GitHub repo, finds the latest release and prompts to download one of its assets."
+  "Prompt to download a latest release asset from GitHub REPO-INPUT.
+Saves downloaded assets into DOWNLOAD-DIR when provided."
   (interactive
    (list (read-string "GitHub Repo (URL or owner/repo): ")
          (if (boundp 'download-directory) download-directory "~/")))

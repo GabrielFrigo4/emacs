@@ -78,7 +78,7 @@
       (find-file (concat TeX-output-dir "/" (TeX-master-file) ".pdf"))))
 
   (defun latex/preview ()
-    "Preview Inline LaTeX Without Break Colors"
+    "Preview inline LaTeX fragments without breaking foreground colors."
     (interactive)
     (preview-region (point-min) (point-max)))
 

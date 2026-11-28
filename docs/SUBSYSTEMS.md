@@ -10,7 +10,7 @@ A configuração do GNU Emacs organiza funcionalidades em **grandes ramos modula
 
 - **Autodetecção Oportunística:** subsistemas com dependências externas (`treesit`, `ai`, `minuet`, `eaf`, `latex`) só ativam quando compiladores, runtimes ou credenciais existem no sistema.
 - **Sobrescrita Explícita (`EMACS_*`):** toda flag aceita `1`/`0`, `true`/`false`, `yes`/`no` em tempo de inicialização via ambiente do SO.
-- **Zero Efeito Colateral Quando Desativado:** nenhum subsistema desativado cria diretórios em `$HOME` (ex.: `~/.local/share/org` só é criado sob demanda via `org/open-todo`, `org-capture` ou `EMACS_ORG_SUITE=1`) nem dispara carregamento ansioso no boot.
+- **Zero Efeito Colateral Quando Desativado:** nenhum subsistema cria diretórios em `$HOME` no boot (ex.: `~/.local/share/org` só é criado sob demanda via `org/open-todo`, `org-capture`, `org-agenda` ou `denote`) nem dispara carregamento ansioso no boot.
 - **Inspeção em Tempo Real:** execute `M-x emacs/subsystems-status` para abrir o painel `*Subsystems*` com o ramo, variável de controle, estado ativo/inativo e descrição de cada subsistema.
 
 ---
@@ -27,7 +27,7 @@ A configuração do GNU Emacs organiza funcionalidades em **grandes ramos modula
 | `acp`       | `apps`   | `EMACS_ACP`          | `acp/enable`       | `nil` (Opt-in)                        | Sessões agênticas estruturadas (`agy acp` / `agent-shell`)                                      |
 | `eaf`       | `apps`   | `EMACS_EAF`          | `eaf/enable`       | Frame gráfico + `opt/eaf` + `python3` | Emacs Application Framework (QT/WebEngine)                                                      |
 | `latex`     | `lang`   | `EMACS_LATEX`        | `latex/enable`     | `lualatex` ou `latex` no `PATH`       | AUCTeX, previews e pipeline `lualatex`                                                          |
-| `org-suite` | `apps`   | `EMACS_ORG_SUITE`    | `org-suite/enable` | `nil` (Opt-in)                        | Suíte estendida `~/.local/share/org`, `denote`, `org-noter` e `ox-pandoc`                       |
+| `org-suite` | `apps`   | `EMACS_ORG_SUITE`    | `org-suite/enable` | `t` (Ativo, criação sob demanda)      | Suíte estendida `~/.local/share/org`, `denote`, `org-noter` e `ox-pandoc`                       |
 | `notes`     | `apps`   | `EMACS_NOTES`        | `notes/enable`     | `t` (Ativo, sem criar pastas no boot) | To-do local `~/.local/share/org/todo.org` (`C-c o T`) e `*notes-quick*` em `org-mode`           |
 | `cp`        | `tools`  | `EMACS_CP`           | `cp/enable`        | `t` (Ativo)                           | Caderno Org efêmero (`C-c C-p o`) + runner Python/C++ `<f9>` (`AC`/`WA`)                        |
 
@@ -40,12 +40,12 @@ Em vez de criar `~/org/` à força ou misturar tarefas locais da máquina com do
 1. **Camada Leve `notes` (`EMACS_NOTES=1`, padrão):**
     - **`~/.local/share/org/` (`$XDG_DATA_HOME/org` / `$EMACS_ORG_DIR`):** caminho local padrão em UNIX e Windows para `todo.org`, `notes.org` e `journal.org`, criado apenas sob demanda (`C-c o T` `org/open-todo` ou `org-capture`).
     - **`notes/open` (`C-c o N`):** abre seletor quando existe pasta dedicada de notas; sem pasta dedicada, abre direto o rascunho `*notes-quick*` (`C-c o Q`) sempre em `org-mode`.
-2. **Suíte Estendida `org-suite` (`EMACS_ORG_SUITE=1`, opt-in):**
+2. **Suíte Estendida `org-suite` (`EMACS_ORG_SUITE=1`, padrão ativo sob demanda):**
     - Habilita agenda unificada, templates completos do `org-capture`, `denote`, `org-noter`, `org-download` e exportadores `ox-latex`/`ox-pandoc`.
 3. **`Manual` Offline-First (`C-c o M` / botão `Manual`):**
     - Em UNIX aplica cascata `man` → `woman` → `info`; no Windows usa `woman` (quando há manpages MSYS2/Git) com fallback imediato para `info` embutido do Emacs. Com `C-u`, abre menu explícito (`man` / `woman` / `mandoc` / `info`).
 4. **`Remote` / TRAMP (`C-c o c` / botão `Remote`):**
-    - Descobre dinamicamente servidores SSH (`hosts.env`), chaves SSH (`0600` em `~/.local/share/vault/keys/ssh/`), VM FreeBSD Bhyve `lx` e distros Windows WSL (`//wsl.localhost/<distro>/`). Abre arquivos remotos direto via TRAMP (`C-u` abre terminal SSH/WSL).
+    - Descobre dinamicamente VPS em nuvem (`hosts.env`), chaves SSH (`0600` em `~/.local/share/vault/keys/ssh/`) e alvos locais específicos de cada SO (`[Bhyve]` apenas em FreeBSD, `[VM]` em Linux, `[Hyper-V]` e `[WSL]` no Windows). Abre arquivos remotos direto via TRAMP (`sshx` + `ControlMaster=no` no Windows; `C-u` abre terminal SSH/WSL).
 
 ---
 

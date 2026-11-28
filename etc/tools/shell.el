@@ -27,8 +27,7 @@
          (eshell-load . eat-eshell-visual-command-mode)
          (eshell-mode . eat-eshell-mode)
          (eshell-mode . eat-eshell-visual-command-mode))
-  :bind (("C-c E"   . eat)
-         ("C-c C-e" . eat)
+  :bind (("C-c C-e" . eat)
          ("C-c M-e" . eat))
   :init
   (setq eat-kill-buffer-on-exit t
@@ -89,7 +88,7 @@ Falls back to `pwsh', `powershell', or `cmd.exe' when `wt.exe' is unavailable."
     t))
 
 (defun shell/open-terminal (&optional arg)
-  "Open appropriate interactive terminal (`eat' on UNIX, Windows Terminal on Windows).
+  "Open interactive terminal (`eat' on UNIX, `wt.exe' on Windows).
 With prefix ARG on Windows, launch internal `eat' instead of `wt.exe'."
   (interactive "P")
   (if (and (eq system-type 'windows-nt)
@@ -116,14 +115,20 @@ With prefix ARG on Windows, launch internal `eat' instead of `wt.exe'."
                        (when prog-files
                          (expand-file-name "Antigravity/Antigravity.exe" prog-files)))))))))
 
-(defun shell/open-antigravity (&optional arg)
+(defun shell/open-antigravity (&optional arg dir)
   "Open Antigravity IDE on Windows (CLI fallback) or `agy' session on UNIX.
+When called interactively outside a project, prompt for target DIR.
 With prefix ARG on Windows, open `agy' in `wt.exe'; on UNIX, run `agyc'."
-  (interactive "P")
+  (interactive
+   (list current-prefix-arg
+         (unless (and (fboundp 'project-current) (project-current nil))
+           (read-directory-name "Antigravity directory: " default-directory nil t))))
   (let* ((proj (and (fboundp 'project-current) (project-current nil)))
          (root (expand-file-name
-                (or (and proj (fboundp 'project-root) (project-root proj))
-                    default-directory))))
+                (or dir
+                    (and proj (fboundp 'project-root) (project-root proj))
+                    default-directory)))
+         (default-directory (file-name-as-directory root)))
     (if (eq system-type 'windows-nt)
         (if-let* (((not arg))
                   (ide (shell/resolve-antigravity-ide)))
@@ -210,7 +215,8 @@ With prefix ARG on Windows, open `agy' in `wt.exe'; on UNIX, run `agyc'."
      (t tail))))
 
 (defun shell/eat-windows-exec-a (orig-fn buffer name command startfile switches)
-  "Run ORIG-FN for BUFFER, NAME, COMMAND, STARTFILE, SWITCHES via ConPTY on Windows."
+  "Run `eat' ORIG-FN via ConPTY on Windows with BUFFER, NAME, COMMAND, etc.
+STARTFILE and SWITCHES follow `eat--exec' conventions."
   (if (not (eq system-type 'windows-nt))
       (funcall orig-fn buffer name command startfile switches)
     (let* ((orig-make-process (symbol-function 'make-process))
@@ -259,7 +265,7 @@ With prefix ARG on Windows, open `agy' in `wt.exe'; on UNIX, run `agyc'."
         buffer))))
 
 (defun eat/windows-refresh ()
-  "Restart the current Windows `eat' terminal buffer to match current window dimensions."
+  "Restart current Windows `eat' buffer to match current window size."
   (interactive)
   (when (derived-mode-p 'eat-mode)
     (let ((dir default-directory)
@@ -431,19 +437,19 @@ With prefix ARG, continue the previous session (`-c')."
 
 ;;;###autoload
 (defun agyc ()
-  "Resume or continue last Google Antigravity CLI session in a dedicated terminal buffer."
+  "Continue last Google Antigravity CLI session in a dedicated buffer."
   (interactive)
   (shell--run-terminal-command (shell--agy-command "-c") "*agyc*"))
 
 ;;;###autoload
 (defun agya ()
-  "Launch Google Antigravity CLI session with auto-permissions in a dedicated terminal buffer."
+  "Launch Google Antigravity CLI session with auto-permissions."
   (interactive)
   (shell--run-terminal-command (shell--agy-command "--dangerously-skip-permissions") "*agya*"))
 
 ;;;###autoload
 (defun agyca ()
-  "Resume Google Antigravity CLI session with auto-permissions in a dedicated terminal buffer."
+  "Continue Google Antigravity CLI session with auto-permissions."
   (interactive)
   (shell--run-terminal-command (shell--agy-command "-c" "--dangerously-skip-permissions") "*agyca*"))
 

@@ -175,7 +175,7 @@
   (add-hook 'elpaca-after-init-hook #'emacs/reset-base-cursor-color)
 
   (defun emacs/set-terminal-cursor (linux-code pty-shape factor &optional frame)
-    "Send dynamic cursor sequences on FRAME scaled by FACTOR using LINUX-CODE or PTY-SHAPE."
+    "Send cursor sequences on FRAME scaled by FACTOR via LINUX-CODE or PTY-SHAPE."
     (let* ((target (or frame (selected-frame)))
            (term-obj (and (frame-live-p target)
                           (fboundp 'frame-terminal)
@@ -204,7 +204,7 @@
                   (send-string-to-terminal (concat pty-shape osc) term-obj))))))))))
 
   (defun emacs/sync-evil-terminal-cursor (&optional frame &rest _)
-    "Synchronize terminal cursor shape and dynamic theme tone on FRAME with Evil state."
+    "Synchronize terminal cursor shape and color on FRAME with Evil state."
     (let ((target (if (framep frame) frame (selected-frame))))
       (cond
        ((minibufferp)

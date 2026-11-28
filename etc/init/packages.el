@@ -8,11 +8,16 @@
 (setq-default elpaca-lock-file (expand-file-name "elpaca.lock" lock-dir))
 (setq-default elpaca-depth nil)
 
-(defvar elpaca-installer-version 0.12)
-(defvar elpaca-directory (expand-file-name "lib/elpaca/" var-dir))
-(defvar elpaca-builds-directory (expand-file-name "builds/" elpaca-directory))
-(defvar elpaca-sources-directory (expand-file-name "sources/" elpaca-directory))
-(defvar elpaca-cache-directory (expand-file-name "cache/" elpaca-directory))
+(defvar elpaca-installer-version 0.12
+  "Pinned Elpaca package manager installer API version.")
+(defvar elpaca-directory (expand-file-name "lib/elpaca/" var-dir)
+  "Base directory storing Elpaca repositories, builds, and caches.")
+(defvar elpaca-builds-directory (expand-file-name "builds/" elpaca-directory)
+  "Directory containing byte-compiled Elpaca package builds.")
+(defvar elpaca-sources-directory (expand-file-name "sources/" elpaca-directory)
+  "Directory containing cloned source repositories managed by Elpaca.")
+(defvar elpaca-cache-directory (expand-file-name "cache/" elpaca-directory)
+  "Directory storing cached package recipes and menu metadata.")
 
 (dolist (dir (list elpaca-directory
                    elpaca-builds-directory
@@ -66,7 +71,8 @@
            :depth 1
            :inherit ignore
            :files (:defaults "elpaca-test.el" (:exclude "extensions"))
-           :build (:not elpaca-activate)))
+           :build (:not elpaca-activate))
+  "Default Elpaca recipe specification for bootstrapping itself.")
 
 (let* ((repo  (expand-file-name "elpaca/" elpaca-sources-directory))
        (build (expand-file-name "elpaca/" elpaca-builds-directory))
@@ -143,8 +149,8 @@
       (make-directory path t)
       (make-directory (expand-file-name ".git/info/" path) t)
       (message "Downloading MELPA recipes...")
-      (let* ((process-environment (append '("GIT_CONFIG_SYSTEM=/dev/null"
-                                            "GIT_CONFIG_GLOBAL=/dev/null")
+      (let* ((process-environment (append (list (format "GIT_CONFIG_SYSTEM=%s" null-device)
+                                                (format "GIT_CONFIG_GLOBAL=%s" null-device))
                                           process-environment))
              (branch (or (getenv "MELPA_BRANCH") "main"))
              (processes

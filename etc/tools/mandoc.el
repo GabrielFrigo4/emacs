@@ -15,7 +15,7 @@
    "https://man.openbsd.org/%s.%s"
    "https://man.netbsd.org/%s.%s"
    "https://man.dragonflybsd.org/?command=%s&section=%s"]
-  "Unix Manual Template List")
+  "UNIX manual page URL template list.")
 
 (defvar mandoc/active
   (cond
@@ -170,6 +170,15 @@ With prefix ARG, prompt between `man', `woman', `mandoc', and `info'."
       (mandoc--call-woman))
      (t
       (call-interactively #'info)))))
+
+(defun eshell/woman (&rest args)
+  "Invoke `woman' from Eshell with optional manual topic ARGS."
+  (unless (fboundp 'woman)
+    (require 'woman nil t))
+  (let ((topic (string-join (mapcar (lambda (arg) (format "%s" arg)) args) " ")))
+    (if (string-empty-p topic)
+        (call-interactively #'woman)
+      (woman topic))))
 
 (when-windows
  (defalias 'man 'woman)

@@ -3,10 +3,11 @@ Name=Emacs (Client)
 GenericName=Text Editor
 Comment=Edit text (GNU Emacs Client)
 MimeType=text/english;text/plain;text/x-makefile;text/x-c++hdr;text/x-c++src;text/x-chdr;text/x-csrc;text/x-java;text/x-moc;text/x-pascal;text/x-tcl;text/x-tex;application/x-shellscript;text/x-c;text/x-c++;x-scheme-handler/org-protocol;
-Exec=sh -c "PATH=\\${HOME}/.local/bin:/usr/local/bin:\\${PATH}; if command -v emacs-client > '/dev/null' 2>&1; then exec emacs-client \\"\\$@\\"; fi; exec emacsclient --create-frame --alternate-editor='' \\"\\$@\\"" -- %F
+Exec=sh -c "PATH=\\${HOME}/.local/bin:\\${HOME}/.local/share/shell/.scripts:/usr/local/share/shell/.scripts:/usr/local/bin:\\${PATH}; if command -v emacs-client > '/dev/null' 2>&1; then exec emacs-client \\"\\$@\\"; fi; emacsclient -e t > /dev/null 2>&1 || emacs --no-site-file --daemon > /dev/null 2>&1 || true; exec emacsclient --create-frame --alternate-editor='' \\"\\$@\\"" -- %F
 Icon=emacs
 Type=Application
 Terminal=false
+NoDisplay=true
 Categories=Development;TextEditor;
 StartupNotify=false
 StartupWMClass=Emacs
@@ -15,4 +16,4 @@ Actions=new-frame;
 
 [Desktop Action new-frame]
 Name=New Frame
-Exec=sh -c "PATH=\\${HOME}/.local/bin:/usr/local/bin:\\${PATH}; if command -v emacs-client > '/dev/null' 2>&1; then exec emacs-client \\"\\$@\\"; fi; exec emacsclient --create-frame --alternate-editor='' \\"\\$@\\"" -- %F
+Exec=sh -c "PATH=\\${HOME}/.local/bin:\\${HOME}/.local/share/shell/.scripts:/usr/local/share/shell/.scripts:/usr/local/bin:\\${PATH}; if command -v emacs-client > '/dev/null' 2>&1; then exec emacs-client \\"\\$@\\"; fi; emacsclient -e t > /dev/null 2>&1 || emacs --no-site-file --daemon > /dev/null 2>&1 || true; exec emacsclient --create-frame --alternate-editor='' \\"\\$@\\"" -- %F

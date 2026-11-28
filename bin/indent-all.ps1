@@ -4,4 +4,4 @@
 # ----------------------------------------------------------------
 #>
 $DIR = $PSScriptRoot
-emacs --batch -l "$DIR\indent-all.el"
+emacs -Q --batch -l "$DIR\indent-all.el"

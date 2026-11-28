@@ -141,7 +141,7 @@
            (executable-find "clang"))))
 
 (defun treesit/Ensure-or-fallback (lang orig-mode ts-mode)
-  "Use TS-MODE if LANG is ready; prompt to compile into `var/lib/tree-sitter', or fall back to ORIG-MODE."
+  "Enable TS-MODE for LANG when ready, prompt to build, or use ORIG-MODE."
   (cond
    ((and (fboundp ts-mode)
          (fboundp 'treesit-language-available-p)

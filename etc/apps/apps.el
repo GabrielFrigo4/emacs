@@ -486,8 +486,8 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
 ;;; ================================
 
 (defun emacs/file-mime-type (file)
-  "Retorna a string MIME de FILE via comando `file' do SO (libmagic) ou nil.
-Compatível com Linux, FreeBSD, macOS e MSYS2."
+  "Return MIME type string for FILE via OS `file' utility, or nil.
+Compatible with Linux, FreeBSD, macOS, and MSYS2."
   (when (and (file-exists-p file)
              (not (file-directory-p file))
              (executable-find "file"))
@@ -497,12 +497,10 @@ Compatível com Linux, FreeBSD, macOS e MSYS2."
           (unless (string-empty-p mime) mime))))))
 
 (defun emacs/file-binary-p (file)
-  "Retorna non-nil se FILE for um arquivo binário existente no disco.
-Utiliza como autoridade primária o utilitário UNIX `file' (libmagic) do SO
-para obter o MIME type real.  Arquivos text/* e formatos textuais de dados/código
-são classificados como texto.
-Como segunda linha de defesa antifrágil (caso `file' não esteja no PATH),
-inspeciona os primeiros 1024 bytes procurando por byte nulo (\\0)."
+  "Return non-nil if FILE exists on disk and appears to be binary.
+Uses the OS `file' utility (libmagic) as primary authority to detect MIME
+type.  Files matching text/* or textual code/data types are treated as text.
+Falls back to inspecting the first 1024 bytes for null bytes (\\0)."
   (and (file-exists-p file)
        (not (file-directory-p file))
        (let ((mime (emacs/file-mime-type file)))
@@ -537,7 +535,8 @@ inspeciona os primeiros 1024 bytes procurando por byte nulo (\\0)."
   '("pdf" "epub" "djvu" "ps" "eps" "dvi" "cbz" "fb2"
     "sqlite" "sqlite3" "db" "db3"
     "zip" "tar" "gz" "tgz" "bz2" "tbz2" "xz" "txz" "zst" "tzst" "7z" "jar" "whl" "deb" "rpm"
-    "png" "jpg" "jpeg" "gif" "webp" "svg" "bmp" "ico" "tiff" "tif" "pbm" "pgm" "ppm" "xpm"))
+    "png" "jpg" "jpeg" "gif" "webp" "svg" "bmp" "ico" "tiff" "tif" "pbm" "pgm" "ppm" "xpm")
+  "File extensions viewable or inspectable natively inside Emacs.")
 
 (defconst emacs/viewable-mime-types
   '("application/pdf"
@@ -553,10 +552,11 @@ inspeciona os primeiros 1024 bytes procurando por byte nulo (\\0)."
     "application/x-bzip2"
     "application/x-xz"
     "application/zstd"
-    "application/x-7z-compressed"))
+    "application/x-7z-compressed")
+  "MIME types viewable or inspectable natively inside Emacs.")
 
 (defun emacs/emacs-viewable-p (file)
-  "Retorna non-nil se FILE puder ser visualizado ou operado nativamente no Emacs."
+  "Return non-nil if FILE can be viewed or handled natively in Emacs."
   (let ((mime (emacs/file-mime-type file))
         (ext (downcase (or (file-name-extension file) ""))))
     (cond
@@ -570,7 +570,7 @@ inspeciona os primeiros 1024 bytes procurando por byte nulo (\\0)."
      (t nil))))
 
 (defun emacs/open-external (path)
-  "Abre PATH no aplicativo externo especializado ou padrão do sistema operacional."
+  "Open PATH in the default or specialized external OS application."
   (interactive "fAbrir externamente: ")
   (let* ((expanded (expand-file-name path))
          (cmd (cond
@@ -589,7 +589,7 @@ inspeciona os primeiros 1024 bytes procurando por byte nulo (\\0)."
     (message "Abrindo externamente: %s" (file-name-nondirectory expanded))))
 
 (defun emacs/universal-open (target)
-  "Abre TARGET de forma inteligente (Smart Open / Open DWIM)."
+  "Open TARGET intelligently using smart DWIM dispatch."
   (interactive "fAbrir arquivo, diretório ou URL: ")
   (cond
    ((string-match-p "\\`\\(https?\\|ftp\\|mailto\\|file\\)://" target)
@@ -719,10 +719,12 @@ Returns a list (EXECUTABLE . PREFIX-ARGS) or nil."
                 cands))
 
      ((seq-some (lambda (bin)
-                  (let ((paths (list (format "/opt/%s/%s" bin bin)
-                                     (format "/opt/%s/bin/%s" bin bin)
-                                     (format "/opt/%s" bin)
-                                     "/opt/onlyoffice/desktopeditors/DesktopEditors")))
+                  (let ((paths (delq nil
+                                     (list (format "/opt/%s/%s" bin bin)
+                                           (format "/opt/%s/bin/%s" bin bin)
+                                           (format "/opt/%s" bin)
+                                           (when (string-match-p "onlyoffice\\|desktopeditors" bin)
+                                             "/opt/onlyoffice/desktopeditors/DesktopEditors")))))
                     (when-let* ((opt-bin (car (seq-filter #'file-executable-p paths))))
                       (list opt-bin))))
                 cands))
@@ -754,11 +756,12 @@ Returns a list (EXECUTABLE . PREFIX-ARGS) or nil."
                           (list exp))))
                     w-paths)
           (seq-some (lambda (bin)
-                      (let ((paths (list (format "/mingw64/bin/%s.exe" bin)
-                                         (format "/ucrt64/bin/%s.exe" bin)
-                                         (format "C:/Program Files/%s/%s.exe" bin bin)
-                                         (format "C:/Program Files (x86)/%s/%s.exe" bin bin)
-                                         (expand-file-name (format "~/AppData/Local/Programs/%s/%s.exe" bin bin)))))
+                      (let* ((msys (or (getenv "MSYS2_ROOT") "C:/msys64"))
+                             (paths (list (format "%s/ucrt64/bin/%s.exe" msys bin)
+                                          (format "%s/mingw64/bin/%s.exe" msys bin)
+                                          (format "C:/Program Files/%s/%s.exe" bin bin)
+                                          (format "C:/Program Files (x86)/%s/%s.exe" bin bin)
+                                          (expand-file-name (format "~/AppData/Local/Programs/%s/%s.exe" bin bin)))))
                         (when-let* ((w-bin (car (seq-filter #'file-executable-p paths))))
                           (list w-bin))))
                     cands))))))
@@ -780,9 +783,9 @@ Returns a list (EXECUTABLE . PREFIX-ARGS) or nil."
                label (string-join (if (listp candidates) candidates (list candidates)) ", ")))))
 
 (defun emacs/open-browser (&rest args)
-  "Abre o navegador web universal com fallback em cascata com ARGS opcionais.
-Ordem de resolução: Google Chrome > Brave > Chromium > Edge > Firefox > Safari.
-Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
+  "Launch universal web browser via fallback cascade with optional ARGS.
+Resolution order: Google Chrome, Brave, Chromium, Edge, Firefox, Safari.
+Accepts an optional URL in ARGS or prompts with `\\[universal-argument]'."
   (interactive
    (when current-prefix-arg
      (list (read-string "URL: " "https://duckduckgo.com"))))
@@ -808,7 +811,7 @@ Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
 (defalias 'ow 'emacs/open-browser)
 
 (defun emacs/open-office (&rest args)
-  "Abre a suíte de escritório (LibreOffice / OnlyOffice) com argumentos opcionais."
+  "Launch office suite (LibreOffice or OnlyOffice) with optional ARGS."
   (interactive
    (when current-prefix-arg
      (list (read-file-name "Abrir documento no Office: "))))
@@ -819,7 +822,7 @@ Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
 (defalias 'office 'emacs/open-office)
 
 (defun emacs/open-file-manager (&optional dir)
-  "Abre o gerenciador de arquivos gráfico no diretório DIR (ou `default-directory')."
+  "Open graphical file manager in DIR (defaults to `default-directory')."
   (interactive
    (when current-prefix-arg
      (list (read-directory-name "Abrir pasta: " default-directory))))
@@ -847,7 +850,7 @@ Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
                 emacs/wm-terminal-classes))))
 
 (defun emacs/open-terminal (&optional dir)
-  "Abre um emulador de terminal gráfico externo no diretório DIR."
+  "Open an external graphical terminal emulator in DIR."
   (interactive
    (when current-prefix-arg
      (list (read-directory-name "Abrir terminal na pasta: " default-directory))))
@@ -877,7 +880,7 @@ Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
 (defalias 'ot 'emacs/open-terminal)
 
 (defun emacs/app-firefox (&rest args)
-  "Inicia o Mozilla Firefox (ou variante ESR/LibreWolf)."
+  "Launch Mozilla Firefox (or ESR/LibreWolf variant) with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "firefox" '("firefox" "firefox-esr" "librewolf") args))
 (defalias 'firefox 'emacs/app-firefox)
@@ -885,7 +888,7 @@ Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
 (defalias 'of 'emacs/app-firefox)
 
 (defun emacs/app-chrome (&rest args)
-  "Inicia o Google Chrome ou Chromium como fallback com ARGS opcionais."
+  "Launch Google Chrome (or Chromium fallback) with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "chrome"
          '("google-chrome-stable" "google-chrome" "chrome" "/usr/local/bin/chrome" "chromium" "chromium-browser" "ungoogled-chromium")
@@ -894,9 +897,8 @@ Aceita URL opcional em ARGS ou via `read-string' com `\\[universal-argument]'."
 (defalias 'google-chrome 'emacs/app-chrome)
 
 (defun emacs/app-chromium (&rest args)
-  "Inicia o navegador Chromium com ARGS opcionais.
-Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além de
-`chromium' e `chromium-browser' no Linux."
+  "Launch Chromium web browser with optional ARGS.
+Transparently resolves `chrome' on FreeBSD and `chromium' on Linux."
   (interactive)
   (apply #'emacs/spawn-desktop-app "chromium"
          '("chromium" "chromium-browser" "chrome" "/usr/local/bin/chrome" "ungoogled-chromium")
@@ -904,13 +906,13 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'chromium 'emacs/app-chromium)
 
 (defun emacs/app-brave (&rest args)
-  "Inicia o navegador Brave."
+  "Launch Brave web browser with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "brave" '("brave-browser" "brave") args))
 (defalias 'brave 'emacs/app-brave)
 
 (defun emacs/app-libreoffice (&rest args)
-  "Inicia o LibreOffice."
+  "Launch LibreOffice with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "libreoffice"
          '("libreoffice" "soffice" "org.libreoffice.LibreOffice") args))
@@ -920,7 +922,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'ol 'emacs/app-libreoffice)
 
 (defun emacs/app-onlyoffice (&rest args)
-  "Inicia o OnlyOffice Desktop Editors."
+  "Launch OnlyOffice Desktop Editors with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "onlyoffice"
          '("onlyoffice-desktopeditors" "desktopeditors" "org.onlyoffice.desktopeditors") args))
@@ -929,43 +931,43 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'oo 'emacs/app-onlyoffice)
 
 (defun emacs/app-nautilus (&rest args)
-  "Inicia o GNOME Files (Nautilus)."
+  "Launch GNOME Files (Nautilus) with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "nautilus" '("nautilus") (or args (list default-directory))))
 (defalias 'nautilus 'emacs/app-nautilus)
 
 (defun emacs/app-dolphin (&rest args)
-  "Inicia o KDE Dolphin."
+  "Launch KDE Dolphin file manager with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "dolphin" '("dolphin") (or args (list default-directory))))
 (defalias 'dolphin 'emacs/app-dolphin)
 
 (defun emacs/app-thunar (&rest args)
-  "Inicia o XFCE Thunar."
+  "Launch Xfce Thunar file manager with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "thunar" '("thunar") (or args (list default-directory))))
 (defalias 'thunar 'emacs/app-thunar)
 
 (defun emacs/app-foot (&rest args)
-  "Inicia o terminal Wayland Foot."
+  "Launch Foot Wayland terminal with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "foot" '("foot") args))
 (defalias 'foot 'emacs/app-foot)
 
 (defun emacs/app-xterm (&rest args)
-  "Inicia o terminal X11 XTerm."
+  "Launch XTerm terminal emulator with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "xterm" '("xterm") args))
 (defalias 'xterm 'emacs/app-xterm)
 
 (defun emacs/app-konsole (&rest args)
-  "Inicia o terminal KDE Konsole."
+  "Launch KDE Konsole terminal emulator with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "konsole" '("konsole") args))
 (defalias 'konsole 'emacs/app-konsole)
 
 (defun emacs/app-mpv (&rest args)
-  "Inicia o reprodutor multimídia MPV."
+  "Launch MPV media player with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "mpv" '("mpv" "celluloid") args))
 (defalias 'mpv 'emacs/app-mpv)
@@ -973,7 +975,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'om 'emacs/app-mpv)
 
 (defun emacs/app-vlc (&rest args)
-  "Inicia o reprodutor multimídia VLC."
+  "Launch VLC media player with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "vlc" '("vlc") args))
 (defalias 'vlc 'emacs/app-vlc)
@@ -981,13 +983,13 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'ov 'emacs/app-vlc)
 
 (defun emacs/app-kate (&rest args)
-  "Inicia o editor Kate (KDE)."
+  "Launch KDE Kate text editor with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "kate" '("kate") (or args (list default-directory))))
 (defalias 'kate 'emacs/app-kate)
 
 (defun emacs/app-wireshark (&rest args)
-  "Inicia o analisador de tráfego de rede Wireshark."
+  "Launch Wireshark network analyzer with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "wireshark" '("wireshark") args))
 (defalias 'wireshark 'emacs/app-wireshark)
@@ -996,14 +998,14 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'os 'emacs/app-wireshark)
 
 (defun emacs/app-kdeconnect (&rest args)
-  "Inicia o aplicativo KDE Connect."
+  "Launch KDE Connect application with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "kdeconnect" '("kdeconnect-app" "kdeconnect-indicator" "kdeconnect-settings") args))
 (defalias 'kdeconnect 'emacs/app-kdeconnect)
 (defalias 'kdeconnect-app 'emacs/app-kdeconnect)
 
 (defun emacs/app-thunderbird (&rest args)
-  "Inicia o cliente de e-mail Thunderbird."
+  "Launch Thunderbird email client with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "thunderbird" '("thunderbird") args))
 (defalias 'thunderbird 'emacs/app-thunderbird)
@@ -1012,68 +1014,68 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'oth 'emacs/app-thunderbird)
 
 (defun emacs/app-gimp (&rest args)
-  "Inicia o editor de imagens GIMP."
+  "Launch GIMP image editor with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "gimp" '("gimp") args))
 (defalias 'gimp 'emacs/app-gimp)
 
 (defun emacs/app-inkscape (&rest args)
-  "Inicia o editor vetorial Inkscape."
+  "Launch Inkscape vector graphics editor with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "inkscape" '("inkscape") args))
 (defalias 'inkscape 'emacs/app-inkscape)
 
 (defun emacs/app-obs (&rest args)
-  "Inicia o OBS Studio."
+  "Launch OBS Studio with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "obs" '("obs" "obs-studio") args))
 (defalias 'obs 'emacs/app-obs)
 
 (defun emacs/app-pavucontrol (&rest args)
-  "Inicia o mixer de áudio (PulseAudio / PipeWire Volume Control)."
+  "Launch audio mixer (PulseAudio or PipeWire) with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "pavucontrol" '("pavucontrol" "pavucontrol-qt" "pwvucontrol") args))
 (defalias 'pavucontrol 'emacs/app-pavucontrol)
 (defalias 'audio 'emacs/app-pavucontrol)
 
 (defun emacs/app-evince (&rest args)
-  "Inicia o leitor de documentos Evince / Papers."
+  "Launch Evince or Papers document viewer with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "evince" '("evince" "papers" "okular" "zathura") args))
 (defalias 'evince 'emacs/app-evince)
 
 (defun emacs/app-okular (&rest args)
-  "Inicia o leitor de documentos KDE Okular."
+  "Launch KDE Okular document viewer with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "okular" '("okular" "evince") args))
 (defalias 'okular 'emacs/app-okular)
 
 (defun emacs/app-spotify (&rest args)
-  "Inicia o Spotify."
+  "Launch Spotify desktop client with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "spotify" '("spotify") args))
 (defalias 'spotify 'emacs/app-spotify)
 
 (defun emacs/app-discord (&rest args)
-  "Inicia o Discord / Vesktop."
+  "Launch Discord or Vesktop client with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "discord" '("vesktop" "discord" "armcord") args))
 (defalias 'discord 'emacs/app-discord)
 
 (defun emacs/app-telegram (&rest args)
-  "Inicia o Telegram Desktop."
+  "Launch Telegram Desktop client with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "telegram" '("telegram-desktop" "telegram") args))
 (defalias 'telegram 'emacs/app-telegram)
 
 (defun emacs/app-vscode (&rest args)
-  "Inicia o Visual Studio Code / VSCodium."
+  "Launch Visual Studio Code or VSCodium with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "vscode" '("code" "vscode" "codium") (or args (list default-directory))))
 (defalias 'vscode 'emacs/app-vscode)
 
 (defun emacs/app-antigravity (&rest args)
-  "Inicia o Antigravity IDE."
+  "Launch Antigravity IDE with optional ARGS."
   (interactive)
   (apply #'emacs/spawn-desktop-app "antigravity" '("antigravity-ide") (or args (list default-directory))))
 (defalias 'antigravity 'emacs/app-antigravity)
@@ -1182,7 +1184,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
             (sort apps (lambda (a b) (string-lessp (car a) (car b))))))))
 
 (defun emacs/os-app-launcher (&optional force-refresh)
-  "Menu interativo de aplicativos XDG para o Sistema Operacional Emacs."
+  "Interactive XDG desktop application launcher for Emacs OS."
   (interactive "P")
   (let* ((apps (emacs/collect-desktop-apps force-refresh))
          (choice (completing-read "🚀 Executar Aplicativo: " (mapcar #'car apps) nil t))
@@ -1196,7 +1198,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
 (defalias 'apps 'emacs/os-app-launcher)
 
 (defun emacs/os-volume-up ()
-  "Aumenta o volume do sistema em 5% (PipeWire, PulseAudio ou FreeBSD mixer)."
+  "Increase system audio volume by 5% (PipeWire, PulseAudio, or FreeBSD mixer)."
   (interactive)
   (cond
    ((executable-find "wpctl")
@@ -1207,7 +1209,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
     (start-process "os-vol" nil "mixer" "vol=+5%"))))
 
 (defun emacs/os-volume-down ()
-  "Reduz o volume do sistema em 5% (PipeWire, PulseAudio ou FreeBSD mixer)."
+  "Decrease system audio volume by 5% (PipeWire, PulseAudio, or FreeBSD mixer)."
   (interactive)
   (cond
    ((executable-find "wpctl")
@@ -1218,7 +1220,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
     (start-process "os-vol" nil "mixer" "vol=-5%"))))
 
 (defun emacs/os-volume-mute ()
-  "Alterna mudo no áudio do sistema (PipeWire, PulseAudio ou FreeBSD mixer)."
+  "Toggle system audio mute via PipeWire, PulseAudio, or FreeBSD mixer."
   (interactive)
   (cond
    ((executable-find "wpctl")
@@ -1229,7 +1231,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
     (start-process "os-vol" nil "mixer" "vol.mute=^"))))
 
 (defun emacs/os-brightness-up ()
-  "Aumenta o brilho da tela em 5% (brightnessctl ou FreeBSD backlight)."
+  "Increase display brightness by 5% via `brightnessctl' or `backlight'."
   (interactive)
   (cond
    ((executable-find "brightnessctl")
@@ -1238,7 +1240,7 @@ Resolve transparentemente `chrome' e `/usr/local/bin/chrome' no FreeBSD, além d
     (start-process "os-bright" nil "backlight" "incr" "5"))))
 
 (defun emacs/os-brightness-down ()
-  "Reduz o brilho da tela em 5% (brightnessctl ou FreeBSD backlight)."
+  "Decrease display brightness by 5% via `brightnessctl' or `backlight'."
   (interactive)
   (cond
    ((executable-find "brightnessctl")

@@ -229,7 +229,7 @@ TARGET may be a file path string or warning text.  Checks `load-file-name',
          candidates))))
 
 (defun emacs/user-config-file-mentioned-p (msg)
-  "Return non-nil when MSG references a configuration file owned by `user-emacs-directory'."
+  "Return non-nil when MSG references a file in `user-emacs-directory'."
   (when (and (stringp msg)
              (boundp 'user-emacs-directory)
              (stringp user-emacs-directory))
@@ -257,7 +257,7 @@ TARGET may be a file path string or warning text.  Checks `load-file-name',
       (and (stringp msg) (string-match-p "\\b\\(obsolete\\|deprecated\\)\\b" msg))))
 
 (defun emacs/external-warning-p (category msg)
-  "Return non-nil when CATEGORY warning MSG comes from external or third-party code."
+  "Return non-nil when CATEGORY warning MSG comes from external code."
   (let ((cat-list (if (consp category) category (list category))))
     (or (and (emacs/obsolete-warning-p category msg)
              (or (emacs/external-package-p) (emacs/external-package-p msg)))
@@ -273,7 +273,7 @@ TARGET may be a file path string or warning text.  Checks `load-file-name',
                       (string-match-p "\\`[A-Za-z0-9_.-]+\\.el:" msg)))))))
 
 (defun emacs/filter-macroexp-warning (orig-fn msg form &optional category compile-only arg)
-  "Filter obsolescence warnings in `macroexp-warn-and-return' for external packages.
+  "Filter obsolescence warnings in `macroexp-warn-and-return' for external code.
 ORIG-FN is the original function.  MSG is the warning message.  FORM is the
 code being expanded.  CATEGORY is the warning symbol or list.  COMPILE-ONLY
 and ARG match the signature of `macroexp-warn-and-return'."
@@ -300,7 +300,7 @@ MESSAGE and ARGS are formatted via `format-message'."
       (apply orig-fn type level message args))))
 
 (defun emacs/filter-byte-compile-warn-obsolete (orig-fn symbol type)
-  "Filter obsolescence warnings in `byte-compile-warn-obsolete' for external packages.
+  "Filter obsolescence warnings from external code in `byte-compile-warn-obsolete'.
 ORIG-FN is the original function.  SYMBOL is the obsolete identifier.
 TYPE is the entity type string."
   (unless (emacs/external-package-p)

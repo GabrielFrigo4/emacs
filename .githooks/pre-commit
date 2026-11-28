@@ -150,7 +150,12 @@ if prettier_targets:
     prettier_bin = shutil.which("prettier")
     npx_bin = shutil.which("npx")
     if prettier_bin:
-        subprocess.run([prettier_bin, "--write", "--", *prettier_targets], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        prettier_cmd = (
+            [shutil.which("pwsh") or shutil.which("powershell") or "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", prettier_bin]
+            if prettier_bin.lower().endswith(".ps1")
+            else [prettier_bin]
+        )
+        subprocess.run([*prettier_cmd, "--write", "--", *prettier_targets], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     elif npx_bin:
         subprocess.run([npx_bin, "--no-install", "prettier", "--write", "--", *prettier_targets], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 

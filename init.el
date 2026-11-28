@@ -6,7 +6,8 @@
 ;; ================================
 ;; GARBAGE COLLECTION
 ;; ================================
-(defvar gc-cons-threshold-default (* 16 1024 1024))
+(defvar gc-cons-threshold-default (* 16 1024 1024)
+  "Default runtime garbage collection threshold in bytes.")
 (setq gc-cons-threshold most-positive-fixnum)
 (setq read-process-output-max (expt 2 20))
 
@@ -24,16 +25,17 @@
       lib-dir   (expand-file-name "lib/" emacs-dir)
       usr-dir   (expand-file-name "usr/" emacs-dir))
 
-(defvar emacs/workbench-p
-  (or noninteractive
-      (and (getenv "EMACS_TEST_DIR") t)
-      (string-match-p "/\\(Documents\\|Documentos\\)/Environment/Editor/Emacs" emacs-dir))
-  "Non-nil when running in test, batch, or development workbench mode.")
+(unless (boundp 'emacs/workbench-p)
+  (defvar emacs/workbench-p
+    (or noninteractive
+        (and (getenv "EMACS_TEST_DIR") t)
+        (string-match-p "/\\(Documents\\|Documentos\\)/Environment/Editor/Emacs" emacs-dir))
+    "Non-nil when running in test, batch, or development workbench mode."))
 
-(defvar emacs/temp-storage-dir
-  (if emacs/workbench-p
-      (let* ((base (or (bound-and-true-p emacs/temp-storage-dir)
-                       (getenv "EMACS_TEST_DIR")
+(unless (boundp 'emacs/temp-storage-dir)
+  (defvar emacs/temp-storage-dir
+    (when emacs/workbench-p
+      (let* ((base (or (getenv "EMACS_TEST_DIR")
                        (if noninteractive
                            (make-temp-file (format "emacs-batch-%d-" (emacs-pid)) t)
                          (expand-file-name (format "emacs-workbench-%s" (user-uid))
@@ -44,9 +46,8 @@
         (when (and noninteractive (not (getenv "EMACS_TEST_DIR")))
           (add-hook 'kill-emacs-hook
                     (lambda () (ignore-errors (delete-directory base t)))))
-        dir)
-    nil)
-  "Temporary storage directory used in workbench and batch modes.")
+        dir))
+    "Temporary storage directory used in workbench and batch modes."))
 
 (let ((storage (or emacs/temp-storage-dir emacs-dir)))
   (setq var-dir (expand-file-name "var/" storage)
@@ -148,6 +149,7 @@
            (file-exists-p (expand-file-name "tokens/authinfo" vault-dir))
            (file-exists-p (expand-file-name "tokens/authinfo.gpg" vault-dir))
            (executable-find "agy")
+           (file-exists-p (expand-file-name ".gemini/bin/agy" home-dir))
            (file-exists-p (expand-file-name ".gemini/antigravity-cli/bin/agy" home-dir))
            (executable-find "claude")
            (and (fboundp 'ollama-detect-p) (ollama-detect-p)))
@@ -177,7 +179,7 @@
       eaf/enable       (getenv-bool "EMACS_EAF" #'eaf-detect-p)
       lsp/enable       (getenv-bool "EMACS_LSP" t)
       latex/enable     (getenv-bool "EMACS_LATEX" #'latex-detect-p)
-      org-suite/enable (getenv-bool "EMACS_ORG_SUITE" nil)
+      org-suite/enable (getenv-bool "EMACS_ORG_SUITE" t)
       notes/enable     (getenv-bool "EMACS_NOTES" t)
       cp/enable        (getenv-bool "EMACS_CP" t))
 

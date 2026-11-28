@@ -12,23 +12,35 @@
 (declare-function shell/open-windows-terminal "etc/tools/shell")
 (declare-function shell/open-wsl "etc/tools/shell")
 
+(defvar tramp-ssh-controlmaster-options)
+(defvar tramp-connection-timeout)
+
+(defun remote--base-ssh-method ()
+  "Return default TRAMP SSH method for the current operating system."
+  (if (eq system-type 'windows-nt) "sshx" "ssh"))
+
 (with-eval-after-load 'tramp
-  (setq tramp-default-method "ssh"
+  (setq tramp-default-method (remote--base-ssh-method)
         tramp-verbose 1
+        tramp-connection-timeout 15
+        tramp-ssh-controlmaster-options "-o ControlMaster=no -o ConnectTimeout=10"
         remote-file-name-inhibit-locks t))
 
 (defun remote--vault-dir ()
-  "Resolve sovereign Vault directory from XDG/Unix cascade or nil."
+  "Resolve sovereign Vault directory from XDG/Unix/MSYS2 cascade or nil."
   (let* ((home (expand-file-name "~/"))
          (xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
          (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
+         (msys-root (or (getenv "MSYS2_ROOT") "C:/msys64"))
+         (msys-home (expand-file-name (format "home/%s/.local/share/vault" (user-login-name)) msys-root))
          (candidates
           (delq nil
                 (list (let ((v (getenv "VAULT_DIR")))
                         (and v (not (string-empty-p v)) (expand-file-name v)))
                       (expand-file-name "vault" xdg-data)
                       (expand-file-name "vault" xdg-cfg)
-                      (expand-file-name ".vault" home)))))
+                      (expand-file-name ".vault" home)
+                      (when (eq system-type 'windows-nt) msys-home)))))
     (seq-find #'file-directory-p candidates)))
 
 (defun remote--expand-env-value (raw vault-dir)
@@ -119,88 +131,166 @@
                             (unless (string-empty-p trimmed) trimmed)))
                         lines)))))))
 
+(defun remote--make-ssh-target (label slug host user &optional port workdir key-path key-name)
+  "Build TRAMP target entry with LABEL, SLUG, HOST, USER, PORT, WORKDIR, KEY."
+  (cons (format "%s (%s@%s)" label user host)
+        (list :kind 'ssh
+              :slug slug
+              :host host
+              :user user
+              :port (when (and (stringp port) (not (string-empty-p port))) port)
+              :workdir (or workdir "")
+              :key (remote--resolve-ssh-key key-path key-name))))
+
 (defun remote/targets ()
-  "Discover remote SSH servers, FreeBSD Bhyve LX, and Windows WSL targets."
+  "Discover Vault cloud VPS, OS-specific local VMs, and Windows WSL targets."
   (let* ((vault-alist (remote--host-env-alist))
          (targets nil))
     (when-let* ((ip (remote--env-or-vault "PERSONAL_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "PERSONAL_SERVER_USER" vault-alist "ubuntu")))
-      (push (cons (format "Personal Server (%s@%s)" user ip)
-                  (list :kind 'ssh :slug "sshpersonal" :host ip :user user
-                        :key (remote--resolve-ssh-key
-                              (remote--env-or-vault "PERSONAL_SERVER_KEY" vault-alist)
-                              "personal-server.key")))
+      (push (remote--make-ssh-target
+             "[VPS] Personal" "sshpersonal" ip user
+             (remote--env-or-vault "PERSONAL_SERVER_PORT" vault-alist)
+             nil
+             (remote--env-or-vault "PERSONAL_SERVER_KEY" vault-alist)
+             "personal-server.key")
             targets))
     (when-let* ((ip (remote--env-or-vault "VENTURE_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "VENTURE_SERVER_USER" vault-alist "ubuntu")))
-      (push (cons (format "Venture Server (%s@%s)" user ip)
-                  (list :kind 'ssh :slug "sshventure" :host ip :user user
-                        :key (remote--resolve-ssh-key
-                              (remote--env-or-vault "VENTURE_SERVER_KEY" vault-alist)
-                              "venture-server.key")))
+      (push (remote--make-ssh-target
+             "[VPS] Venture" "sshventure" ip user
+             (remote--env-or-vault "VENTURE_SERVER_PORT" vault-alist)
+             nil
+             (remote--env-or-vault "VENTURE_SERVER_KEY" vault-alist)
+             "venture-server.key")
             targets))
-    (when-let* ((ip (or (remote--env-or-vault "BHYVE_LINUX_IP" vault-alist)
-                        (remote--env-or-vault "LINUX_HOST_IP" vault-alist)))
-                (user (or (remote--env-or-vault "BHYVE_LINUX_USER" vault-alist)
-                          (remote--env-or-vault "LINUX_HOST_USER" vault-alist)
-                          (user-login-name))))
-      (push (cons (format "Bhyve Linux LX (%s@%s)" user ip)
-                  (list :kind 'ssh :slug "sshbhyve" :host ip :user user
-                        :workdir (or (remote--env-or-vault "BHYVE_LINUX_WORKDIR" vault-alist) "")
-                        :key (remote--resolve-ssh-key
-                              (remote--env-or-vault "BHYVE_LINUX_KEY" vault-alist)
-                              "bhyve-linux.key")))
-            targets))
-    (dolist (distro (remote--wsl-distros))
-      (push (cons (format "WSL: %s" distro)
-                  (list :kind 'wsl :distro distro))
-            targets))
+    (cond
+     ((eq system-type 'berkeley-unix)
+      (when-let* ((ip (or (remote--env-or-vault "BHYVE_VM_HOST" vault-alist)
+                          (remote--env-or-vault "BHYVE_VM_IP" vault-alist)
+                          (remote--env-or-vault "BHYVE_LINUX_IP" vault-alist)
+                          (remote--env-or-vault "LINUX_HOST_IP" vault-alist)))
+                  (user (or (remote--env-or-vault "BHYVE_VM_USER" vault-alist)
+                            (remote--env-or-vault "BHYVE_LINUX_USER" vault-alist)
+                            (remote--env-or-vault "LINUX_HOST_USER" vault-alist)
+                            (user-login-name)))
+                  (label (or (remote--env-or-vault "BHYVE_VM_LABEL" vault-alist)
+                             "Linux")))
+        (push (remote--make-ssh-target
+               (if (string-prefix-p "[Bhyve]" label) label (format "[Bhyve] %s" label))
+               "sshbhyve" ip user
+               (or (remote--env-or-vault "BHYVE_VM_PORT" vault-alist)
+                   (remote--env-or-vault "BHYVE_LINUX_PORT" vault-alist))
+               (or (remote--env-or-vault "BHYVE_VM_WORKDIR" vault-alist)
+                   (remote--env-or-vault "BHYVE_LINUX_WORKDIR" vault-alist))
+               (or (remote--env-or-vault "BHYVE_VM_KEY" vault-alist)
+                   (remote--env-or-vault "BHYVE_LINUX_KEY" vault-alist))
+               "bhyve-linux.key")
+              targets))
+      (when-let* ((ip (remote--env-or-vault "FREEBSD_HOST_IP" vault-alist))
+                  (user (remote--env-or-vault "FREEBSD_HOST_USER" vault-alist (user-login-name))))
+        (push (remote--make-ssh-target
+               "[Bhyve] FreeBSD" "sshfbsd" ip user
+               (remote--env-or-vault "FREEBSD_HOST_PORT" vault-alist)
+               (remote--env-or-vault "FREEBSD_HOST_WORKDIR" vault-alist)
+               (remote--env-or-vault "FREEBSD_HOST_KEY" vault-alist)
+               "freebsd-host.key")
+              targets)))
+     ((eq system-type 'gnu/linux)
+      (when-let* ((ip (or (remote--env-or-vault "KVM_VM_HOST" vault-alist)
+                          (remote--env-or-vault "KVM_VM_IP" vault-alist)
+                          (remote--env-or-vault "LINUX_VM_IP" vault-alist)))
+                  (user (or (remote--env-or-vault "KVM_VM_USER" vault-alist)
+                            (remote--env-or-vault "LINUX_VM_USER" vault-alist)
+                            (user-login-name)))
+                  (label (or (remote--env-or-vault "KVM_VM_LABEL" vault-alist)
+                             "Linux")))
+        (push (remote--make-ssh-target
+               (if (string-prefix-p "[VM]" label) label (format "[VM] %s" label))
+               "sshkvm" ip user
+               (or (remote--env-or-vault "KVM_VM_PORT" vault-alist)
+                   (remote--env-or-vault "LINUX_VM_PORT" vault-alist))
+               (remote--env-or-vault "KVM_VM_WORKDIR" vault-alist)
+               (remote--env-or-vault "KVM_VM_KEY" vault-alist)
+               "kvm-vm.key")
+              targets)))
+     ((eq system-type 'windows-nt)
+      (when-let* ((ip (remote--env-or-vault "HYPERV_HOST_IP" vault-alist))
+                  (user (remote--env-or-vault "HYPERV_HOST_USER" vault-alist (user-login-name)))
+                  (label (or (remote--env-or-vault "HYPERV_HOST_LABEL" vault-alist)
+                             "VM")))
+        (push (remote--make-ssh-target
+               (if (string-prefix-p "[Hyper-V]" label) label (format "[Hyper-V] %s" label))
+               "sshhyperv" ip user
+               (remote--env-or-vault "HYPERV_HOST_PORT" vault-alist)
+               (remote--env-or-vault "HYPERV_HOST_WORKDIR" vault-alist)
+               (remote--env-or-vault "HYPERV_HOST_KEY" vault-alist)
+               "hyperv-host.key")
+              targets))
+      (dolist (distro (remote--wsl-distros))
+        (push (cons (format "[WSL] %s" distro)
+                    (list :kind 'wsl :distro distro))
+              targets))))
     (push (cons "Custom SSH..." (list :kind 'custom)) targets)
     (nreverse targets)))
 
 (defun remote--register-tramp-key-method (slug key)
   "Register alphanumeric TRAMP SSH method SLUG binding identity KEY if valid."
-  (let ((safe-slug (replace-regexp-in-string "[^A-Za-z0-9]" "" (or slug ""))))
+  (let ((safe-slug (replace-regexp-in-string "[^A-Za-z0-9]" "" (or slug "")))
+        (base-method (remote--base-ssh-method)))
+    (require 'tramp)
     (if (or (string-empty-p safe-slug) (not (and key (file-exists-p key))))
-        "ssh"
-      (require 'tramp)
-      (let* ((base (copy-tree (assoc "ssh" tramp-methods)))
+        base-method
+      (let* ((base (copy-tree (or (assoc base-method tramp-methods)
+                                  (assoc "ssh" tramp-methods))))
              (args (cadr (assoc 'tramp-login-args base)))
-             (patched-args (cons (list "-i" key)
-                                 (cons '("-o" "IdentitiesOnly=yes") args))))
+             (patched-args (append (list (list "-i" key)
+                                         '("-o" "IdentitiesOnly=yes")
+                                         '("-o" "ControlMaster=no")
+                                         '("-o" "ConnectTimeout=10"))
+                                   args)))
         (setcar base safe-slug)
         (setf (cadr (assoc 'tramp-login-args base)) patched-args)
         (setq tramp-methods (cons base (assoc-delete-all safe-slug tramp-methods #'equal)))
         safe-slug))))
 
-(defun remote--tramp-path (method user host &optional workdir)
-  "Build canonical TRAMP file name from METHOD, USER, HOST, and optional WORKDIR."
+(defun remote--tramp-path (method user host &optional workdir port)
+  "Build canonical TRAMP file name from METHOD, USER, HOST, WORKDIR, and PORT."
   (let ((local (if (or (null workdir) (string-empty-p workdir) (string= workdir "~"))
                    ""
-                 workdir)))
-    (format "/%s:%s@%s:%s" method user host local)))
+                 workdir))
+        (port-part (if (and (stringp port) (not (string-empty-p port)))
+                       (concat "#" port)
+                     "")))
+    (format "/%s:%s@%s%s:%s" method user host port-part local)))
 
 (defun remote--open-ssh (spec terminal-p)
   "Open TRAMP path (or SSH terminal when TERMINAL-P is non-nil) for SPEC."
   (let* ((host (plist-get spec :host))
          (user (plist-get spec :user))
+         (port (plist-get spec :port))
          (key (plist-get spec :key))
          (slug (or (plist-get spec :slug) "sshcustom"))
          (workdir (plist-get spec :workdir)))
     (if terminal-p
-        (let ((cmd (if (and key (file-exists-p key))
-                       (format "ssh -i %s %s@%s"
-                               (shell-quote-argument key)
-                               (shell-quote-argument user)
-                               (shell-quote-argument host))
-                     (format "ssh %s@%s"
-                             (shell-quote-argument user)
-                             (shell-quote-argument host)))))
+        (let* ((port-flag (if (and (stringp port) (not (string-empty-p port)))
+                              (format " -p %s" (shell-quote-argument port))
+                            ""))
+               (cmd (if (and key (file-exists-p key))
+                        (format "ssh%s -i %s %s@%s"
+                                port-flag
+                                (shell-quote-argument key)
+                                (shell-quote-argument user)
+                                (shell-quote-argument host))
+                      (format "ssh%s %s@%s"
+                              port-flag
+                              (shell-quote-argument user)
+                              (shell-quote-argument host)))))
           (if (fboundp 'shell--run-terminal-command)
               (shell--run-terminal-command cmd (format "*ssh-%s*" host))
             (async-shell-command cmd)))
       (let* ((method (remote--register-tramp-key-method slug key))
-             (tramp-path (remote--tramp-path method user host workdir)))
+             (tramp-path (remote--tramp-path method user host workdir port)))
         (find-file tramp-path)))))
 
 (defun remote--open-wsl (spec terminal-p)
@@ -219,7 +309,7 @@
 
 ;;;###autoload
 (defun remote/connect (&optional arg)
-  "Connect to configured Vault SSH host, FreeBSD Bhyve LX, or Windows WSL.
+  "Connect to configured Vault VPS, OS-specific local VMs, or Windows WSL.
 By default opens remote files via TRAMP (`dired'/`find-file').
 With prefix ARG, opens an interactive terminal session instead."
   (interactive "P")
@@ -238,6 +328,6 @@ With prefix ARG, opens an interactive terminal session instead."
                     (format "ssh %s" (shell-quote-argument target))
                     (format "*ssh-%s*" target))
                  (async-shell-command (format "ssh %s" target)))
-             (find-file (format "/ssh:%s:" target)))))))))
+             (find-file (format "/%s:%s:" (remote--base-ssh-method) target)))))))))
 
 (provide 'feature-remote)

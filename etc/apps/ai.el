@@ -228,10 +228,16 @@ With prefix ARG (C-u C-c RET), open `gptel-menu'."
          (spec (cdr (assq id ai/cli-backends-alist)))
          (bin-name (plist-get spec :bin))
          (args (plist-get spec :args))
-         (bin (or (and bin-name (executable-find bin-name))
+         (found (and bin-name (executable-find bin-name)))
+         (bin (or (when (and (eq id 'agy) (eq system-type 'windows-nt))
+                    (or (let ((exe (expand-file-name "~/.gemini/bin/agy.exe")))
+                          (when (file-executable-p exe) exe))
+                        (and found (not (string-suffix-p ".cmd" (downcase found))) found)))
+                  found
                   (when (eq id 'agy)
-                    (let ((cand (expand-file-name "~/.gemini/antigravity-cli/bin/agy")))
-                      (when (file-executable-p cand) cand))))))
+                    (seq-find #'file-executable-p
+                              (list (expand-file-name "~/.gemini/bin/agy")
+                                    (expand-file-name "~/.gemini/antigravity-cli/bin/agy")))))))
     (when bin
       (cons bin args))))
 
