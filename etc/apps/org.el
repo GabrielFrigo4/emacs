@@ -3,6 +3,36 @@
 ;; Module: Emacs Org Mode Feature
 ;; ----------------------------------------------------------------
 
+(defun org/local-dir ()
+  "Resolve sovereign XDG local Org directory without creating folders on boot."
+  (or (let ((env (getenv "EMACS_ORG_DIR")))
+        (and env (not (string-empty-p env)) (expand-file-name env)))
+      (let* ((xdg (getenv "XDG_DATA_HOME"))
+             (base (if (and xdg (not (string-empty-p xdg)))
+                       xdg
+                     (expand-file-name "~/.local/share"))))
+        (expand-file-name "org" base))))
+
+(defun org/ensure-local-dir (&rest _args)
+  "Create local Org directory lazily when an interactive note/todo is opened."
+  (let ((dir (org/local-dir)))
+    (unless (file-directory-p dir)
+      (make-directory dir t))
+    dir))
+
+(defun org/open-todo ()
+  "Open the local XDG `todo.org' task file lazily in `org-mode'."
+  (interactive)
+  (let* ((dir (org/ensure-local-dir))
+         (todo-file (expand-file-name "todo.org" dir)))
+    (find-file todo-file)
+    (when (zerop (buffer-size))
+      (insert "#+TITLE: Local Tasks\n\n* Tasks\n"))
+    (when (and (not (derived-mode-p 'org-mode))
+               (fboundp 'org-mode))
+      (org-mode))
+    todo-file))
+
 (defun org-align-all-tags ()
   "Align all tags in the buffer according to `org-tags-column'."
   (interactive)
@@ -30,18 +60,20 @@
   ;; --------------------------------
   ;; CAPTURE & PRODUCTIVITY
   ;; --------------------------------
-  (setq org-directory (expand-file-name "~/org"))
+  (setq org-directory (org/local-dir))
   (setq org-default-notes-file (expand-file-name "notes.org" org-directory))
+  (setq org-todo-keywords '((sequence "TODO(t)" "NEXT(n)" "PROG(p)" "WAIT(w@/!)" "|" "DONE(d!)" "CANCELLED(c@)")))
   (setq org-capture-templates
-        '(("t" "Todo [Inbox]" entry
-           (file+headline org-default-notes-file "Tasks")
+        '(("t" "Todo [Local]" entry
+           (file+headline (expand-file-name "todo.org" (org/local-dir)) "Tasks")
            "* TODO %?\n  %i\n  %a" :prepend t)
           ("n" "Nota Rápida" entry
            (file+headline org-default-notes-file "Notes")
            "* %? :NOTE:\n  %U\n  %i" :prepend t)
           ("j" "Diário Técnico" entry
-           (file+datetree (expand-file-name "journal.org" org-directory))
+           (file+datetree (expand-file-name "journal.org" (org/local-dir)))
            "* %?\nEntrada criada em %U\n  %i")))
+  (advice-add 'org-capture :before #'org/ensure-local-dir)
 
   ;; --------------------------------
   ;; TAG ALIGNMENT & ERGONOMICS
@@ -141,112 +173,126 @@
   (org-babel-do-load-languages 'org-babel-load-languages org-babel-load-languages))
 
 (when (bound-and-true-p org-suite/enable)
-  (let ((notes-dir (expand-file-name "~/org/notes")))
+  (let* ((org-root (org/ensure-local-dir))
+         (notes-dir (expand-file-name "notes" org-root))
+         (img-dir (expand-file-name "img" org-root)))
     (unless (file-directory-p notes-dir)
-      (make-directory notes-dir t)))
+      (make-directory notes-dir t))
 
-  (with-eval-after-load 'org
-    (setq org-agenda-files (list (expand-file-name "~/org")
-                                 (expand-file-name "~/org/notes"))
-          org-todo-keywords '((sequence "TODO(t)" "NEXT(n)" "PROG(p)" "WAIT(w@/!)" "|" "DONE(d!)" "CANCELLED(c@)"))
-          org-log-done 'time
-          org-refile-targets '((org-agenda-files :maxlevel . 3))
-          org-agenda-custom-commands
-          '(("d" "Painel do Dia"
-             ((agenda "" ((org-agenda-span 7)))
-              (todo "NEXT|PROG")
-              (tags-todo "+INBOX"))))
-          org-capture-templates
-          '(("t" "Todo [Inbox]" entry
-             (file+headline (expand-file-name "inbox.org" org-directory) "Tasks")
-             "* TODO %?\n  %i\n  %a" :prepend t)
-            ("n" "Nota Rápida" entry
-             (file+headline org-default-notes-file "Notes")
-             "* %? :NOTE:\n  %U\n  %i" :prepend t)
-            ("j" "Diário Técnico" entry
-             (file+datetree (expand-file-name "journal.org" org-directory))
-             "* %?\nEntrada criada em %U\n  %i")
-            ("c" "Snippet / Código" entry
-             (file+headline org-default-notes-file "Code")
-             "* %? :CODE:\n  %U\n  %a\n  #+begin_src\n  %i\n  #+end_src" :prepend t)
-            ("p" "Nota de Estudo / PDF" entry
-             (file+headline (expand-file-name "studies.org" org-directory) "Studies")
-             "* %? :STUDY:\n  %U\n  %a\n  %i" :prepend t))))
+    (with-eval-after-load 'org
+      (setq org-directory org-root
+            org-default-notes-file (expand-file-name "notes.org" org-root)
+            org-agenda-files (list (expand-file-name "todo.org" org-root)
+                                   notes-dir)
+            org-log-done 'time
+            org-refile-targets '((org-agenda-files :maxlevel . 3))
+            org-agenda-custom-commands
+            '(("d" "Painel do Dia"
+               ((agenda "" ((org-agenda-span 7)))
+                (todo "NEXT|PROG")
+                (tags-todo "+INBOX"))))
+            org-capture-templates
+            '(("t" "Todo [Local]" entry
+               (file+headline (expand-file-name "todo.org" (org/local-dir)) "Tasks")
+               "* TODO %?\n  %i\n  %a" :prepend t)
+              ("n" "Nota Rápida" entry
+               (file+headline org-default-notes-file "Notes")
+               "* %? :NOTE:\n  %U\n  %i" :prepend t)
+              ("j" "Diário Técnico" entry
+               (file+datetree (expand-file-name "journal.org" (org/local-dir)))
+               "* %?\nEntrada criada em %U\n  %i")
+              ("c" "Snippet / Código" entry
+               (file+headline org-default-notes-file "Code")
+               "* %? :CODE:\n  %U\n  %a\n  #+begin_src\n  %i\n  #+end_src" :prepend t)
+              ("p" "Nota de Estudo / PDF" entry
+               (file+headline (expand-file-name "studies.org" (org/local-dir)) "Studies")
+               "* %? :STUDY:\n  %U\n  %a\n  %i" :prepend t))))
 
-  (use-package denote
-    :ensure (:type git :host github :repo "emacsmirror/denote" :branch "master")
-    :defer t
-    :bind (("C-c d n" . denote)
-           ("C-c d f" . denote-open-or-create)
-           ("C-c d l" . denote-link))
-    :custom
-    (denote-directory (expand-file-name "~/org/notes")))
+    (use-package denote
+      :ensure (:type git :host github :repo "emacsmirror/denote" :branch "master")
+      :defer t
+      :bind (("C-c d n" . denote)
+             ("C-c d f" . denote-open-or-create)
+             ("C-c d l" . denote-link))
+      :custom
+      (denote-directory notes-dir))
 
-  (use-package org-appear
-    :ensure (:type git :host github :repo "emacsmirror/org-appear" :branch "master")
-    :hook (org-mode . org-appear-mode))
+    (use-package org-appear
+      :ensure (:type git :host github :repo "emacsmirror/org-appear" :branch "master")
+      :hook (org-mode . org-appear-mode))
 
-  (use-package org-download
-    :ensure (:type git :host github :repo "emacsmirror/org-download" :branch "master")
-    :defer t
-    :bind ("C-c o y" . org-download-clipboard)
-    :custom
-    (org-download-image-dir (expand-file-name "~/org/img")))
+    (use-package org-download
+      :ensure (:type git :host github :repo "emacsmirror/org-download" :branch "master")
+      :defer t
+      :bind ("C-c o y" . org-download-clipboard)
+      :custom
+      (org-download-image-dir img-dir))
 
-  (use-package org-noter
-    :ensure (:type git :host github :repo "emacsmirror/org-noter"
-                   :branch "master"
-                   :files ("*.el" "modules" (:exclude "*-test-utils.el" "*-devel.el")))
-    :defer t
-    :bind ("C-c o n" . org-noter)
-    :custom
-    (org-noter-notes-search-path (list (expand-file-name "~/org/notes"))))
+    (use-package org-noter
+      :ensure (:type git :host github :repo "emacsmirror/org-noter"
+                     :branch "master"
+                     :files ("*.el" "modules" (:exclude "*-test-utils.el" "*-devel.el")))
+      :defer t
+      :bind ("C-c o n" . org-noter)
+      :custom
+      (org-noter-notes-search-path (list notes-dir)))
 
-  (use-package engrave-faces
-    :ensure (:type git :host github :repo "emacsmirror/engrave-faces" :branch "master")
-    :defer t)
+    (use-package engrave-faces
+      :ensure (:type git :host github :repo "emacsmirror/engrave-faces" :branch "master")
+      :defer t)
 
-  (with-eval-after-load 'ox-latex
-    (setq org-latex-compiler "xelatex"
-          org-latex-pdf-process '("latexmk -xelatex -quiet -shell-escape -f %f")
-          org-latex-src-block-backend 'engraved))
+    (with-eval-after-load 'ox-latex
+      (setq org-latex-compiler "xelatex"
+            org-latex-pdf-process '("latexmk -xelatex -quiet -shell-escape -f %f")
+            org-latex-src-block-backend 'engraved))
 
-  (use-package ox-pandoc
-    :ensure (:type git :host github :repo "emacsmirror/ox-pandoc" :branch "master")
-    :after org)
+    (use-package ox-pandoc
+      :ensure (:type git :host github :repo "emacsmirror/ox-pandoc" :branch "master")
+      :after org)
 
-  (with-eval-after-load 'gptel
-    (setq-default gptel-default-mode 'org-mode
-                  gptel-org-branching-context t)))
+    (with-eval-after-load 'gptel
+      (setq-default gptel-default-mode 'org-mode
+                    gptel-org-branching-context t))))
 
 ;;; ================================
 ;;; LIGHTWEIGHT NOTES SUBSYSTEM
 ;;; ================================
 
-(defun notes/resolve-dir ()
-  "Resolve the active notes root directory without creating missing folders."
+(defun notes/dedicated-dir ()
+  "Return an existing dedicated notes directory without scanning general folders."
   (let* ((home (expand-file-name "~/"))
+         (env-dir (let ((v (getenv "EMACS_NOTES_DIR")))
+                    (and v (not (string-empty-p v)) (expand-file-name v))))
          (candidates
           (delq nil
-                (list (getenv "EMACS_NOTES_DIR")
+                (list env-dir
+                      (org/local-dir)
                       (expand-file-name "org" home)
                       (expand-file-name "Notes" home)
-                      (expand-file-name "Notas" home)
-                      (expand-file-name "OneDrive/Documentos" home)
-                      (expand-file-name "OneDrive/Documents" home)
-                      (expand-file-name "Documentos" home)
-                      (expand-file-name "Documents" home)
-                      home))))
-    (or (seq-find #'file-directory-p candidates) home)))
+                      (expand-file-name "Notas" home)))))
+    (seq-find #'file-directory-p candidates)))
+
+(defun notes/resolve-dir ()
+  "Resolve the active notes root directory without creating missing folders."
+  (or (notes/dedicated-dir)
+      (let* ((home (expand-file-name "~/"))
+             (candidates
+              (list (expand-file-name "OneDrive/Documentos" home)
+                    (expand-file-name "OneDrive/Documents" home)
+                    (expand-file-name "Documentos" home)
+                    (expand-file-name "Documents" home)
+                    home)))
+        (or (seq-find #'file-directory-p candidates) home))))
 
 (defun notes/open ()
-  "Open a file inside the resolved notes root directory."
+  "Open a note from dedicated notes root, or open `notes/quick' Org scratchpad."
   (interactive)
-  (let ((default-directory (file-name-as-directory (notes/resolve-dir))))
-    (cond
-     ((fboundp 'consult-fd) (consult-fd default-directory))
-     ((fboundp 'project-find-file) (call-interactively #'find-file))
-     (t (call-interactively #'find-file)))))
+  (if-let* ((dir (notes/dedicated-dir)))
+      (let ((default-directory (file-name-as-directory dir)))
+        (cond
+         ((fboundp 'consult-fd) (consult-fd default-directory))
+         (t (call-interactively #'find-file))))
+    (notes/quick)))
 
 (defun notes/search ()
   "Search text inside the resolved notes root directory."
@@ -257,21 +303,19 @@
       (call-interactively #'rgrep))))
 
 (defun notes/quick ()
-  "Open an ephemeral scratch notes buffer with zero forced filesystem state."
+  "Open an ephemeral Org-mode scratch notes buffer with zero forced disk state."
   (interactive)
   (let ((buf (get-buffer-create "*notes-quick*")))
     (with-current-buffer buf
       (when (eq major-mode 'fundamental-mode)
         (cond
-         ((and (bound-and-true-p org-suite/enable) (fboundp 'org-mode))
-          (org-mode))
-         ((fboundp 'markdown-mode)
-          (markdown-mode))
-         (t
-          (text-mode)))))
+         ((fboundp 'org-mode) (org-mode))
+         ((fboundp 'markdown-mode) (markdown-mode))
+         (t (text-mode)))))
     (switch-to-buffer buf)))
 
 (when (bound-and-true-p notes/enable)
+  (global-set-key (kbd "C-c o T") #'org/open-todo)
   (global-set-key (kbd "C-c o N") #'notes/open)
   (global-set-key (kbd "C-c o S") #'notes/search)
   (global-set-key (kbd "C-c o Q") #'notes/quick))

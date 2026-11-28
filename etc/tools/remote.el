@@ -1,0 +1,234 @@
+;;; -*- lexical-binding: t -*-
+;; ----------------------------------------------------------------
+;; Module: TRAMP Remote Hosts (Vault SSH, FreeBSD Bhyve LX, Windows WSL)
+;; ----------------------------------------------------------------
+
+(defvar tramp-methods)
+(defvar tramp-default-method)
+(defvar tramp-verbose)
+(defvar remote-file-name-inhibit-locks)
+
+(declare-function shell--run-terminal-command "etc/tools/shell")
+(declare-function shell/open-windows-terminal "etc/tools/shell")
+(declare-function shell/open-wsl "etc/tools/shell")
+
+(with-eval-after-load 'tramp
+  (setq tramp-default-method "ssh"
+        tramp-verbose 1
+        remote-file-name-inhibit-locks t))
+
+(defun remote--vault-dir ()
+  "Resolve sovereign Vault directory from XDG/Unix cascade or nil."
+  (let* ((home (expand-file-name "~/"))
+         (xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
+         (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
+         (candidates
+          (delq nil
+                (list (let ((v (getenv "VAULT_DIR")))
+                        (and v (not (string-empty-p v)) (expand-file-name v)))
+                      (expand-file-name "vault" xdg-data)
+                      (expand-file-name "vault" xdg-cfg)
+                      (expand-file-name ".vault" home)))))
+    (seq-find #'file-directory-p candidates)))
+
+(defun remote--expand-env-value (raw vault-dir)
+  "Expand simple `${VAR:-default}' and `${HOME}' tokens inside RAW."
+  (let* ((home (directory-file-name (expand-file-name "~/")))
+         (vdir (directory-file-name (or vault-dir (expand-file-name "~/.local/share/vault"))))
+         (val (replace-regexp-in-string
+               "\\${VAULT_DIR:-[^}]*}" vdir raw t t)))
+    (setq val (replace-regexp-in-string "\\${VAULT_DIR}" vdir val t t))
+    (setq val (replace-regexp-in-string "\\$VAULT_DIR\\b" vdir val t t))
+    (setq val (replace-regexp-in-string "\\${HOME}" home val t t))
+    (setq val (replace-regexp-in-string "\\$HOME\\b" home val t t))
+    val))
+
+(defun remote--parse-env-file (file &optional vault-dir)
+  "Parse KEY=VALUE pairs from FILE into an alist without executing shell."
+  (when (and file (file-readable-p file))
+    (let ((pairs nil))
+      (with-temp-buffer
+        (insert-file-contents file)
+        (goto-char (point-min))
+        (while (not (eobp))
+          (let ((line (string-trim (buffer-substring-no-properties
+                                    (line-beginning-position)
+                                    (line-end-position)))))
+            (when (and (not (string-empty-p line))
+                       (not (string-prefix-p "#" line))
+                       (string-match "\\`\\(?:export[ \t]+\\)?\\([A-Za-z_][A-Za-z0-9_]*\\)=\\(.*\\)\\'" line))
+              (let* ((key (match-string 1 line))
+                     (raw (string-trim (match-string 2 line)))
+                     (unquoted (if (and (>= (length raw) 2)
+                                        (or (and (string-prefix-p "\"" raw) (string-suffix-p "\"" raw))
+                                            (and (string-prefix-p "'" raw) (string-suffix-p "'" raw))))
+                                   (substring raw 1 -1)
+                                 raw)))
+                (push (cons key (remote--expand-env-value unquoted vault-dir)) pairs))))
+          (forward-line 1)))
+      (nreverse pairs))))
+
+(defun remote--host-env-alist ()
+  "Merge process environment hints and Vault `servers/hosts.env' entries."
+  (let* ((vdir (remote--vault-dir))
+         (hosts-file (when vdir (expand-file-name "servers/hosts.env" vdir))))
+    (remote--parse-env-file hosts-file vdir)))
+
+(defun remote--env-or-vault (name vault-alist &optional default)
+  "Return env var NAME or fallback value from VAULT-ALIST or DEFAULT."
+  (let ((env-val (getenv name)))
+    (or (and env-val (not (string-empty-p env-val)) env-val)
+        (let ((vault-val (cdr (assoc name vault-alist))))
+          (and vault-val (not (string-empty-p vault-val)) vault-val))
+        default)))
+
+(defun remote--resolve-ssh-key (explicit-path key-name)
+  "Locate EXPLICIT-PATH or Vault SSH key KEY-NAME and enforce 0600 on UNIX."
+  (let* ((home (expand-file-name "~/"))
+         (vdir (remote--vault-dir))
+         (xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
+         (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
+         (candidates
+          (delq nil
+                (list (and explicit-path (not (string-empty-p explicit-path))
+                           (expand-file-name explicit-path))
+                      (when vdir (expand-file-name (concat "keys/ssh/" key-name) vdir))
+                      (when vdir (expand-file-name (concat "keys/" key-name) vdir))
+                      (expand-file-name (concat "vault/keys/ssh/" key-name) xdg-data)
+                      (expand-file-name (concat "vault/keys/ssh/" key-name) xdg-cfg)
+                      (expand-file-name (concat ".vault/keys/ssh/" key-name) home))))
+         (found (seq-find (lambda (p) (and (file-exists-p p) (file-regular-p p)))
+                          candidates)))
+    (when (and found (not (eq system-type 'windows-nt)))
+      (let ((mode (file-modes found)))
+        (when (and mode (/= (logand mode #o077) 0))
+          (ignore-errors (set-file-modes found #o600)))))
+    found))
+
+(defun remote--wsl-distros ()
+  "Return installed WSL distribution names on Windows, or nil."
+  (when (and (eq system-type 'windows-nt)
+             (executable-find "wsl.exe"))
+    (with-temp-buffer
+      (when (zerop (call-process "wsl.exe" nil t nil "-l" "-q"))
+        (let* ((raw (replace-regexp-in-string "\0" "" (buffer-string)))
+               (lines (split-string raw "[\r\n]+" t)))
+          (delq nil
+                (mapcar (lambda (s)
+                          (let ((trimmed (string-trim s)))
+                            (unless (string-empty-p trimmed) trimmed)))
+                        lines)))))))
+
+(defun remote/targets ()
+  "Discover remote SSH servers, FreeBSD Bhyve LX, and Windows WSL targets."
+  (let* ((vault-alist (remote--host-env-alist))
+         (targets nil))
+    (when-let* ((ip (remote--env-or-vault "PERSONAL_SERVER_IP" vault-alist))
+                (user (remote--env-or-vault "PERSONAL_SERVER_USER" vault-alist "ubuntu")))
+      (push (cons (format "Personal Server (%s@%s)" user ip)
+                  (list :kind 'ssh :slug "ssh-personal" :host ip :user user
+                        :key (remote--resolve-ssh-key
+                              (remote--env-or-vault "PERSONAL_SERVER_KEY" vault-alist)
+                              "personal-server.key")))
+            targets))
+    (when-let* ((ip (remote--env-or-vault "VENTURE_SERVER_IP" vault-alist))
+                (user (remote--env-or-vault "VENTURE_SERVER_USER" vault-alist "ubuntu")))
+      (push (cons (format "Venture Server (%s@%s)" user ip)
+                  (list :kind 'ssh :slug "ssh-venture" :host ip :user user
+                        :key (remote--resolve-ssh-key
+                              (remote--env-or-vault "VENTURE_SERVER_KEY" vault-alist)
+                              "venture-server.key")))
+            targets))
+    (when-let* ((ip (or (remote--env-or-vault "BHYVE_LINUX_IP" vault-alist)
+                        (remote--env-or-vault "LINUX_HOST_IP" vault-alist)))
+                (user (or (remote--env-or-vault "BHYVE_LINUX_USER" vault-alist)
+                          (remote--env-or-vault "LINUX_HOST_USER" vault-alist)
+                          (user-login-name))))
+      (push (cons (format "Bhyve Linux LX (%s@%s)" user ip)
+                  (list :kind 'ssh :slug "ssh-bhyve" :host ip :user user
+                        :workdir (or (remote--env-or-vault "BHYVE_LINUX_WORKDIR" vault-alist) "~")
+                        :key (remote--resolve-ssh-key
+                              (remote--env-or-vault "BHYVE_LINUX_KEY" vault-alist)
+                              "bhyve-linux.key")))
+            targets))
+    (dolist (distro (remote--wsl-distros))
+      (push (cons (format "WSL: %s" distro)
+                  (list :kind 'wsl :distro distro))
+            targets))
+    (push (cons "Custom SSH..." (list :kind 'custom)) targets)
+    (nreverse targets)))
+
+(defun remote--register-tramp-key-method (slug key)
+  "Register a dedicated TRAMP SSH method SLUG binding identity KEY when present."
+  (if (not (and key (file-exists-p key)))
+      "ssh"
+    (require 'tramp)
+    (let* ((base (copy-tree (assoc "ssh" tramp-methods)))
+           (args (cadr (assoc 'tramp-login-args base)))
+           (patched-args (cons (list "-i" key "-o" "IdentitiesOnly=yes") args)))
+      (setcar base slug)
+      (setf (cadr (assoc 'tramp-login-args base)) patched-args)
+      (setq tramp-methods (cons base (assoc-delete-all slug tramp-methods #'equal)))
+      slug)))
+
+(defun remote--open-ssh (spec terminal-p)
+  "Open TRAMP path (or SSH terminal when TERMINAL-P is non-nil) for SPEC."
+  (let* ((host (plist-get spec :host))
+         (user (plist-get spec :user))
+         (key (plist-get spec :key))
+         (slug (or (plist-get spec :slug) "ssh-custom"))
+         (workdir (or (plist-get spec :workdir) "~")))
+    (if terminal-p
+        (let ((cmd (if (and key (file-exists-p key))
+                       (format "ssh -i %s %s@%s"
+                               (shell-quote-argument key)
+                               (shell-quote-argument user)
+                               (shell-quote-argument host))
+                     (format "ssh %s@%s"
+                             (shell-quote-argument user)
+                             (shell-quote-argument host)))))
+          (if (fboundp 'shell--run-terminal-command)
+              (shell--run-terminal-command cmd (format "*ssh-%s*" host))
+            (async-shell-command cmd)))
+      (let* ((method (remote--register-tramp-key-method slug key))
+             (tramp-path (format "/%s:%s@%s:%s" method user host workdir)))
+        (find-file tramp-path)))))
+
+(defun remote--open-wsl (spec terminal-p)
+  "Open WSL distro root via UNC/TRAMP or terminal when TERMINAL-P is non-nil."
+  (let ((distro (plist-get spec :distro)))
+    (if terminal-p
+        (let ((wsl (executable-find "wsl.exe")))
+          (if-let* ((wt (executable-find "wt.exe")))
+              (start-process "wt-wsl" nil wt wsl "-d" distro)
+            (when (fboundp 'shell/open-wsl)
+              (shell/open-wsl))))
+      (let* ((unc-modern (format "//wsl.localhost/%s/" distro))
+             (unc-legacy (format "//wsl$/%s/" distro))
+             (target (if (file-directory-p unc-modern) unc-modern unc-legacy)))
+        (find-file target)))))
+
+;;;###autoload
+(defun remote/connect (&optional arg)
+  "Connect to configured Vault SSH host, FreeBSD Bhyve LX, or Windows WSL.
+By default opens remote files via TRAMP (`dired'/`find-file').
+With prefix ARG, opens an interactive terminal session instead."
+  (interactive "P")
+  (let* ((targets (remote/targets))
+         (choice (completing-read "Remote (TRAMP): " (mapcar #'car targets) nil t))
+         (spec (cdr (assoc choice targets))))
+    (pcase (plist-get spec :kind)
+      ('ssh (remote--open-ssh spec arg))
+      ('wsl (remote--open-wsl spec arg))
+      ('custom
+       (let ((target (read-string "SSH (user@host): ")))
+         (when (not (string-empty-p target))
+           (if arg
+               (if (fboundp 'shell--run-terminal-command)
+                   (shell--run-terminal-command
+                    (format "ssh %s" (shell-quote-argument target))
+                    (format "*ssh-%s*" target))
+                 (async-shell-command (format "ssh %s" target)))
+             (find-file (format "/ssh:%s:~/" target)))))))))
+
+(provide 'feature-remote)

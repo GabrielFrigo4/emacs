@@ -209,6 +209,7 @@
 (defvar dashboard-icon-type 'nerd-icons)
 (defvar dashboard-set-heading-icons t)
 (defvar dashboard-set-file-icons t)
+(defvar dashboard-navigator-buttons nil)
 
 (defun interface/has-file-arg-p ()
   "Return non-nil if `command-line-args' contains a target file argument."
@@ -344,33 +345,15 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
                ((fboundp 'agy) (call-interactively #'agy))))
             'interface/dashboard-button-face raw-tty)))
-         (os-button
-          (cond
-           ((and (eq system-type 'windows-nt) (executable-find "wsl.exe"))
+         (wsl-button
+          (when (and (eq system-type 'windows-nt) (executable-find "wsl.exe"))
             (interface/dashboard-make-button
              (interface/dashboard-icon 'nerd-icons-flicon "nf-linux-tux" 'font-lock-constant-face raw-tty)
              "WSL" "Abrir WSL no Windows Terminal"
              (lambda (&rest _)
                (when (fboundp 'shell/open-wsl)
                  (call-interactively #'shell/open-wsl)))
-             'interface/dashboard-button-face raw-tty))
-           ((eq system-type 'darwin)
-            (interface/dashboard-make-button
-             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
-             "Finder" "Abrir Finder"
-             (lambda (&rest _)
-               (when (fboundp 'emacs/open-file-manager)
-                 (emacs/open-file-manager)))
-             'interface/dashboard-button-face raw-tty))
-           ((memq system-type '(berkeley-unix gnu/linux))
-            (interface/dashboard-make-button
-             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_outline" 'font-lock-doc-face raw-tty)
-             "Man" "Consultar Manual (mandoc)"
-             (lambda (&rest _)
-               (cond
-                ((fboundp 'mandoc) (call-interactively #'mandoc))
-                ((fboundp 'man) (call-interactively #'man))))
-             'interface/dashboard-button-face raw-tty))))
+             'interface/dashboard-button-face raw-tty)))
          (apps-row
           (delq nil
                 (list
@@ -384,7 +367,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
                  (when (bound-and-true-p notes/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-notebook_outline" 'font-lock-function-name-face raw-tty)
-                    "Notes" "Abrir Notas"
+                    "Notes" "Abrir Notas (Org-mode)"
                     (lambda (&rest _)
                       (when (fboundp 'notes/open)
                         (call-interactively #'notes/open)))
@@ -396,7 +379,33 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
                     (when (fboundp 'apps/open-reader)
                       (call-interactively #'apps/open-reader)))
                   'interface/dashboard-button-face raw-tty)
-                 os-button
+                 (interface/dashboard-make-button
+                  (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_outline" 'font-lock-doc-face raw-tty)
+                  "Manual" "Manual Local (Man / WoMan / Info)"
+                  (lambda (&rest _)
+                    (cond
+                     ((fboundp 'mandoc/open-manual) (call-interactively #'mandoc/open-manual))
+                     ((fboundp 'man) (call-interactively #'man))))
+                  'interface/dashboard-button-face raw-tty))))
+         (tools-row
+          (delq nil
+                (list
+                 (when (bound-and-true-p cp/enable)
+                   (interface/dashboard-make-button
+                    (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-code_braces" 'font-lock-warning-face raw-tty)
+                    "LeetCode" "Caderno Org Multi-linguagem (C-c C-p o)"
+                    (lambda (&rest _)
+                      (when (fboundp 'cp/org)
+                        (call-interactively #'cp/org)))
+                    'interface/dashboard-button-face raw-tty))
+                 (interface/dashboard-make-button
+                  (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-server_network" 'font-lock-builtin-face raw-tty)
+                  "Remote" "Servidores SSH, Bhyve LX e WSL via TRAMP (C-c o c)"
+                  (lambda (&rest _)
+                    (when (fboundp 'remote/connect)
+                      (call-interactively #'remote/connect)))
+                  'interface/dashboard-button-face raw-tty)
+                 wsl-button
                  (when (bound-and-true-p org-suite/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
@@ -427,7 +436,52 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
                 (when (fboundp 'emacs/open-file-manager)
                   (emacs/open-file-manager)))
               'interface/dashboard-button-face raw-tty)))))
-    (delq nil (list core-row apps-row desktop-row))))
+    (delq nil (list core-row apps-row tools-row desktop-row))))
+
+(defun interface/dashboard-insert-navigator-a ()
+  "Insert Dashboard navigator rows with horizontal and vertical breathing room."
+  (when (bound-and-true-p dashboard-navigator-buttons)
+    (let ((row-tail dashboard-navigator-buttons))
+      (while row-tail
+        (let ((btn-tail (car row-tail)))
+          (while btn-tail
+            (let* ((btn (car btn-tail))
+                   (icon (car btn))
+                   (title (cadr btn))
+                   (help (or (caddr btn) ""))
+                   (action (or (nth 3 btn) #'ignore))
+                   (face (or (nth 4 btn) 'dashboard-navigator))
+                   (prefix (or (nth 5 btn) (propertize "[" 'face face)))
+                   (suffix (or (nth 6 btn) (propertize "]" 'face face))))
+              (widget-create 'item
+                             :tag (concat
+                                   (when icon
+                                     (let ((prop-face (get-text-property 0 'face icon)))
+                                       (propertize icon 'face
+                                                   (if prop-face
+                                                       `(:inherit ,prop-face :inherit ,face)
+                                                     `(:inherit ,face)))))
+                                   (when (and icon title
+                                              (not (string-equal icon ""))
+                                              (not (string-equal title "")))
+                                     (propertize " " 'face `(:inherit (variable-pitch ,face))))
+                                   (when title (propertize title 'face face)))
+                             :help-echo help
+                             :action action
+                             :button-face 'dashboard-items-face
+                             :mouse-face 'highlight
+                             :button-prefix prefix
+                             :button-suffix suffix
+                             :format "%[%t%]")
+              (when (cdr btn-tail)
+                (insert "  ")))
+            (setq btn-tail (cdr btn-tail)))
+          (when (fboundp 'dashboard-center-text)
+            (dashboard-center-text (line-beginning-position) (line-end-position)))
+          (insert "\n")
+          (when (cdr row-tail)
+            (insert (propertize "\n" 'face '(:height 0.45)))))
+        (setq row-tail (cdr row-tail))))))
 
 (defun interface/dashboard-safe-click (&optional event)
   "Invoke Dashboard widget at EVENT safely without spurious buffer-switch errors."
@@ -572,6 +626,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
         dashboard-navigator-buttons (interface/dashboard-navigator-buttons)
         dashboard-items '((recents  . 5)
                           (projects . 5)))
+  (when (fboundp 'dashboard-insert-navigator)
+    (advice-add 'dashboard-insert-navigator :override #'interface/dashboard-insert-navigator-a))
   (when (fboundp 'dashboard-mouse-1)
     (advice-add 'dashboard-mouse-1 :override #'interface/dashboard-mouse-1-override))
   (when (fboundp 'widget-button-click)
@@ -591,6 +647,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
               (setq-local display-line-numbers-type nil)
               (display-line-numbers-mode -1)
               (when (display-graphic-p (selected-frame))
+                (setq-local line-spacing 0.25)
                 (face-remap-add-relative 'highlight 'interface/dashboard-button-hover-face)))))
 
 ;;; --------------------------------

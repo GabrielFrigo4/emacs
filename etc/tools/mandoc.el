@@ -108,6 +108,69 @@ COMMAND is the manual entry name."
 ;; WINDOWS COMPATIBILITY
 ;; --------------------------------
 
+(defvar woman-manpath)
+
+(defun mandoc--manpath-dirs (defaults)
+  "Return candidate manpage directories combining MANPATH, woman, and DEFAULTS."
+  (let* ((env-man (getenv "MANPATH"))
+         (env-dirs (when (and env-man (not (string-empty-p env-man)))
+                     (split-string env-man path-separator t)))
+         (woman-dirs (when (boundp 'woman-manpath)
+                       (delq nil
+                             (mapcar (lambda (entry)
+                                       (if (consp entry) (car entry) entry))
+                                     woman-manpath)))))
+    (append env-dirs woman-dirs defaults)))
+
+(defun mandoc/has-local-manpages-p ()
+  "Return non-nil when local manpage directories exist on the host OS."
+  (let ((defaults (if (eq system-type 'windows-nt)
+                      '("C:/msys64/usr/share/man"
+                        "C:/msys64/ucrt64/share/man"
+                        "C:/Program Files/Git/usr/share/man")
+                    '("/usr/share/man"
+                      "/usr/local/share/man"
+                      "/opt/homebrew/share/man"))))
+    (seq-some (lambda (dir)
+                (and (stringp dir)
+                     (file-directory-p dir)
+                     (directory-files dir nil "\\`[^.]")))
+              (mandoc--manpath-dirs defaults))))
+
+(defun mandoc/windows-has-manpages-p ()
+  "Return non-nil when local manpage directories exist for `woman' on Windows."
+  (mandoc/has-local-manpages-p))
+
+(defun mandoc--call-woman ()
+  "Load `woman' only when needed and invoke it interactively."
+  (unless (fboundp 'woman)
+    (require 'woman nil t))
+  (call-interactively #'woman))
+
+(defun mandoc/open-manual (&optional arg)
+  "Open local system manual (`man'/`woman') or `info', offline-first.
+With prefix ARG, prompt between `man', `woman', `mandoc', and `info'."
+  (interactive "P")
+  (if arg
+      (pcase (completing-read "Manual (man / woman / mandoc / info): "
+                              '("man" "woman" "mandoc" "info")
+                              nil t nil nil "man")
+        ("man" (call-interactively #'man))
+        ("woman" (mandoc--call-woman))
+        ("mandoc" (call-interactively #'eww/mandoc))
+        ("info" (call-interactively #'info)))
+    (cond
+     ((eq system-type 'windows-nt)
+      (if (mandoc/windows-has-manpages-p)
+          (mandoc--call-woman)
+        (call-interactively #'info)))
+     ((executable-find "man")
+      (call-interactively #'man))
+     ((mandoc/has-local-manpages-p)
+      (mandoc--call-woman))
+     (t
+      (call-interactively #'info)))))
+
 (when-windows
  (defalias 'man 'woman)
  (defalias 'eshell/man 'eshell/woman))

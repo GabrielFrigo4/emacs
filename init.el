@@ -199,11 +199,11 @@
     (latex     :branch "lang"   :env "EMACS_LATEX"     :var latex/enable
                :description "AUCTeX + previews + compilacao PDF XeLaTeX")
     (org-suite :branch "apps"   :env "EMACS_ORG_SUITE" :var org-suite/enable
-               :description "Suite estendida Org (~ /org, Denote, org-noter, ox-pandoc)")
+               :description "Suite estendida Org (~/.local/share/org, Denote, org-noter, ox-pandoc)")
     (notes     :branch "apps"   :env "EMACS_NOTES"     :var notes/enable
-               :description "Cascata leve de notas (Org/Markdown sem criar pastas)")
+               :description "To-do e notas locais Org (~/.local/share/org e *notes-quick*)")
     (cp        :branch "tools"  :env "EMACS_CP"        :var cp/enable
-               :description "Runner de programacao competitiva e workspace 3 paineis"))
+               :description "Runner CP Python/C++ em Org-mode (cp/org + <f9> AC/WA)"))
   "Declarative registry of toggleable modular subsystems.")
 
 (defun emacs/subsystem-enabled-p (name)
