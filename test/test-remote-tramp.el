@@ -1,0 +1,102 @@
+;;; test-remote-tramp.el --- TRAMP Remote Vault, Bhyve LX and WSL tests -*- lexical-binding: t; -*-
+
+(require 'cl-lib)
+(require 'tramp)
+
+(declare-function remote--parse-env-file "etc/tools/remote")
+(declare-function remote--resolve-ssh-key "etc/tools/remote")
+(declare-function remote--register-tramp-key-method "etc/tools/remote")
+(declare-function remote--tramp-path "etc/tools/remote")
+(declare-function remote/targets "etc/tools/remote")
+
+(defun test-remote/assert (cond-form &optional message)
+  "Signal an error when COND-FORM evaluates to nil with optional MESSAGE."
+  (unless cond-form
+    (error "Remote assertion failed%s" (if message (format ": %s" message) ""))))
+
+(defun test-remote/run ()
+  "Run comprehensive TRAMP Remote Vault, key 0600, and WSL target tests."
+  (let* ((tmp-root (make-temp-file "emacs-remote-test-" t))
+         (vault-root (expand-file-name "vault" tmp-root))
+         (srv-dir (expand-file-name "servers" vault-root))
+         (ssh-dir (expand-file-name "keys/ssh" vault-root))
+         (hosts-file (expand-file-name "hosts.env" srv-dir))
+         (key-file (expand-file-name "personal-server.key" ssh-dir))
+         (vkey-file (expand-file-name "venture-server.key" ssh-dir)))
+    (unwind-protect
+        (progn
+          (make-directory srv-dir t)
+          (make-directory ssh-dir t)
+          (with-temp-file hosts-file
+            (insert "# Remote hosts\n"
+                    "export PERSONAL_SERVER_IP='192.0.2.10'\n"
+                    "PERSONAL_SERVER_USER=\"op\"\n"
+                    "PERSONAL_SERVER_KEY=\"${VAULT_DIR:-~/.local/share/vault}/keys/ssh/personal-server.key\"\n"
+                    "VENTURE_SERVER_IP=\"192.0.2.11\"\n"
+                    "VENTURE_SERVER_USER=\"deploy\"\n"
+                    "BHYVE_LINUX_IP=\"192.0.2.20\"\n"
+                    "BHYVE_LINUX_USER=\"debian\"\n"
+                    "BHYVE_LINUX_WORKDIR=\"/srv/work\"\n"))
+          (with-temp-file key-file (insert "TESTKEY\n"))
+          (with-temp-file vkey-file (insert "VKEY\n"))
+          (set-file-modes key-file #o644)
+          (let ((process-environment (cl-list* (format "VAULT_DIR=%s" vault-root)
+                                               "PERSONAL_SERVER_IP="
+                                               "PERSONAL_SERVER_USER="
+                                               "PERSONAL_SERVER_KEY="
+                                               "VENTURE_SERVER_IP="
+                                               "VENTURE_SERVER_USER="
+                                               "VENTURE_SERVER_KEY="
+                                               "BHYVE_LINUX_IP="
+                                               "BHYVE_LINUX_USER="
+                                               "BHYVE_LINUX_WORKDIR="
+                                               "LINUX_HOST_IP="
+                                               "LINUX_HOST_USER="
+                                               process-environment)))
+            (let ((parsed (remote--parse-env-file hosts-file vault-root)))
+              (test-remote/assert (string= (cdr (assoc "PERSONAL_SERVER_IP" parsed)) "192.0.2.10"))
+              (test-remote/assert (string= (cdr (assoc "PERSONAL_SERVER_KEY" parsed)) key-file)))
+            (let ((resolved (remote--resolve-ssh-key nil "personal-server.key")))
+              (test-remote/assert (string= resolved key-file))
+              (test-remote/assert (= (logand (file-modes key-file) #o777) #o600)))
+            (let* ((targets (remote/targets))
+                   (p-spec (cdr (assoc "Personal Server (op@192.0.2.10)" targets)))
+                   (v-spec (cdr (assoc "Venture Server (deploy@192.0.2.11)" targets)))
+                   (b-spec (cdr (assoc "Bhyve Linux LX (debian@192.0.2.20)" targets))))
+              (test-remote/assert p-spec "Personal Server target missing")
+              (test-remote/assert v-spec "Venture Server target missing")
+              (test-remote/assert b-spec "Bhyve LX target missing")
+              (test-remote/assert (string= (plist-get p-spec :slug) "sshpersonal"))
+              (test-remote/assert (string= (plist-get v-spec :slug) "sshventure"))
+              (test-remote/assert (string= (plist-get b-spec :workdir) "/srv/work"))
+              (let* ((tramp-methods (copy-tree tramp-methods))
+                     (m (remote--register-tramp-key-method (plist-get p-spec :slug) key-file))
+                     (path (remote--tramp-path m "op" "192.0.2.10" ""))
+                     (bpath (remote--tramp-path "ssh" "debian" "192.0.2.20" "/srv/work"))
+                     (tpath (remote--tramp-path "ssh" "op" "192.0.2.10" "~")))
+                (test-remote/assert (string= m "sshpersonal"))
+                (test-remote/assert (string= path "/sshpersonal:op@192.0.2.10:"))
+                (test-remote/assert (string= tpath "/ssh:op@192.0.2.10:"))
+                (test-remote/assert (tramp-tramp-file-p path)
+                                    "TRAMP method must not use illegal hyphens")
+                (test-remote/assert (tramp-tramp-file-p bpath))
+                (let ((vec (tramp-dissect-file-name path))
+                      (args (cadr (assoc 'tramp-login-args (assoc "sshpersonal" tramp-methods)))))
+                  (test-remote/assert (string= (tramp-file-name-method vec) "sshpersonal"))
+                  (test-remote/assert (string= (tramp-file-name-host vec) "192.0.2.10"))
+                  (test-remote/assert (member (list "-i" key-file) args))
+                  (test-remote/assert (member '("-o" "IdentitiesOnly=yes") args))))))
+          (cl-letf (((symbol-function 'remote--wsl-distros) (lambda () '("Arch" "Fedora")))
+                    ((symbol-function 'remote--host-env-alist) (lambda () nil)))
+            (let ((process-environment (cl-list* "PERSONAL_SERVER_IP="
+                                                 "VENTURE_SERVER_IP="
+                                                 "BHYVE_LINUX_IP="
+                                                 "LINUX_HOST_IP="
+                                                 process-environment)))
+              (let ((targets (remote/targets)))
+                (test-remote/assert (assoc "WSL: Arch" targets))
+                (test-remote/assert (assoc "WSL: Fedora" targets))))))
+      (ignore-errors (delete-directory tmp-root t)))))
+
+(test-remote/run)
+(message "TRAMP Remote suite passed.")

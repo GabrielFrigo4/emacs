@@ -129,9 +129,13 @@
             (when (and (boundp 'nerd-icons-font-family)
                        (string-match-p "Nerd Font" symbol))
               (setq nerd-icons-font-family symbol))
-            (set-fontset-font t 'symbol (font-spec :family symbol) target-frame 'append)
-            (dolist (range '((#xe000 . #xf8ff) (#xf0000 . #xfffff) (#x23fb . #x23fe) #x2b58))
-              (set-fontset-font t range (font-spec :family symbol) target-frame 'append))))))))
+            (let ((add-mode (if (and (string-match-p "Symbols Nerd Font" symbol)
+                                     (not (string-match-p "Mono" symbol)))
+                                'prepend
+                              'append)))
+              (set-fontset-font t 'symbol (font-spec :family symbol) target-frame 'append)
+              (dolist (range '((#xe000 . #xf8ff) (#xf0000 . #xfffff) (#x23fb . #x23fe) #x2b58))
+                (set-fontset-font t range (font-spec :family symbol) target-frame add-mode)))))))))
 
 ;;; ================================
 ;;; TTY CONSOLE FALLBACK

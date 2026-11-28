@@ -10,11 +10,14 @@
   (when file
     (setq user-emacs-directory (file-name-as-directory (file-truename (file-name-directory file))))))
 
+(when (file-directory-p "/usr/lib64/emacs/site-lisp")
+  (add-to-list 'load-path "/usr/lib64/emacs/site-lisp"))
+
 (defvar emacs/workbench-p
   (or noninteractive
       (and (getenv "EMACS_TEST_DIR") t)
       (and user-emacs-directory
-           (string-match-p "/\\(Documents\\|Documentos\\)/Environment/Editor/Emacs"
+           (string-match-p "/\\(Workspace\\|Documents\\|Documentos\\)/Environment/Editor/Emacs"
                            (expand-file-name user-emacs-directory))))
   "Non-nil when running in test, batch, or development workbench mode.")
 

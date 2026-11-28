@@ -92,6 +92,34 @@
           (throw 'found (car entry))))
       nil)))
 
+(defvar cp--sanitizer-cache nil
+  "Cached alist mapping compiler paths to non-nil when ASan/UBSan links.")
+
+(defun cp--sanitizer-supported-p (compiler lang)
+  "Return non-nil when COMPILER can link `-fsanitize=address,undefined' for LANG."
+  (if (eq system-type 'windows-nt)
+      nil
+    (let* ((key (cons compiler lang))
+           (cached (assoc key cp--sanitizer-cache)))
+      (if cached
+          (cdr cached)
+        (let* ((ext (if (string= lang "c") ".c" ".cpp"))
+               (src (make-temp-file "cp-san-" nil ext))
+               (exe (make-temp-file "cp-san-bin-" nil ".out"))
+               (xflag (if (string= lang "c") "-std=c23" "-std=c++23"))
+               (ok nil))
+          (unwind-protect
+              (progn
+                (with-temp-file src
+                  (insert "int main(void) { return 0; }\n"))
+                (setq ok (zerop (call-process compiler nil nil nil
+                                              xflag "-fsanitize=address,undefined"
+                                              src "-o" exe))))
+            (ignore-errors (when (file-exists-p src) (delete-file src)))
+            (ignore-errors (when (file-exists-p exe) (delete-file exe))))
+          (push (cons key ok) cp--sanitizer-cache)
+          ok)))))
+
 (defun cp--resolve-language-binary (lang-spec)
   "Resolve first installed compiler or interpreter binary for LANG-SPEC."
   (let* ((canon (car lang-spec))
@@ -276,7 +304,7 @@
                           elapsed-ms (* 1000.0 (- (float-time) t0))
                           actual (buffer-string)))
                 (let* ((flags (append (plist-get spec :flags)
-                                      (unless (eq system-type 'windows-nt)
+                                      (when (cp--sanitizer-supported-p bin lang)
                                         (plist-get spec :unix-flags))
                                       (list src "-o" exe)))
                        (c-exit (apply #'call-process bin nil out-buf nil flags)))
@@ -338,7 +366,7 @@
           (cp--run-command-with-input
            bin (append (plist-get spec :runner-args) (list src)) input-file out-buf)
         (let* ((flags (append (plist-get spec :flags)
-                              (unless (eq system-type 'windows-nt)
+                              (when (cp--sanitizer-supported-p bin canon)
                                 (plist-get spec :unix-flags))
                               (list src "-o" exe)))
                (compile-exit (with-current-buffer out-buf

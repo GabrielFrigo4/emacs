@@ -7,7 +7,7 @@ MAKEFLAGS += --no-print-directory -s
 # Makefile: Emacs Lisp Suite
 # ----------------------------------------------------------------
 
-.PHONY: help hooks test batch test-filter test-guards indent format prettier ci upmodes treesit update clean audit
+.PHONY: help hooks test batch test-filter test-guards test-suites indent format prettier ci upmodes treesit update clean audit
 
 ### ================================
 ### HELP & DOCUMENTATION
@@ -74,7 +74,16 @@ upmodes:
 ### ================================
 ### TESTING & FORMATTING
 ### ================================
-test: batch test-filter test-guards
+test: batch test-filter test-guards test-suites
+
+test-suites:
+	echo "🧪 Executando suítes modulares (LeetCode Org, TRAMP Remote, Dashboard UI)..."
+	if command -v emacs > "/dev/null" 2>&1; then \
+		out=$$(emacs -Q --batch -l early-init.el -l init.el -l test/test-cp-org.el -l test/test-remote-tramp.el -l test/test-dashboard-ui.el 2>&1) || { printf '%s\n' "$$out"; echo "❌ Falha nas suítes modulares do Emacs."; exit 1; }; \
+		echo "  ✅ Suítes modulares (CP Org, TRAMP Remote, Dashboard UI) aprovadas."; \
+	else \
+		echo "ℹ️  emacs não encontrado no PATH; ignorando suítes modulares."; \
+	fi
 
 test-filter:
 	echo "🧪 Validando filtro seletivo de avisos obsoletos (Elpaca vs Config)..."

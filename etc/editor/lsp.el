@@ -6,7 +6,7 @@
 (use-package yasnippet
   :ensure (:type git :host github :repo "emacsmirror/yasnippet" :branch "master")
   :custom
-  (yas-verbosity 1)
+  (yas-verbosity 0)
   (yas-snippet-dirs (list (expand-file-name "snippets" usr-dir)))
   :config
   (let ((snip-dir (expand-file-name "snippets" usr-dir)))

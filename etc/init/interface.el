@@ -289,7 +289,7 @@
            (icon-family (or (bound-and-true-p nerd-icons-font-family)
                             "Symbols Nerd Font"))
            (merged `(:family ,icon-family
-                     :height 1.0
+                     :height 1.15
                      :inherit (,face interface/dashboard-button-face))))
       (propertize icon 'face merged 'font-lock-face merged))))
 
@@ -456,11 +456,15 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
               (widget-create 'item
                              :tag (concat
                                    (when icon
-                                     (let ((prop-face (get-text-property 0 'face icon)))
-                                       (propertize icon 'face
-                                                   (if prop-face
-                                                       `(:inherit ,prop-face :inherit ,face)
-                                                     `(:inherit ,face)))))
+                                     (let* ((prop-face (get-text-property 0 'face icon))
+                                            (resolved (cond
+                                                       ((and (listp prop-face)
+                                                             (keywordp (car prop-face)))
+                                                        prop-face)
+                                                       (prop-face
+                                                        `(:inherit (,prop-face ,face)))
+                                                       (t face))))
+                                       (propertize icon 'face resolved 'font-lock-face resolved)))
                                    (when (and icon title
                                               (not (string-equal icon ""))
                                               (not (string-equal title "")))
@@ -474,13 +478,13 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
                              :button-suffix suffix
                              :format "%[%t%]")
               (when (cdr btn-tail)
-                (insert "  ")))
+                (insert " ")))
             (setq btn-tail (cdr btn-tail)))
           (when (fboundp 'dashboard-center-text)
             (dashboard-center-text (line-beginning-position) (line-end-position)))
           (insert "\n")
           (when (cdr row-tail)
-            (insert (propertize "\n" 'face '(:height 0.45)))))
+            (insert (propertize "\n" 'face '(:height 0.25)))))
         (setq row-tail (cdr row-tail))))))
 
 (defun interface/dashboard-safe-click (&optional event)
@@ -647,7 +651,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
               (setq-local display-line-numbers-type nil)
               (display-line-numbers-mode -1)
               (when (display-graphic-p (selected-frame))
-                (setq-local line-spacing 0.25)
+                (setq-local line-spacing 0.15)
                 (face-remap-add-relative 'highlight 'interface/dashboard-button-hover-face)))))
 
 ;;; --------------------------------

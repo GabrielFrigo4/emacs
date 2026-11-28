@@ -126,7 +126,7 @@
     (when-let* ((ip (remote--env-or-vault "PERSONAL_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "PERSONAL_SERVER_USER" vault-alist "ubuntu")))
       (push (cons (format "Personal Server (%s@%s)" user ip)
-                  (list :kind 'ssh :slug "ssh-personal" :host ip :user user
+                  (list :kind 'ssh :slug "sshpersonal" :host ip :user user
                         :key (remote--resolve-ssh-key
                               (remote--env-or-vault "PERSONAL_SERVER_KEY" vault-alist)
                               "personal-server.key")))
@@ -134,7 +134,7 @@
     (when-let* ((ip (remote--env-or-vault "VENTURE_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "VENTURE_SERVER_USER" vault-alist "ubuntu")))
       (push (cons (format "Venture Server (%s@%s)" user ip)
-                  (list :kind 'ssh :slug "ssh-venture" :host ip :user user
+                  (list :kind 'ssh :slug "sshventure" :host ip :user user
                         :key (remote--resolve-ssh-key
                               (remote--env-or-vault "VENTURE_SERVER_KEY" vault-alist)
                               "venture-server.key")))
@@ -145,8 +145,8 @@
                           (remote--env-or-vault "LINUX_HOST_USER" vault-alist)
                           (user-login-name))))
       (push (cons (format "Bhyve Linux LX (%s@%s)" user ip)
-                  (list :kind 'ssh :slug "ssh-bhyve" :host ip :user user
-                        :workdir (or (remote--env-or-vault "BHYVE_LINUX_WORKDIR" vault-alist) "~")
+                  (list :kind 'ssh :slug "sshbhyve" :host ip :user user
+                        :workdir (or (remote--env-or-vault "BHYVE_LINUX_WORKDIR" vault-alist) "")
                         :key (remote--resolve-ssh-key
                               (remote--env-or-vault "BHYVE_LINUX_KEY" vault-alist)
                               "bhyve-linux.key")))
@@ -159,25 +159,34 @@
     (nreverse targets)))
 
 (defun remote--register-tramp-key-method (slug key)
-  "Register a dedicated TRAMP SSH method SLUG binding identity KEY when present."
-  (if (not (and key (file-exists-p key)))
-      "ssh"
-    (require 'tramp)
-    (let* ((base (copy-tree (assoc "ssh" tramp-methods)))
-           (args (cadr (assoc 'tramp-login-args base)))
-           (patched-args (cons (list "-i" key "-o" "IdentitiesOnly=yes") args)))
-      (setcar base slug)
-      (setf (cadr (assoc 'tramp-login-args base)) patched-args)
-      (setq tramp-methods (cons base (assoc-delete-all slug tramp-methods #'equal)))
-      slug)))
+  "Register alphanumeric TRAMP SSH method SLUG binding identity KEY if valid."
+  (let ((safe-slug (replace-regexp-in-string "[^A-Za-z0-9]" "" (or slug ""))))
+    (if (or (string-empty-p safe-slug) (not (and key (file-exists-p key))))
+        "ssh"
+      (require 'tramp)
+      (let* ((base (copy-tree (assoc "ssh" tramp-methods)))
+             (args (cadr (assoc 'tramp-login-args base)))
+             (patched-args (cons (list "-i" key)
+                                 (cons '("-o" "IdentitiesOnly=yes") args))))
+        (setcar base safe-slug)
+        (setf (cadr (assoc 'tramp-login-args base)) patched-args)
+        (setq tramp-methods (cons base (assoc-delete-all safe-slug tramp-methods #'equal)))
+        safe-slug))))
+
+(defun remote--tramp-path (method user host &optional workdir)
+  "Build canonical TRAMP file name from METHOD, USER, HOST, and optional WORKDIR."
+  (let ((local (if (or (null workdir) (string-empty-p workdir) (string= workdir "~"))
+                   ""
+                 workdir)))
+    (format "/%s:%s@%s:%s" method user host local)))
 
 (defun remote--open-ssh (spec terminal-p)
   "Open TRAMP path (or SSH terminal when TERMINAL-P is non-nil) for SPEC."
   (let* ((host (plist-get spec :host))
          (user (plist-get spec :user))
          (key (plist-get spec :key))
-         (slug (or (plist-get spec :slug) "ssh-custom"))
-         (workdir (or (plist-get spec :workdir) "~")))
+         (slug (or (plist-get spec :slug) "sshcustom"))
+         (workdir (plist-get spec :workdir)))
     (if terminal-p
         (let ((cmd (if (and key (file-exists-p key))
                        (format "ssh -i %s %s@%s"
@@ -191,7 +200,7 @@
               (shell--run-terminal-command cmd (format "*ssh-%s*" host))
             (async-shell-command cmd)))
       (let* ((method (remote--register-tramp-key-method slug key))
-             (tramp-path (format "/%s:%s@%s:%s" method user host workdir)))
+             (tramp-path (remote--tramp-path method user host workdir)))
         (find-file tramp-path)))))
 
 (defun remote--open-wsl (spec terminal-p)
@@ -229,6 +238,6 @@ With prefix ARG, opens an interactive terminal session instead."
                     (format "ssh %s" (shell-quote-argument target))
                     (format "*ssh-%s*" target))
                  (async-shell-command (format "ssh %s" target)))
-             (find-file (format "/ssh:%s:~/" target)))))))))
+             (find-file (format "/ssh:%s:" target)))))))))
 
 (provide 'feature-remote)
