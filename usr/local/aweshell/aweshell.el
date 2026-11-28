@@ -1984,27 +1984,32 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 
 (defun aweshell/eat-eshell-exec-visual-a (orig-fn &rest args)
   "Ensure visual cleanup around ORIG-FN called with ARGS."
-  (let ((parent-buf (current-buffer))
-        (succeeded nil)
-        (res nil))
-    (unwind-protect
-        (progn
-          (setq res (apply orig-fn args))
-          (setq succeeded t)
-          res)
-      (let* ((sel (selected-window))
-             (wb (and (window-live-p sel) (window-buffer sel)))
-             (target-buf (cond
-                          ((and (buffer-live-p wb) (not (eq wb parent-buf))) wb)
-                          ((and (buffer-live-p (current-buffer))
-                                (not (eq (current-buffer) parent-buf)))
-                           (current-buffer)))))
-        (when (and target-buf
-                   (with-current-buffer target-buf
-                     (derived-mode-p 'eat-mode)))
-          (if succeeded
-              (aweshell/attach-visual-cleanup target-buf parent-buf)
-            (aweshell/cleanup-visual-buffer target-buf parent-buf)))))))
+  (if (and (aweshell--windows-wt-visual-p args)
+           (fboundp 'shell/open-windows-terminal))
+      (progn
+        (shell/open-windows-terminal default-directory (aweshell--format-windows-wt-cmd args))
+        nil)
+    (let ((parent-buf (current-buffer))
+          (succeeded nil)
+          (res nil))
+      (unwind-protect
+          (progn
+            (setq res (apply orig-fn args))
+            (setq succeeded t)
+            res)
+        (let* ((sel (selected-window))
+               (wb (and (window-live-p sel) (window-buffer sel)))
+               (target-buf (cond
+                            ((and (buffer-live-p wb) (not (eq wb parent-buf))) wb)
+                            ((and (buffer-live-p (current-buffer))
+                                  (not (eq (current-buffer) parent-buf)))
+                             (current-buffer)))))
+          (when (and target-buf
+                     (with-current-buffer target-buf
+                       (derived-mode-p 'eat-mode)))
+            (if succeeded
+                (aweshell/attach-visual-cleanup target-buf parent-buf)
+              (aweshell/cleanup-visual-buffer target-buf parent-buf))))))))
 
 (defun aweshell/exec-in-term (cmd-str buf-name)
   "Execute CMD-STR in terminal buffer BUF-NAME via eat, vterm, or ansi-term."
@@ -2062,6 +2067,10 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
          (cmd-args (cdr args))
          (full-cmd (mapconcat #'shell-quote-argument (cons program cmd-args) " ")))
     (cond
+     ((and (aweshell--windows-wt-visual-p args)
+           (fboundp 'shell/open-windows-terminal))
+      (shell/open-windows-terminal default-directory (aweshell--format-windows-wt-cmd args))
+      nil)
      ((and (require 'eat nil t) (fboundp 'eat-exec))
       (let* ((buf-name (format "*eat: %s*" cmd-name))
              (buf (get-buffer-create buf-name)))
@@ -2137,28 +2146,35 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
           (list "sh" "-c" shell-cmd))
       args)))
 
-(defun aweshell--windows-agy-command-p (args)
-  "Return non-nil if ARGS is an interactive `agy' session for Windows Terminal."
+(defun aweshell--windows-wt-visual-p (args)
+  "Return non-nil if ARGS is an interactive TUI command for Windows Terminal."
   (when (and (eq system-type 'windows-nt)
              (bound-and-true-p shell/windows-prefer-wt)
              (executable-find "wt.exe")
              (stringp (car args)))
     (let* ((raw (downcase (file-name-nondirectory (car args))))
            (cmd (if (string-suffix-p ".exe" raw) (substring raw 0 -4) raw))
-           (rest (mapcar (lambda (x) (format "%s" x)) (flatten-tree (cdr args)))))
-      (and (member cmd '("a" "agy" "antigravity" "agy-lx" "agy-compat" "agy-cp"))
-           (not (seq-some (lambda (a)
-                            (member a '("-p" "--print" "--prompt" "-h" "--help" "--version"
-                                        "update" "models" "acp" "agent" "agents"
-                                        "mcp" "plugin" "plugins" "changelog")))
-                          rest))))))
+           (rest (mapcar (lambda (x) (format "%s" x)) (flatten-tree (cdr args))))
+           (agy-p (member cmd '("a" "agy" "antigravity" "agy-lx" "agy-compat" "agy-cp"))))
+      (and (not (seq-some (lambda (a) (member a '("-h" "--help" "--version"))) rest))
+           (or (not agy-p)
+               (not (seq-some (lambda (a)
+                                (member a '("-p" "--print" "--prompt"
+                                            "update" "models" "acp" "agent" "agents"
+                                            "mcp" "plugin" "plugins" "changelog")))
+                              rest)))))))
 
-(defun aweshell--format-windows-agy-cmd (args)
-  "Format interactive `agy' ARGS command line for Windows Terminal dispatch."
+(defun aweshell--format-windows-wt-cmd (args)
+  "Format visual TUI ARGS command line for Windows Terminal dispatch."
   (let* ((raw (downcase (file-name-nondirectory (car args))))
          (base (if (string-suffix-p ".exe" raw) (substring raw 0 -4) raw))
          (prog (if (member base '("a" "antigravity")) "agy" base))
-         (rest (mapcar (lambda (x) (format "%s" x)) (flatten-tree (cdr args)))))
+         (rest (mapcar (lambda (x)
+                         (let ((s (format "%s" x)))
+                           (if (string-match-p "[ \t'\"]" s)
+                               (concat "'" (replace-regexp-in-string "'" "''" s t t) "'")
+                             s)))
+                       (flatten-tree (cdr args)))))
     (mapconcat #'identity (cons prog rest) " ")))
 
 (defun aweshell/dispatch-visual (orig-fn &rest args)
@@ -2168,9 +2184,9 @@ Falls back to `aweshell-exec-visual' when in-place emulation is unavailable."
     (require 'eat nil t))
   (let ((args (aweshell--rewrite-visual-args args)))
     (cond
-     ((and (aweshell--windows-agy-command-p args)
+     ((and (aweshell--windows-wt-visual-p args)
            (fboundp 'shell/open-windows-terminal))
-      (shell/open-windows-terminal default-directory (aweshell--format-windows-agy-cmd args))
+      (shell/open-windows-terminal default-directory (aweshell--format-windows-wt-cmd args))
       nil)
      ((fboundp 'eat--eshell-exec-visual)
       (apply #'eat--eshell-exec-visual args))

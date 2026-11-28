@@ -60,7 +60,7 @@ O repositório de configuração do Emacs **não armazena bibliotecas nem templa
 No GNU Emacs para Windows (`w32`), subprocessos nativos utilizam pipes anônimos sem `ConPTY` integrado no núcleo C. Por isso:
 
 - **`aweshell`** é o shell primário dentro do Emacs no Windows (execução direta e ponte PowerShell sem depender de PTY).
-- **`C-c E` / `C-c o e` (`shell/open-terminal`) e `agy*`:** com `shell/windows-prefer-wt` ativo (padrão), abrem nativamente no **Windows Terminal (`wt.exe -d <dir>`)**.
+- **`C-c E` / `C-c o e` (`shell/open-terminal`), `agy*` e TUIs no `Aweshell`:** com `shell/windows-prefer-wt` ativo (padrão), abrem nativamente no **Windows Terminal (`wt.exe -d <dir>`)** — cobrindo `agy`, `nvim`, `hx`, `btop`, `lazygit`, `yazi` e demais comandos visuais.
 - **`C-c C-e` / `C-u C-c E` (`eat`):** quando invocado explicitamente no Windows, endurece o wrapper `conhost.exe` desativando `PSReadLine`, injetando `TERM=xterm-256color` e isolando o patch CRLF exclusivamente para `windows-nt`.
 
 ---
@@ -71,4 +71,4 @@ Os provedores de IA dentro do Emacs são **complementares** (sem concorrência):
 
 1. **Local Offline (Ollama):** `gemma4:e2b` / `gemma4:e4b` via `gptel` (zero custo, privacidade local, toggle `C-c T`).
 2. **APIs Diretas em Nuvem:** Google Gemini, OpenAI ChatGPT, Anthropic Claude (`claude-backend`) e DeepSeek com troca rápida em **`C-c I g`** (`ai/select-gptel-backend`), além de `minuet` e diretivas (`code`, `org`, `cp-coach`, `gamedev`).
-3. **Backend CLI & ACP (`agy` / `claude` / `gemini`):** **`agy-inline`** (`C-c o I` ou `C-c I i`) consulta `agy -p` assincronamente abrindo Markdown em `*ai-cli*` (ou aplica direto no buffer com `C-u` / **`C-c I r`** `ai/cli-rewrite`), **`C-c I b`** alterna o CLI ativo e **`EMACS_ACP=1`** (`C-c I a`) habilita sessões `agy acp` via `agent-shell`. Já os comandos interativos **`agy`**, `a`, `aa`, `agyc`, `agya` no Aweshell (no Windows via `wt.exe`) ou no botão **`Antigravity`** do Dashboard abrem a sessão interativa completa/IDE.
+3. **Backend CLI & ACP (`agy` / `claude`):** **`agy-inline`** (`C-c o I` ou `C-c I i`) consulta `agy -p` assincronamente abrindo Markdown em `*ai-cli*` (ou aplica direto no buffer com `C-u` / **`C-c I r`** `ai/cli-rewrite`), **`C-c I b`** alterna o CLI ativo e **`EMACS_ACP=1`** (`C-c I a`) habilita sessões `agy acp` via `agent-shell`. Já os comandos interativos **`agy`**, `a`, `aa`, `agyc`, `agya` no Aweshell (no Windows via `wt.exe`) ou no botão **`Antigravity`** do Dashboard abrem a sessão interativa completa/IDE.

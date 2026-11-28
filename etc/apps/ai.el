@@ -211,8 +211,7 @@ With prefix ARG (C-u C-c RET), open `gptel-menu'."
 (defcustom ai/cli-backend 'agy
   "Active non-interactive AI CLI backend for `agy-inline' and `ai/cli-rewrite'."
   :type '(choice (const :tag "Antigravity CLI (agy -p)" agy)
-                 (const :tag "Claude Code CLI (claude -p)" claude)
-                 (const :tag "Gemini CLI (gemini -p)" gemini))
+                 (const :tag "Claude Code CLI (claude -p)" claude))
   :group 'tools)
 
 (defvar ai/cli-backends-alist
@@ -220,9 +219,7 @@ With prefix ARG (C-u C-c RET), open `gptel-menu'."
             :args ("-p" "--output-format" "text" "--disable-slash-commands")
             :acp-args ("acp" "--stdio"))
     (claude :bin "claude"
-            :args ("-p" "--output-format" "text"))
-    (gemini :bin "gemini"
-            :args ("-p")))
+            :args ("-p" "--output-format" "text")))
   "Mapping of CLI AI backends to executable, print flags, and ACP flags.")
 
 (defun ai/cli-resolve-command (&optional backend)
@@ -364,7 +361,7 @@ Display output in `*ai-cli*', or edit in-place with prefix REPLACE-P."
   (agy-inline t))
 
 (defun ai/cli-select-backend ()
-  "Select active CLI AI backend (`agy', `claude', or `gemini')."
+  "Select active CLI AI backend (`agy' or `claude')."
   (interactive)
   (let* ((choices (mapcar (lambda (entry) (symbol-name (car entry)))
                           ai/cli-backends-alist))
