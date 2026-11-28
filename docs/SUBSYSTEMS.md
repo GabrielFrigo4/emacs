@@ -26,7 +26,7 @@ A configuração do GNU Emacs organiza funcionalidades em **grandes ramos modula
 | `ai`        | `apps`   | `EMACS_AI`           | `ia/enable`        | API key, `.authinfo`, `ollama` ou CLI | 3 camadas: Ollama (`gemma4`), APIs (`Gemini`/`OpenAI`/`Claude`/`DeepSeek`) e CLI (`agy-inline`) |
 | `acp`       | `apps`   | `EMACS_ACP`          | `acp/enable`       | `nil` (Opt-in)                        | Sessões agênticas estruturadas (`agy acp` / `agent-shell`)                                      |
 | `eaf`       | `apps`   | `EMACS_EAF`          | `eaf/enable`       | Frame gráfico + `opt/eaf` + `python3` | Emacs Application Framework (QT/WebEngine)                                                      |
-| `latex`     | `lang`   | `EMACS_LATEX`        | `latex/enable`     | `latex` ou `pdflatex` no `PATH`       | AUCTeX, previews e pipeline `xelatex`                                                           |
+| `latex`     | `lang`   | `EMACS_LATEX`        | `latex/enable`     | `lualatex` ou `latex` no `PATH`       | AUCTeX, previews e pipeline `lualatex`                                                          |
 | `org-suite` | `apps`   | `EMACS_ORG_SUITE`    | `org-suite/enable` | `nil` (Opt-in)                        | Suíte estendida `~/.local/share/org`, `denote`, `org-noter` e `ox-pandoc`                       |
 | `notes`     | `apps`   | `EMACS_NOTES`        | `notes/enable`     | `t` (Ativo, sem criar pastas no boot) | To-do local `~/.local/share/org/todo.org` (`C-c o T`) e `*notes-quick*` em `org-mode`           |
 | `cp`        | `tools`  | `EMACS_CP`           | `cp/enable`        | `t` (Ativo)                           | Caderno Org efêmero (`C-c C-p o`) + runner Python/C++ `<f9>` (`AC`/`WA`)                        |

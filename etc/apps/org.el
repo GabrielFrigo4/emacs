@@ -242,8 +242,8 @@
       :defer t)
 
     (with-eval-after-load 'ox-latex
-      (setq org-latex-compiler "xelatex"
-            org-latex-pdf-process '("latexmk -xelatex -quiet -shell-escape -f %f")
+      (setq org-latex-compiler "lualatex"
+            org-latex-pdf-process '("latexmk -lualatex -quiet -shell-escape -f %f")
             org-latex-src-block-backend 'engraved))
 
     (use-package ox-pandoc

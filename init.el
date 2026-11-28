@@ -166,8 +166,8 @@
   (and (fboundp 'treesit-available-p) (treesit-available-p)))
 
 (defun latex-detect-p ()
-  "Auto-detect if LaTeX compiler is present in system."
-  (and (or (executable-find "latex") (executable-find "pdflatex")) t))
+  "Auto-detect if LuaLaTeX or LaTeX compiler is present in system."
+  (and (or (executable-find "lualatex") (executable-find "latex")) t))
 
 (setq scroll/enable    (getenv-bool "EMACS_SCROLL" t)
       treesit/enable   (getenv-bool "EMACS_TREESIT" #'treesit-detect-p)
@@ -197,7 +197,7 @@
     (eaf       :branch "apps"   :env "EMACS_EAF"       :var eaf/enable
                :description "Emacs Application Framework (GUI + Python opt/eaf)")
     (latex     :branch "lang"   :env "EMACS_LATEX"     :var latex/enable
-               :description "AUCTeX + previews + compilacao PDF XeLaTeX")
+               :description "AUCTeX + previews + compilacao PDF LuaLaTeX")
     (org-suite :branch "apps"   :env "EMACS_ORG_SUITE" :var org-suite/enable
                :description "Suite estendida Org (~/.local/share/org, Denote, org-noter, ox-pandoc)")
     (notes     :branch "apps"   :env "EMACS_NOTES"     :var notes/enable

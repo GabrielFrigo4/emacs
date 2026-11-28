@@ -25,7 +25,8 @@
   (setq-default TeX-auto-save nil)
   (setq-default TeX-master t)
   (setq-default TeX-output-dir (expand-file-name "emacs-tex-out" temporary-file-directory))
-  (setq-default TeX-PDF-mode -1)
+  (setq-default TeX-engine 'luatex)
+  (setq-default TeX-PDF-mode t)
   (setq-default TeX-view-program-selection '((output-pdf "PDF Tools")))
   (setq-default TeX-source-correlate-method 'synctex)
 
@@ -37,7 +38,7 @@
   (setq-default preview-pdf-color-adjust-method t)
   (setq-default preview-default-option-list
                 '("displaymath" "floats" "graphics" "textmath" "sections" "footnotes"
-                  "graphicx" "fontenc" "mathtools" "mathrsfs" "amssymb" "amsthm"
+                  "graphicx" "mathtools" "mathrsfs" "amssymb" "amsthm"
                   "amsmath"))
 
   (defun tex/setup-tab-width ()
@@ -64,18 +65,13 @@
     (add-hook 'LaTeX-mode-hook #'TeX/setup-tab-width))
 
   (defun latex/view ()
-    "Compile LaTeX with LaTeXMk and Dvipdfmx, then view the PDF in a split window."
+    "Compile LaTeX directly to PDF with LuaTeX/LaTeXMk, then view in a split window."
     (interactive)
     (let ((orig-buffer (current-buffer)))
       (TeX-command "LaTeXMk" 'TeX-master-file)
       (if-windows
        (async-sleep (expt 2 2.5))
        (async-sleep (expt 2 1.5)))
-      (switch-to-buffer orig-buffer)
-      (TeX-command "Dvipdfmx" 'TeX-master-file)
-      (if-windows
-       (async-sleep (expt 2 1))
-       (async-sleep (expt 2 0)))
       (switch-to-buffer orig-buffer)
       (split-window-below)
       (other-window 1)
