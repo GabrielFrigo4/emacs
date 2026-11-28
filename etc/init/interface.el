@@ -268,11 +268,13 @@
       ""
     (funcall fn name :face face :v-adjust 0.0)))
 
-(defun interface/dashboard-make-button (icon title help action face raw-tty)
+(defun interface/dashboard-make-button (icon title help action face raw-tty &optional wide-icon)
   "Build a clean Dashboard navigator button tuple without square brackets.
-ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
-  (let ((label (if raw-tty title (concat title " ")))
-        (btn-face (if raw-tty 'dashboard-navigator face)))
+ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and WIDE-ICON define presentation."
+  (let* ((has-icon (and (not raw-tty) (stringp icon) (not (string-empty-p icon))))
+         (pad-left (if (and has-icon wide-icon) " " ""))
+         (label (if raw-tty title (concat pad-left title " ")))
+         (btn-face (if raw-tty 'dashboard-navigator face)))
     (list (if raw-tty "" (concat " " icon))
           label
           help
@@ -290,28 +292,28 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
          (core-row
           (list
            (interface/dashboard-make-button
-            (interface/dashboard-icon 'nerd-icons-octicon "nf-oct-repo" 'font-lock-type-face raw-tty)
+            (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_multiple_outline" 'font-lock-type-face raw-tty)
             "Projects" "Alternar Projeto"
             (lambda (&rest _)
               (when (fboundp 'project-switch-project)
                 (call-interactively #'project-switch-project)))
-            'interface/dashboard-button-face raw-tty)
+            'interface/dashboard-button-face raw-tty t)
            (interface/dashboard-make-button
-            (interface/dashboard-icon 'nerd-icons-codicon "nf-cod-terminal" 'font-lock-string-face raw-tty)
+            (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-console" 'font-lock-string-face raw-tty)
             "Aweshell" "Abrir Aweshell"
             (lambda (&rest _)
               (if (fboundp 'aweshell/toggle)
                   (aweshell/toggle)
                 (eshell)))
-            'interface/dashboard-button-face raw-tty)
+            'interface/dashboard-button-face raw-tty t)
            (interface/dashboard-make-button
-            (interface/dashboard-icon 'nerd-icons-devicon "nf-dev-terminal" 'font-lock-keyword-face raw-tty)
+            (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-monitor" 'font-lock-keyword-face raw-tty)
             "Terminal" "Abrir Terminal"
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-terminal) (call-interactively #'shell/open-terminal))
                ((fboundp 'eat) (call-interactively #'eat))))
-            'interface/dashboard-button-face raw-tty)
+            'interface/dashboard-button-face raw-tty t)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
             "Antigravity" "Abrir Antigravity"
@@ -319,17 +321,17 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
                ((fboundp 'agy) (call-interactively #'agy))))
-            'interface/dashboard-button-face raw-tty)))
+            'interface/dashboard-button-face raw-tty t)))
          (os-button
           (cond
            ((and (eq system-type 'windows-nt) (executable-find "wsl.exe"))
             (interface/dashboard-make-button
-             (interface/dashboard-icon 'nerd-icons-devicon "nf-dev-linux" 'font-lock-constant-face raw-tty)
+             (interface/dashboard-icon 'nerd-icons-flicon "nf-linux-tux" 'font-lock-constant-face raw-tty)
              "WSL" "Abrir WSL no Windows Terminal"
              (lambda (&rest _)
                (when (fboundp 'shell/open-wsl)
                  (call-interactively #'shell/open-wsl)))
-             'interface/dashboard-button-face raw-tty))
+             'interface/dashboard-button-face raw-tty t))
            ((eq system-type 'darwin)
             (interface/dashboard-make-button
              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
@@ -337,26 +339,26 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
              (lambda (&rest _)
                (when (fboundp 'emacs/open-file-manager)
                  (emacs/open-file-manager)))
-             'interface/dashboard-button-face raw-tty))
+             'interface/dashboard-button-face raw-tty t))
            ((memq system-type '(berkeley-unix gnu/linux))
             (interface/dashboard-make-button
-             (interface/dashboard-icon 'nerd-icons-octicon "nf-oct-book" 'font-lock-doc-face raw-tty)
+             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_outline" 'font-lock-doc-face raw-tty)
              "Man" "Consultar Manual (mandoc)"
              (lambda (&rest _)
                (cond
                 ((fboundp 'mandoc) (call-interactively #'mandoc))
                 ((fboundp 'man) (call-interactively #'man))))
-             'interface/dashboard-button-face raw-tty))))
+             'interface/dashboard-button-face raw-tty t))))
          (apps-row
           (delq nil
                 (list
                  (interface/dashboard-make-button
-                  (interface/dashboard-icon 'nerd-icons-faicon "nf-fa-globe" 'font-lock-type-face raw-tty)
+                  (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-earth" 'font-lock-type-face raw-tty)
                   "Aweww" "Navegador Web Interno"
                   (lambda (&rest _)
                     (when (fboundp 'aweww)
                       (call-interactively #'aweww)))
-                  'interface/dashboard-button-face raw-tty)
+                  'interface/dashboard-button-face raw-tty t)
                  (when (bound-and-true-p notes/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-notebook_outline" 'font-lock-function-name-face raw-tty)
@@ -364,45 +366,45 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY define button presentation."
                     (lambda (&rest _)
                       (when (fboundp 'notes/open)
                         (call-interactively #'notes/open)))
-                    'interface/dashboard-button-face raw-tty))
+                    'interface/dashboard-button-face raw-tty t))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_page_variant_outline" 'font-lock-string-face raw-tty)
                   "Reader" "Abrir Livro (PDF/EPUB/DJVU)"
                   (lambda (&rest _)
                     (when (fboundp 'apps/open-reader)
                       (call-interactively #'apps/open-reader)))
-                  'interface/dashboard-button-face raw-tty)
+                  'interface/dashboard-button-face raw-tty t)
                  os-button
                  (when (bound-and-true-p org-suite/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
                     "Agenda" "Painel do Dia"
                     (lambda (&rest _) (org-agenda nil "d"))
-                    'interface/dashboard-button-face raw-tty)))))
+                    'interface/dashboard-button-face raw-tty t)))))
          (desktop-row
           (when os-wm-p
             (list
              (interface/dashboard-make-button
-              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-apps" 'font-lock-function-name-face raw-tty)
+              (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-view_grid_outline" 'font-lock-function-name-face raw-tty)
               "Apps" "Lançador de Aplicativos"
               (lambda (&rest _)
                 (when (fboundp 'emacs/os-app-launcher)
                   (emacs/os-app-launcher)))
-              'interface/dashboard-button-face raw-tty)
+              'interface/dashboard-button-face raw-tty t)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
               "Browser" "Navegador Externo"
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-browser)
                   (emacs/open-browser)))
-              'interface/dashboard-button-face raw-tty)
+              'interface/dashboard-button-face raw-tty t)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
               "Files" "Gerenciador de Arquivos"
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-file-manager)
                   (emacs/open-file-manager)))
-              'interface/dashboard-button-face raw-tty)))))
+              'interface/dashboard-button-face raw-tty t)))))
     (delq nil (list core-row apps-row desktop-row))))
 
 (defun interface/dashboard-safe-click (&optional event)

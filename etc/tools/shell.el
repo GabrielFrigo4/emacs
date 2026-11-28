@@ -270,14 +270,15 @@ With prefix ARG on Windows, open `agy' in `wt.exe'; on UNIX, run `agyc'."
 
 (with-eval-after-load 'eat
   (add-hook 'eat-mode-hook #'shell/configure-eat-mode)
+  (add-hook 'eat-eshell-exec-hook #'shell/configure-eat-eshell-exec)
+  (defun eat--t-line-feed ()
+    "Go to the next line preserving column, scrolling if necessary."
+    (eat--t-index))
+  (define-advice eat--t-handle-output (:filter-args (args) preserve-crlf)
+    (list (replace-regexp-in-string "\r\n" "\r\0\n" (car args) t t)))
   (when-windows
    (advice-add 'eat-exec :around #'shell/eat-windows-exec-a)
    (advice-add 'eat--1 :around #'shell/eat-windows-1-a)
-   (defun eat--t-line-feed ()
-     "Go to the next line preserving column, scrolling if necessary."
-     (eat--t-index))
-   (define-advice eat--t-handle-output (:filter-args (args) preserve-crlf)
-     (list (replace-regexp-in-string "\r\n" "\r\0\n" (car args) t t)))
    (when (boundp 'eat-mode-map)
      (define-key eat-mode-map (kbd "C-c C-r") #'eat/windows-refresh))))
 
@@ -559,6 +560,7 @@ With prefix ARG, continue the previous session (`-c')."
   (setq-local indent-tabs-mode nil)
   (setq-local truncate-lines nil)
   (setq-local word-wrap nil)
+  (setq-local line-spacing nil)
   (setq-local left-margin-width 0)
   (setq-local right-margin-width 0)
   (setq-local bidi-display-reordering nil)
@@ -573,6 +575,15 @@ With prefix ARG, continue the previous session (`-c')."
   (when (bound-and-true-p evil-mode)
     (add-hook 'evil-insert-state-entry-hook #'eat-semi-char-mode nil t)
     (add-hook 'evil-normal-state-entry-hook #'eat-emacs-mode nil t)))
+
+(defun shell/configure-eat-eshell-exec (&optional _proc)
+  "Harden in-place `eat-eshell-mode' buffer against TUI rendering corruption."
+  (setq-local line-spacing nil)
+  (setq-local bidi-display-reordering nil)
+  (setq-local bidi-paragraph-direction 'left-to-right)
+  (auto-composition-mode -1)
+  (when (fboundp 'hl-line-mode)
+    (hl-line-mode -1)))
 
 (dolist (hook '(vterm-mode-hook
                 eshell-mode-hook

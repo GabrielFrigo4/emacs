@@ -696,6 +696,7 @@ Otherwise return nil."
 (defun aweshell/on-input-line-p ()
   "Return non-nil if the current line is the active eshell input line."
   (and (derived-mode-p 'eshell-mode)
+       (not (bound-and-true-p eat-terminal))
        (boundp 'eshell-last-output-end)
        (markerp eshell-last-output-end)
        (marker-position eshell-last-output-end)
