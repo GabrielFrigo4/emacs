@@ -45,6 +45,11 @@
 (declare-function emacs/sync-server-sockets "init")
 (declare-function aweshell/attach-visual-cleanup "usr/local/aweshell/aweshell")
 (declare-function aweshell/invalidate-history-cache "usr/local/aweshell/aweshell")
+(declare-function aweshell/setup-aliases "usr/local/aweshell/aweshell")
+(declare-function aweshell--build-unix-shell-cmd "usr/local/aweshell/aweshell")
+(declare-function aweshell--build-windows-ps-cmd "usr/local/aweshell/aweshell")
+(declare-function aweshell--got-worktree-p "usr/local/aweshell/aweshell")
+(declare-function aweshell/theme-got-branch "usr/local/aweshell/aweshell-theme")
 (declare-function shell--run-terminal-command "etc/tools/shell")
 (declare-function eat--eshell-exec-visual "eat")
 
@@ -659,6 +664,65 @@
       (test-guards/assert (eq (evil-initial-state-for-buffer) 'emacs)
                           "evil-initial-state-for-buffer must always return emacs"))))
 
+;;; ================================
+;;; AWESHELL PARITY & GOT TESTS
+;;; ================================
+
+(defun test-guards/run-aweshell-parity-tests ()
+  "Verify cross-platform Aweshell builtins, alias non-shadowing, and Got support."
+  (require 'aweshell)
+  (require 'aweshell-theme)
+  (dolist (fn '(eshell/upall eshell/upagy eshell/upstp eshell/setup
+                eshell/upsh eshell/uprc eshell/uped eshell/upvt
+                eshell/upext eshell/upgit eshell/psgit eshell/upsys
+                eshell/cleansys eshell/resh eshell/bsh eshell/cleancache
+                eshell/vault-keys eshell/vault-ssh-config eshell/vault-status
+                eshell/vault-audit eshell/vault-perms eshell/runtime
+                eshell/runtime-exec eshell/rt eshell/agy-container
+                eshell/agy-ct eshell/agy-native eshell/agy-compat
+                eshell/agy-cp eshell/agy-bhyve eshell/agy-lx eshell/agy-wsl
+                eshell/vcs-status eshell/gs eshell/vcs-diff eshell/gd
+                eshell/vcs-log eshell/glog eshell/vcs-commit eshell/gcm
+                eshell/vcs-pull eshell/gl eshell/vcs-push eshell/gp
+                eshell/vcs-branch eshell/gbr eshell/vcs-switch eshell/gsw
+                eshell/vcs-add eshell/vcs-revert eshell/grev eshell/got-init))
+    (test-guards/assert (fboundp fn) (format "Aweshell builtin %S must exist" fn)))
+  (let ((fake-root (make-temp-file "aweshell-parity-" t)))
+    (unwind-protect
+        (let* ((shell-dir (expand-file-name "shell" fake-root))
+               (ps-dir (expand-file-name "target/windows/powershell" shell-dir))
+               (got-wt (expand-file-name "got-repo" fake-root))
+               (got-meta (expand-file-name ".got" got-wt))
+               (eshell-aliases-file (expand-file-name "eshell-aliases" fake-root))
+               (eshell-command-aliases-list '(("gs" "git status $*")
+                                              ("upall" "update-all $*"))))
+          (make-directory ps-dir t)
+          (make-directory got-meta t)
+          (with-temp-file (expand-file-name "shell.sh" shell-dir)
+            (insert "#!/usr/bin/env sh\n"))
+          (with-temp-file (expand-file-name "profile.ps1" ps-dir)
+            (insert "function Update-All {}\n"))
+          (with-temp-file (expand-file-name "head-ref" got-meta)
+            (insert "refs/heads/main\n"))
+          (with-temp-file (expand-file-name "base-commit" got-meta)
+            (insert "000000\n"))
+          (aweshell/setup-aliases)
+          (dolist (shadowed '("gs" "gd" "gl" "gp" "glog" "upall"))
+            (test-guards/assert (null (assoc shadowed eshell-command-aliases-list))
+                                (format "Alias %s must not shadow eshell/* builtin" shadowed)))
+          (let ((process-environment (cons (format "SHELL_REPO_DIR=%s" shell-dir)
+                                           process-environment)))
+            (let ((unix-cmd (aweshell--build-unix-shell-cmd "update-setup" '("--status")))
+                  (ps-cmd (aweshell--build-windows-ps-cmd "Update-Setup" '("--status") nil t)))
+              (test-guards/assert (string-match-p "update-setup --status" unix-cmd))
+              (test-guards/assert (string-match-p "profile\\.ps1" ps-cmd))
+              (test-guards/assert (string-match-p "& Update-Setup -Status" ps-cmd))))
+          (let ((default-directory (file-name-as-directory got-wt)))
+            (test-guards/assert (string-equal (directory-file-name (aweshell--got-worktree-p))
+                                              got-wt))
+            (test-guards/assert (string-equal (aweshell/theme-got-branch) "main"))))
+      (ignore-errors (delete-directory fake-root t)))))
+
 (test-guards/run-gtk-tests)
 (test-guards/run-hover-tests)
 (test-guards/run-socket-tests)
@@ -667,4 +731,5 @@
 (test-guards/run-tui-lifecycle-tests)
 (test-guards/run-w32-visual-tests)
 (test-guards/run-ergonomics-tests)
+(test-guards/run-aweshell-parity-tests)
 (message "Runtime guard regression tests passed.")

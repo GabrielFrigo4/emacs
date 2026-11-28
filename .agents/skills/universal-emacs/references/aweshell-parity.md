@@ -6,28 +6,26 @@ Este documento estabelece as diretrizes canônicas para manter a simetria funcio
 
 ## 🧭 O Papel do Aweshell no Ecossistema
 
-O **Aweshell** não é um emulador de terminal desacoplado. Ele é o embaixador e runtime do Universal Shell operando dentro do runtime Emacs Lisp (Eshell). A experiência de uso dentro de um buffer do Aweshell deve ser transparente para quem utiliza o terminal nativo nos shells `zsh`, `bash` ou `ksh`.
+O **Aweshell** não é um emulador de terminal desacoplado. Ele é o embaixador e runtime do Universal Shell operando dentro do runtime Emacs Lisp (Eshell) em Linux, FreeBSD e Windows.
 
 ---
 
 ## 🏛️ Invariantes de Simetria
 
-1. **Paridade de Temas de Prompt:**
-    - O Aweshell implementa nativamente os mesmos 3 layouts canônicos do shell:
-        - `aweshell/theme-multi`: Layout Powerline multi-linha com metadados de OS, usuário, diretório e branch Git.
-        - `aweshell/theme-pill`: Layout moderno em cápsula, com fallback automático para caracteres ASCII puros quando sob Raw TTY.
-        - `aweshell/theme-micro`: Linha única compacta.
-    - Qualquer refinamento tipográfico ou cromático realizado em `Shell/theme/` deve ser refletido em `Editor/Emacs/usr/local/aweshell/aweshell-theme.el`.
+1. **Paridade de Temas de Prompt (`Git` + `Got` + `MSYS2`):**
+    - O Aweshell implementa nativamente os 3 layouts canônicos do shell (`aweshell/theme-multi`, `aweshell/theme-pill`, `aweshell/theme-micro`) com fallback Raw TTY.
+    - A detecção de VCS cobre repositórios Git (`.git`) e worktrees Game of Trees (`.got/head-ref` + `got status`), além de exibir `MSYSTEM` quando ativo no Windows/MSYS2.
+    - Qualquer refinamento tipográfico ou cromático em `Shell/theme/` deve ser refletido em `aweshell-theme.el`.
 
-2. **Paridade de Aliases & Workflows:**
-    - Todo alias universal introduzido em `Shell/docs/ALIASES.md` pertencente às categorias de **Sincronização** (`upall`, `upsh`, `uprc`, `uped`, `upvt`, `upmodes`, `resh`, `bsh`) e **Ferramentas de IA** (`agyc`, `agya`, `agyca`, etc.) DEVE estar presente no `aweshell/setup-aliases` do `aweshell.el`.
+2. **Ponte Multiplataforma (`UNIX` + `Windows`):**
+    - No Linux e FreeBSD, funções declaradas no Eshell carregam dinamicamente `$SHELL_REPO_DIR/shell.sh` (e `$VAULT_DIR/vault.sh` quando aplicável), despachando comandos de consulta inline no buffer e fluxos interativos/`sudo`/`doas` via `eat`/`vterm`/`ansi-term`.
+    - No Windows (`windows-nt`), o Aweshell despacha via `pwsh` (fallback `powershell`) carregando `target/windows/powershell/profile.ps1` (e `vault.ps1`), abrindo comandos visuais via `conhost.exe --feature pty` (`eat`).
+    - Comandos cobertos: `upall`, `upstp`/`setup`, `upsh`, `uprc`, `uped`, `upvt`, `upagy`, `upext`, `upmodes`, `upsys`, `cleansys`, `upgit`, `psgit`, `resh`, `bsh`, `cleancache`, `vault-*`, `runtime`/`rt`, `agy-*`.
 
-3. **Ergonomia Híbrida Lisp/Buffers:**
-    - Comandos que interagem com arquivos e navegação devem respeitar os paradigmas do Emacs:
-        - `e <arquivo>`: Abre o arquivo no buffer corrente (`find-file`).
-        - `ee <arquivo>`: Abre o arquivo dividindo a janela (`find-file-other-window`).
-        - `d` / `dired`: Abre o Dired para navegação de diretórios.
-        - `g` / `magit`: Dispara o `magit-status`.
+3. **Paridade VCS (`Git` & `Got`):**
+    - `eshell-command-aliases-list` não deve sombrear dispatchers `eshell/*`.
+    - `vs`/`gs`/`vcs-status`, `vd`/`gd`/`vcs-diff`, `glog`/`vcs-log`, `gcm`/`vcs-commit`, `gl`/`vcs-pull`, `gp`/`vcs-push`, `gbr`/`vcs-branch`, `gsw`/`vcs-switch`, `vcs-add`, `grev`/`vcs-revert`, `got-init` e atalhos `tog` (`tg`, `tgl`, `tgd`, `tgb`, `tgt`) operam com simetria total.
 
-4. **Splicing Seguro em Aliases do Eshell:**
-    - Aliases definidos no Eshell devem utilizar `$@*` (splicing) em vez de `$*` para argumentos múltiplos, evitando que listas de argumentos sejam empacotadas como argumento único.
+4. **Ergonomia Híbrida Lisp/Buffers & Splicing Seguro:**
+    - `e <arquivo>`, `ee <arquivo>`, `d`/`dired`, `o`/`open` respeitam os paradigmas do Emacs.
+    - Aliases do Eshell utilizam `$@*` (splicing) em vez de `$*`.

@@ -137,7 +137,7 @@ Set to t to restrict Git inspection to local directories only."
       (_         (aweshell/theme-basename-path pwd)))))
 
 ;;; ================================
-;;; GIT REPOSITORY HELPERS
+;;; VCS REPOSITORY HELPERS (GIT & GOT)
 ;;; ================================
 
 (defun aweshell/theme-git-root ()
@@ -151,27 +151,81 @@ Set to t to restrict Git inspection to local directories only."
   "Return non-nil when inside a Git repository."
   (not (null (aweshell/theme-git-root))))
 
-(defun aweshell/theme-git-branch ()
-  "Return current Git branch or short commit hash."
-  (when (aweshell/theme-git-p)
-    (let ((branch (car (vc-git-branches))))
+(defun aweshell/theme-got-root ()
+  "Return Got worktree `.got' directory path or nil."
+  (when (or (not aweshell/theme-show-local-working-directory)
+            (not (aweshell/theme-remote-p)))
+    (let ((cur (expand-file-name default-directory)))
+      (catch 'found
+        (while (and cur (not (string-empty-p cur)))
+          (let ((got-dir (expand-file-name ".got" cur)))
+            (when (or (file-directory-p got-dir)
+                      (file-exists-p (expand-file-name "base-commit" got-dir)))
+              (throw 'found got-dir)))
+          (let ((parent (file-name-directory (directory-file-name cur))))
+            (if (or (null parent) (string-equal parent cur))
+                (throw 'found nil)
+              (setq cur parent))))))))
+
+(defun aweshell/theme-got-branch ()
+  "Return current Got worktree branch or nil."
+  (when-let* ((got-root (aweshell/theme-got-root)))
+    (let* ((head-ref (expand-file-name "head-ref" got-root))
+           (raw (when (file-readable-p head-ref)
+                  (string-trim
+                   (with-temp-buffer
+                     (insert-file-contents head-ref)
+                     (buffer-string))))))
       (cond
-       ((null branch)
-        (let ((head (string-trim
-                     (shell-command-to-string "git rev-parse --short HEAD 2> \"/dev/null\""))))
-          (unless (string-empty-p head)
-            (concat "HEAD@" head))))
-       ((string-match "^(HEAD detached at \\(.+\\))$" branch)
-        (concat "HEAD@" (match-string 1 branch)))
-       (t branch)))))
+       ((and raw (not (string-empty-p raw)))
+        (replace-regexp-in-string "\\`refs/\\(heads\\|remotes\\)/" "" raw))
+       ((executable-find "got")
+        (let ((info (shell-command-to-string "got info 2> \"/dev/null\"")))
+          (when (string-match "work tree branch\\(?: reference\\)?: .*?/\\([^/\n]+\\)$" info)
+            (match-string 1 info))))))))
+
+(defun aweshell/theme-got-dirty-p ()
+  "Return non-nil when active Got worktree has uncommitted modifications."
+  (when (and (aweshell/theme-got-root)
+             (executable-find "got"))
+    (let ((st (shell-command-to-string "got status 2> \"/dev/null\"")))
+      (string-match-p "^[MADRC!~]" st))))
+
+(defun aweshell/theme-git-branch ()
+  "Return current Git or Got branch (with dirty fallback)."
+  (if (aweshell/theme-git-p)
+      (let ((branch (car (vc-git-branches))))
+        (cond
+         ((null branch)
+          (let ((head (string-trim
+                       (shell-command-to-string "git rev-parse --short HEAD 2> \"/dev/null\""))))
+            (unless (string-empty-p head)
+              (concat "HEAD@" head))))
+         ((string-match "^(HEAD detached at \\(.+\\))$" branch)
+          (concat "HEAD@" (match-string 1 branch)))
+         (t branch)))
+    (aweshell/theme-got-branch)))
 
 (defun aweshell/theme-git-dirty-p ()
-  "Return non-nil if current Git working tree has uncommitted changes."
-  (when (aweshell/theme-git-p)
+  "Return non-nil if current Git or Got working tree has uncommitted changes."
+  (cond
+   ((aweshell/theme-git-p)
     (not (string-empty-p
           (string-trim
            (shell-command-to-string
-            "git status --porcelain --ignore-submodules=dirty 2> \"/dev/null\""))))))
+            "git status --porcelain --ignore-submodules=dirty 2> \"/dev/null\"")))))
+   ((aweshell/theme-got-root)
+    (aweshell/theme-got-dirty-p))))
+
+(defun aweshell/theme--msystem-segment ()
+  "Return MSYS2 environment badge string for GUI/PTY prompts when `MSYSTEM' is active."
+  (let ((msys (getenv "MSYSTEM")))
+    (if (and (stringp msys) (not (string-empty-p msys)))
+        (concat
+         (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
+         (aweshell/theme-colorize-with-face msys 'aweshell/theme-magenta-face)
+         " ")
+      "")))
 
 ;;; ================================
 ;;; UNIVERSAL SHELL THEME ENGINE
@@ -323,6 +377,7 @@ adapts to the `pill' ASCII layout on Raw TTYs (< 256 colors)."
          (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
          (aweshell/theme-colorize-with-face aweshell/theme--os-full 'aweshell/theme-magenta-face)
          " "
+         (aweshell/theme--msystem-segment)
          (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
          (aweshell/theme-colorize-with-face "aweshell" 'aweshell/theme-magenta-face)
          (aweshell/theme-colorize-with-face "" delim)
@@ -373,6 +428,7 @@ Single-line rounded pill header in GUI/PTY and structured ASCII pill in Raw TTY.
          (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
          (aweshell/theme-colorize-with-face aweshell/theme--os-short 'aweshell/theme-magenta-face)
          " "
+         (aweshell/theme--msystem-segment)
          (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
          (aweshell/theme-colorize-with-face "aweshell" 'aweshell/theme-magenta-face)
          (aweshell/theme-colorize-with-face " " delim)

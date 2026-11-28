@@ -1084,7 +1084,20 @@ Available Universal Shell themes:
 Updates alias definitions in memory and writes to disk only when changed,
 suppressing minibuffer write messages."
   (require 'em-alias)
-  (let ((aliases `(("clear" "clear-scrollback")
+  (let ((shadowed '("gs" "gd" "gp" "gl" "glog" "gcm" "gbr" "gsw" "grev"
+                    "vs" "vd" "upall" "update-all" "upstp" "upsetup" "update-setup"
+                    "setup" "upsh" "update-shell" "uprc" "update-profile" "upprofile"
+                    "sync-profile" "uped" "update-editors" "upvt" "update-vault"
+                    "upagy" "update-agy" "upext" "update-extensions" "sync-extensions"
+                    "upmodes" "update-emacs-modes" "upsys" "update-system" "u"
+                    "cleansys" "clean-system" "resh" "reinstall-shell"
+                    "bsh" "bench-shell" "cleancache" "ccache" "clean-cache"
+                    "take" "take-dir" "mkcd" "cg" "cd-git-root" "cdb"
+                    "upgit" "plgit" "pull-git" "update-git" "psgit" "push-git"
+                    "runtime" "runtime-exec" "rt" "agy-ct" "agy-container"
+                    "agy-native" "agy-compat" "agy-cp" "agy-bhyve" "agy-lx" "agy-wsl"
+                    "userland" "gnu" "bsd" "default"))
+        (aliases `(("clear" "clear-scrollback")
                    ("cls" "clear-scrollback")
                    ("clr" "clear-scrollback")
                    ("ll" "ls -la $@*")
@@ -1100,13 +1113,13 @@ suppressing minibuffer write messages."
                    ("rm" "rm -i $@*")
                    ("cp" "cp -i $@*")
                    ("mv" "mv -i $@*")
-                   ("gs" "git status $@*")
                    ("ga" "git add $@*")
                    ("gc" "git commit $@*")
-                   ("gp" "git push $@*")
-                   ("gl" "git pull $@*")
-                   ("gd" "git diff $@*")
-                   ("glog" "git log --oneline --graph --decorate $@*")
+                   ("tg" "tog $@*")
+                   ("tgl" "tog log $@*")
+                   ("tgd" "tog diff $@*")
+                   ("tgb" "tog blame $@*")
+                   ("tgt" "tog tree $@*")
                    ("a" "agy $@*")
                    ("aa" "agy --dangerously-skip-permissions $@*")
                    ("ad" "agy --dangerously-skip-permissions $@*")
@@ -1122,30 +1135,6 @@ suppressing minibuffer write messages."
                    ("agyrd" "agy -c --dangerously-skip-permissions $@*")
                    ("agy-continue-auto" "agy -c --dangerously-skip-permissions $@*")
                    ("antigravity" "agy $@*")
-                   ("agy-lx" "agy-lx $@*")
-                   ("agy-compat" "agy-compat $@*")
-                   ("agy-cp" "agy-compat $@*")
-                   ("upall" "update-all $@*")
-                   ("upsh" "update-shell $@*")
-                   ("uprc" "update-profile $@*")
-                   ("uped" "update-editors $@*")
-                   ("upvt" "update-vault $@*")
-                   ("upmodes" "update-emacs-modes $@*")
-                   ("resh" "reinstall-shell $@*")
-                   ("bsh" "bench-shell $@*")
-                   ("cleancache" "cleancache")
-                   ("ccache" "cleancache")
-                   ("take" "take $@*")
-                   ("take-dir" "take $@*")
-                   ("mkcd" "take $@*")
-                   ("cg" "cg")
-                   ("cd-git-root" "cg")
-                   ("cdb" "cg")
-                   ("upgit" "upgit $@*")
-                   ("plgit" "upgit $@*")
-                   ("psgit" "psgit $@*")
-                   ("vs" "vs $@*")
-                   ("vd" "vd $@*")
                    ("nb" "nb $@*")
                    ("vm" "vm $@*")
                    ("gui" "gui $@*")
@@ -1156,10 +1145,6 @@ suppressing minibuffer write messages."
                    ("xwm" "xwm $@*")
                    ("ewm" "ewm $@*")
                    ("exwm" "exwm $@*")
-                   ("userland" "userland $@*")
-                   ("gnu" "gnu")
-                   ("bsd" "bsd")
-                   ("default" "default")
                    ("e" "find-file $1")
                    ("ee" "find-file-other-window $1")
                    ("d" "dired $1")
@@ -1178,6 +1163,11 @@ suppressing minibuffer write messages."
                    ("CC" "CC -fdiagnostics-color=always $@*")
                    ("c++" "c++ -fdiagnostics-color=always $@*")))
         (changed nil))
+    (dolist (stale shadowed)
+      (when (assoc stale eshell-command-aliases-list)
+        (setq eshell-command-aliases-list
+              (cl-remove stale eshell-command-aliases-list :key #'car :test #'string=))
+        (setq changed t)))
     (dolist (alias-def aliases)
       (let* ((alias (car alias-def))
              (def (cadr alias-def))
@@ -1300,6 +1290,188 @@ suppressing minibuffer write messages."
   "Switch userland to default."
   (aweshell/set-userland "default"))
 
+;;; --------------------------------
+;;; CROSS-PLATFORM SHELL & VAULT BRIDGE
+;;; --------------------------------
+
+(defun aweshell--resolve-shell-repo ()
+  "Locate the sovereign Universal Shell repository across UNIX and Windows."
+  (let* ((xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
+         (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
+         (local-app (getenv "LOCALAPPDATA"))
+         (win-prof (getenv "USERPROFILE"))
+         (candidates
+          (delq nil
+                (list (getenv "SHELL_REPO_DIR")
+                      (expand-file-name "shell" "/usr/local/share")
+                      (expand-file-name "shell" xdg-data)
+                      (expand-file-name "~/.local/share/shell")
+                      (expand-file-name "shell" xdg-cfg)
+                      (expand-file-name "~/.shell")
+                      (when local-app (expand-file-name "shell" local-app))
+                      (when win-prof (expand-file-name ".local/share/shell" win-prof))
+                      (when (eq system-type 'windows-nt) "C:/Program Files/Shell")))))
+    (seq-find (lambda (dir)
+                (and (stringp dir)
+                     (not (string-empty-p dir))
+                     (or (file-exists-p (expand-file-name "shell.sh" dir))
+                         (file-exists-p (expand-file-name "target/windows/powershell/profile.ps1" dir)))))
+              candidates)))
+
+(defun aweshell--resolve-vault-repo ()
+  "Locate the sovereign Universal Vault repository across UNIX and Windows."
+  (let* ((xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
+         (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
+         (win-prof (getenv "USERPROFILE"))
+         (candidates
+          (delq nil
+                (list (getenv "VAULT_DIR")
+                      (expand-file-name "vault" xdg-data)
+                      (expand-file-name "~/.local/share/vault")
+                      (expand-file-name "vault" xdg-cfg)
+                      (expand-file-name "~/.vault")
+                      (when win-prof (expand-file-name ".local/share/vault" win-prof))
+                      (when win-prof (expand-file-name ".vault" win-prof))))))
+    (seq-find (lambda (dir)
+                (and (stringp dir)
+                     (not (string-empty-p dir))
+                     (or (file-exists-p (expand-file-name "vault.sh" dir))
+                         (file-exists-p (expand-file-name "vault.ps1" dir))
+                         (file-exists-p (expand-file-name ".git" dir)))))
+              candidates)))
+
+(defun aweshell--windows-pwsh ()
+  "Return preferred PowerShell executable path (`pwsh' before `powershell')."
+  (or (executable-find "pwsh")
+      (executable-find "powershell")))
+
+(defun aweshell--ps-quote (arg)
+  "Quote ARG cleanly inside PowerShell single quotes."
+  (concat "'" (replace-regexp-in-string "'" "''" (format "%s" arg) t t) "'"))
+
+(defun aweshell--ps-map-flag (arg)
+  "Translate common POSIX flags in ARG to PowerShell switch syntax when applicable."
+  (let ((s (format "%s" arg)))
+    (pcase s
+      ("--status" "-Status")
+      ("--dry-run" "-DryRun")
+      ("--help" "-Help")
+      ("--doctor" "-Doctor")
+      ("--install" "-Install")
+      ("--backup" "-Backup")
+      ("--extensions" "-Extensions")
+      ("--pull" "-Pull")
+      ("--keys" "-Keys")
+      ("--perms" "-Perms")
+      ("--quiet" "-Quiet")
+      ("--export" "-Export")
+      (_ s))))
+
+(defun aweshell--noninteractive-flag-p (args)
+  "Return non-nil when ARGS request a read-only or help action."
+  (cl-some (lambda (a)
+             (member (downcase (format "%s" a))
+                     '("-s" "--status" "-n" "--dry-run" "-h" "--help"
+                       "-d" "--doctor" "-k" "--keys" "-p" "--perms"
+                       "-status" "-dryrun" "-help" "-doctor" "status" "help")))
+           args))
+
+(defun aweshell--unix-shell-bin ()
+  "Return preferred POSIX-compatible shell binary for UNIX bridge execution."
+  (or (executable-find "zsh")
+      (executable-find "bash")
+      (executable-find "sh")
+      "sh"))
+
+(defun aweshell--build-unix-shell-cmd (fn-name args &optional include-vault)
+  "Build UNIX shell command loading Universal Shell runtime and invoking FN-NAME with ARGS.
+When INCLUDE-VAULT is non-nil, export resolved `VAULT_DIR' before sourcing `shell.sh'."
+  (let* ((repo (aweshell--resolve-shell-repo))
+         (vault (and include-vault (aweshell--resolve-vault-repo)))
+         (flat (mapcar (lambda (x) (shell-quote-argument (format "%s" x)))
+                       (flatten-tree args)))
+         (arg-str (mapconcat #'identity flat " "))
+         (call-str (if (string-empty-p arg-str) fn-name (concat fn-name " " arg-str))))
+    (unless repo
+      (error "Universal Shell não encontrado no sistema"))
+    (concat
+     "export SHELL_REPO_DIR=" (shell-quote-argument repo) "; "
+     (if vault (concat "export VAULT_DIR=" (shell-quote-argument vault) "; ") "")
+     ". " (shell-quote-argument (expand-file-name "shell.sh" repo)) "; "
+     call-str)))
+
+(defun aweshell--build-windows-ps-cmd (ps-fn args &optional include-vault ps-map-flags-p)
+  "Build PowerShell command loading Universal Shell profile and invoking PS-FN with ARGS.
+When INCLUDE-VAULT is non-nil, dot-source `vault.ps1' when present.
+When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
+  (let* ((repo (aweshell--resolve-shell-repo))
+         (vault (and include-vault (aweshell--resolve-vault-repo)))
+         (profile (and repo (expand-file-name "target/windows/powershell/profile.ps1" repo)))
+         (vault-ps (and vault (expand-file-name "vault.ps1" vault)))
+         (flat (mapcar (lambda (x)
+                         (let ((s (format "%s" x)))
+                           (if ps-map-flags-p (aweshell--ps-map-flag s) s)))
+                       (flatten-tree args)))
+         (arg-str (mapconcat (lambda (s)
+                               (if (and ps-map-flags-p (string-prefix-p "-" s))
+                                   s
+                                 (aweshell--ps-quote s)))
+                             flat " ")))
+    (concat
+     (when (and profile (file-exists-p profile))
+       (concat ". " (aweshell--ps-quote (replace-regexp-in-string "/" "\\\\" profile t t)) "; "))
+     (when (and vault-ps (file-exists-p vault-ps))
+       (concat ". " (aweshell--ps-quote (replace-regexp-in-string "/" "\\\\" vault-ps t t)) "; "))
+     "& " ps-fn
+     (if (string-empty-p arg-str) "" (concat " " arg-str)))))
+
+(defun aweshell--run-shell-fn (unix-fn ps-fn args &optional visual-p include-vault ps-map-flags-p)
+  "Execute UNIX-FN (UNIX) or PS-FN (Windows) with ARGS via inline Eshell or visual TUI."
+  (let ((use-visual (and visual-p (not (aweshell--noninteractive-flag-p args)))))
+    (if (eq system-type 'windows-nt)
+        (let ((pwsh (aweshell--windows-pwsh)))
+          (if (not pwsh)
+              (message "PowerShell (`pwsh` ou `powershell`) não encontrado no PATH.")
+            (let* ((ps-cmd (aweshell--build-windows-ps-cmd ps-fn args include-vault ps-map-flags-p))
+                   (ps-args (list "-NoLogo" "-NoProfile" "-ExecutionPolicy" "Bypass" "-Command" ps-cmd)))
+              (if use-visual
+                  (apply #'aweshell-exec-visual pwsh ps-args)
+                (apply #'eshell-named-command pwsh ps-args)))))
+      (condition-case err
+          (let ((sh-bin (aweshell--unix-shell-bin))
+                (cmd (aweshell--build-unix-shell-cmd unix-fn args include-vault)))
+            (if use-visual
+                (aweshell/exec-in-term cmd (format "*aweshell: %s*" unix-fn))
+              (eshell-named-command sh-bin (list "-c" cmd))))
+        (error
+         (message "%s" (error-message-string err)))))))
+
+(defun aweshell--got-worktree-p (&optional dir)
+  "Return Got worktree root directory when DIR is inside a Got worktree, or nil."
+  (let ((cur (expand-file-name (or dir default-directory))))
+    (catch 'found
+      (while (and cur (not (string-empty-p cur)))
+        (let ((got-dir (expand-file-name ".got" cur)))
+          (when (or (file-directory-p got-dir)
+                    (file-exists-p (expand-file-name "base-commit" got-dir)))
+            (throw 'found cur)))
+        (let ((parent (file-name-directory (directory-file-name cur))))
+          (if (or (null parent) (string-equal parent cur))
+              (throw 'found nil)
+            (setq cur parent)))))))
+
+(defun aweshell--vcs-dispatch (got-args git-args)
+  "Run `got' with GOT-ARGS inside a Got worktree, else `git' with GIT-ARGS."
+  (cond
+   ((aweshell--got-worktree-p)
+    (apply #'eshell-named-command "got" got-args))
+   ((or (file-directory-p ".git")
+        (file-regular-p ".git")
+        (locate-dominating-file default-directory ".git"))
+    (apply #'eshell-named-command "git" git-args))
+   (t
+    (message "Não é um repositório Git ou Work Tree Got."))))
+
 (defun eshell/take (&rest args)
   "Create directory and navigate into it."
   (if (null args)
@@ -1312,67 +1484,105 @@ suppressing minibuffer write messages."
 (defalias 'eshell/mkcd 'eshell/take)
 
 (defun eshell/cg (&rest _)
-  "Change directory to git repository root."
-  (let ((root (locate-dominating-file default-directory ".git")))
+  "Change directory to Git or Got repository root."
+  (let ((root (or (aweshell--got-worktree-p)
+                  (locate-dominating-file default-directory ".git"))))
     (if root
         (eshell/cd root)
-      (message "Não está dentro de um repositório git."))))
+      (message "Não está dentro de um repositório Git ou Got."))))
 
 (defalias 'eshell/cd-git-root 'eshell/cg)
 (defalias 'eshell/cdb 'eshell/cg)
 
-(defun eshell/cleancache (&rest _)
+(defun eshell/cleancache (&rest args)
   "Clean Universal Shell cache."
-  (if (executable-find "clean-cache")
-      (eshell-named-command "clean-cache")
-    (message "Cache limpo.")))
+  (aweshell--run-shell-fn "_cache_clean" "Clean-Cache" args nil nil t))
 
 (defalias 'eshell/ccache 'eshell/cleancache)
 (defalias 'eshell/clean-cache 'eshell/cleancache)
 
 (defun eshell/upgit (&rest args)
-  "Update git repositories."
-  (if (executable-find "update-git")
-      (apply #'eshell-named-command "update-git" args)
-    (eshell-named-command "git" (cons "pull" args))))
+  "Update Git and Got repositories recursively."
+  (aweshell--run-shell-fn "update-git" "Update-Git" args nil nil t))
 
 (defalias 'eshell/plgit 'eshell/upgit)
 (defalias 'eshell/pull-git 'eshell/upgit)
 (defalias 'eshell/update-git 'eshell/upgit)
 
 (defun eshell/psgit (&rest args)
-  "Push git repositories."
-  (if (executable-find "push-git")
-      (apply #'eshell-named-command "push-git" args)
-    (eshell-named-command "git" (cons "push" args))))
+  "Push Git and Got repositories recursively."
+  (aweshell--run-shell-fn "push-git" "Push-Git" args nil nil t))
 
 (defalias 'eshell/push-git 'eshell/psgit)
 
 (defun eshell/vs (&rest args)
   "VCS status for Got or Git."
-  (cond
-   ((or (file-directory-p ".got") (file-exists-p ".got/base-commit"))
-    (apply #'eshell-named-command "got" (cons "status" args)))
-   ((or (file-directory-p ".git") (locate-dominating-file default-directory ".git"))
-    (apply #'eshell-named-command "git" (append '("status" "--short") args)))
-   (t
-    (message "Não é um repositório Git ou Work Tree Got."))))
+  (aweshell--vcs-dispatch (cons "status" args) (append '("status" "--short") args)))
 
 (defalias 'eshell/vcs-status 'eshell/vs)
+(defalias 'eshell/gs 'eshell/vs)
 
 (defun eshell/vd (&rest args)
   "VCS diff for Got or Git."
-  (cond
-   ((or (file-directory-p ".got") (file-exists-p ".got/base-commit"))
-    (apply #'eshell-named-command "got" (cons "diff" args)))
-   ((or (file-directory-p ".git") (locate-dominating-file default-directory ".git"))
-    (apply #'eshell-named-command "git" (cons "diff" args)))
-   (t
-    (message "Não é um repositório Git ou Work Tree Got."))))
+  (aweshell--vcs-dispatch (cons "diff" args) (cons "diff" args)))
 
 (defalias 'eshell/vcs-diff 'eshell/vd)
-(defalias 'eshell/gs 'eshell/vs)
 (defalias 'eshell/gd 'eshell/vd)
+
+(defun eshell/glog (&rest args)
+  "VCS compact log for Got or Git."
+  (aweshell--vcs-dispatch (append '("log" "-l" "20") args)
+                          (append '("log" "--oneline" "--decorate" "--graph" "-n" "20") args)))
+
+(defalias 'eshell/vcs-log 'eshell/glog)
+
+(defun eshell/vcs-commit (&rest args)
+  "VCS commit for Got or Git."
+  (aweshell--vcs-dispatch (cons "commit" args) (cons "commit" args)))
+
+(defun eshell/gcm (&rest args)
+  "VCS commit with message for Got or Git."
+  (aweshell--vcs-dispatch (append '("commit" "-m") args) (append '("commit" "-m") args)))
+
+(defun eshell/gl (&rest args)
+  "VCS pull (Got fetch + update, or Git pull)."
+  (if (aweshell--got-worktree-p)
+      (aweshell--run-shell-fn "vcs-pull" "git pull" args nil nil nil)
+    (apply #'eshell-named-command "git" (cons "pull" args))))
+
+(defalias 'eshell/vcs-pull 'eshell/gl)
+
+(defun eshell/gp (&rest args)
+  "VCS push (Got send or Git push)."
+  (aweshell--vcs-dispatch (cons "send" args) (cons "push" args)))
+
+(defalias 'eshell/vcs-push 'eshell/gp)
+
+(defun eshell/gbr (&rest args)
+  "VCS branch list/create for Got or Git."
+  (aweshell--vcs-dispatch (cons "branch" args) (cons "branch" args)))
+
+(defalias 'eshell/vcs-branch 'eshell/gbr)
+
+(defun eshell/gsw (&rest args)
+  "VCS switch branch for Got or Git."
+  (aweshell--vcs-dispatch (append '("update" "-b") args) (cons "switch" args)))
+
+(defalias 'eshell/vcs-switch 'eshell/gsw)
+
+(defun eshell/vcs-add (&rest args)
+  "VCS stage/track files for Got or Git."
+  (aweshell--vcs-dispatch (cons "add" args) (cons "add" args)))
+
+(defun eshell/grev (&rest args)
+  "VCS revert/restore files for Got or Git."
+  (aweshell--vcs-dispatch (cons "revert" args) (cons "restore" args)))
+
+(defalias 'eshell/vcs-revert 'eshell/grev)
+
+(defun eshell/got-init (&rest args)
+  "Clone bare Git repo and initialize Got worktree via Universal Shell."
+  (aweshell--run-shell-fn "got-init" "git" args nil nil nil))
 
 (defun eshell/gst (&rest args)
   "Run git status."
@@ -1386,33 +1596,13 @@ suppressing minibuffer write messages."
   "Run git checkout -b."
   (apply #'eshell-named-command "git" "checkout" "-b" args))
 
-(defun eshell/gsw (&rest args)
-  "Run git switch."
-  (apply #'eshell-named-command "git" "switch" args))
-
 (defun eshell/gswc (&rest args)
   "Run git switch -c."
   (apply #'eshell-named-command "git" "switch" "-c" args))
 
-(defun eshell/gcm (&rest args)
-  "Run git commit -m."
-  (apply #'eshell-named-command "git" "commit" "-m" args))
-
 (defun eshell/gaa (&rest args)
   "Run git add --all."
   (apply #'eshell-named-command "git" "add" "--all" args))
-
-(defun eshell/gl (&rest args)
-  "Run git pull."
-  (apply #'eshell-named-command "git" "pull" args))
-
-(defun eshell/gp (&rest args)
-  "Run git push."
-  (apply #'eshell-named-command "git" "push" args))
-
-(defun eshell/glog (&rest args)
-  "Run git log with compact graph format."
-  (apply #'eshell-named-command "git" "log" "--oneline" "--decorate" "--graph" "-n" "20" args))
 
 (defun eshell/extract (file)
   "Extract archive FILE based on its file extension."
@@ -1448,67 +1638,158 @@ suppressing minibuffer write messages."
 
 (defalias 'eshell/x 'eshell/extract)
 
-(defun eshell/u (&rest args)
-  "Update entire ecosystem and package managers."
-  (if (executable-find "update-all")
-      (apply #'eshell-named-command "update-all" args)
-    (apply #'eshell/upgit args)))
+(defun eshell/upall (&rest args)
+  "Orchestrate full cross-platform ecosystem and OS update."
+  (aweshell--run-shell-fn "update-all" "Update-All" args t t t))
+
+(defalias 'eshell/update-all 'eshell/upall)
+(defalias 'eshell/u 'eshell/upall)
+
+(defun eshell/upstp (&rest args)
+  "Audit, clone, doctor, or update local Universal Setup without running recipes."
+  (aweshell--run-shell-fn "update-setup" "Update-Setup" args nil nil t))
+
+(defalias 'eshell/upsetup 'eshell/upstp)
+(defalias 'eshell/update-setup 'eshell/upstp)
+
+(defun eshell/setup (&rest args)
+  "Execute Universal Setup orchestrator (`setup.sh')."
+  (aweshell--run-shell-fn "setup-run" "Invoke-Setup" args t nil nil))
 
 (defun eshell/upsh (&rest args)
   "Update Universal Shell repository."
-  (if (executable-find "update-shell")
-      (apply #'eshell-named-command "update-shell" args)
-    (message "Comando 'update-shell' não encontrado.")))
+  (aweshell--run-shell-fn "update-shell" "Update-Shell" args nil nil t))
+
+(defalias 'eshell/update-shell 'eshell/upsh)
 
 (defun eshell/uprc (&rest args)
-  "Update Universal Profile repository."
-  (if (executable-find "update-profile")
-      (apply #'eshell-named-command "update-profile" args)
-    (message "Comando 'update-profile' não encontrado.")))
+  "Update Universal Profile repository and sync dotfiles."
+  (aweshell--run-shell-fn "update-profile" "Update-Profile" args nil nil t))
+
+(defalias 'eshell/update-profile 'eshell/uprc)
+(defalias 'eshell/upprofile 'eshell/uprc)
+(defalias 'eshell/sync-profile 'eshell/uprc)
 
 (defun eshell/uped (&rest args)
   "Update text editor configurations."
-  (if (executable-find "update-editors")
-      (apply #'eshell-named-command "update-editors" args)
-    (message "Comando 'update-editors' não encontrado.")))
+  (aweshell--run-shell-fn "update-editors" "Update-Editors" args nil nil t))
+
+(defalias 'eshell/update-editors 'eshell/uped)
 
 (defun eshell/upmodes (&rest args)
   "Update Emacs submodules and local packages."
-  (if (executable-find "update-emacs-modes")
-      (apply #'eshell-named-command "update-emacs-modes" args)
-    (message "Comando 'update-emacs-modes' não encontrado.")))
+  (aweshell--run-shell-fn "update-emacs-modes" "Update-EmacsModes" args nil nil t))
+
+(defalias 'eshell/update-emacs-modes 'eshell/upmodes)
 
 (defun eshell/upvt (&rest args)
-  "Update cryptographic Vault repository."
-  (if (executable-find "update-vault")
-      (apply #'eshell-named-command "update-vault" args)
-    (message "Comando 'update-vault' não encontrado.")))
+  "Update cryptographic Vault repository and refresh SSH keys."
+  (aweshell--run-shell-fn "update-vault" "Update-Vault" args nil t t))
+
+(defalias 'eshell/update-vault 'eshell/upvt)
+
+(defun eshell/upagy (&rest args)
+  "Audit or update Antigravity CLI (`agy update')."
+  (aweshell--run-shell-fn "update-agy" "Update-Agy" args t nil t))
+
+(defalias 'eshell/update-agy 'eshell/upagy)
+
+(defun eshell/upext (&rest args)
+  "Sync declarative IDE extensions (VS Code, VSCodium, Antigravity)."
+  (aweshell--run-shell-fn "sync-extensions" "Sync-Extensions" args nil nil t))
+
+(defalias 'eshell/update-extensions 'eshell/upext)
+(defalias 'eshell/sync-extensions 'eshell/upext)
+
+(defun eshell/upsys (&rest args)
+  "Update OS package managers cleanly across Linux, BSD, and Windows."
+  (aweshell--run-shell-fn "update-system" "Update-System" args t nil t))
+
+(defalias 'eshell/update-system 'eshell/upsys)
+
+(defun eshell/cleansys (&rest args)
+  "Clean orphan packages and OS package caches."
+  (aweshell--run-shell-fn "clean-system" "Clean-System" args t nil t))
+
+(defalias 'eshell/clean-system 'eshell/cleansys)
+(defalias 'eshell/clearsys 'eshell/cleansys)
+(defalias 'eshell/sysclean 'eshell/cleansys)
+(defalias 'eshell/syscls 'eshell/cleansys)
+(defalias 'eshell/clear-system 'eshell/cleansys)
+
+(defun eshell/vault-keys (&rest args)
+  "Sync SSH keys from Vault into active ssh-agent."
+  (aweshell--run-shell-fn "vault-keys" "vault-keys" args nil t t))
+
+(defun eshell/vault-ssh-config (&rest args)
+  "Generate or reconcile SSH config Match blocks from Vault keys."
+  (aweshell--run-shell-fn "vault-ssh-config" "vault-ssh-config" args nil t t))
+
+(defun eshell/vault-status (&rest args)
+  "Inspect cryptographic Vault status."
+  (aweshell--run-shell-fn "vault-status" "vault-status" args nil t t))
+
+(defun eshell/vault-audit (&rest args)
+  "Audit cryptographic Vault permissions and integrity."
+  (aweshell--run-shell-fn "vault-audit" "vault-audit" args nil t t))
+
+(defun eshell/vault-perms (&rest args)
+  "Heal restrictive octal permissions on Vault files and directories."
+  (aweshell--run-shell-fn "vault-perms" "vault-perms" args nil t t))
+
+(defun eshell/runtime (&rest args)
+  "Inspect or configure `SHELL_RUNTIME' mode across UNIX and Windows."
+  (aweshell--run-shell-fn "runtime" "runtime" args nil nil nil))
+
+(defun eshell/runtime-exec (&rest args)
+  "Execute command inside the active or requested `SHELL_RUNTIME' backend."
+  (aweshell--run-shell-fn "runtime-exec" "runtime-exec" args t nil nil))
+
+(defalias 'eshell/rt 'eshell/runtime-exec)
+
+(defun eshell/agy-native (&rest args)
+  "Execute Antigravity CLI directly on host."
+  (aweshell--run-shell-fn "agy-native" "agy-native" args t nil nil))
+
+(defun eshell/agy-container (&rest args)
+  "Execute Antigravity CLI inside an isolated container."
+  (aweshell--run-shell-fn "agy-container" "agy-container" args t nil nil))
+
+(defalias 'eshell/agy-ct 'eshell/agy-container)
+
+(defun eshell/agy-compat (&rest args)
+  "Execute Antigravity CLI under compatibility layer (FreeBSD Linuxulator / Windows MSYS2)."
+  (aweshell--run-shell-fn "agy-compat" "agy" args t nil nil))
+
+(defalias 'eshell/agy-cp 'eshell/agy-compat)
+
+(defun eshell/agy-bhyve (&rest args)
+  "Execute Antigravity CLI in FreeBSD Bhyve Linux VM."
+  (aweshell--run-shell-fn "agy-bhyve" "agy" args t nil nil))
+
+(defalias 'eshell/agy-lx 'eshell/agy-bhyve)
+
+(defun eshell/agy-wsl (&rest args)
+  "Execute Antigravity CLI inside Windows WSL."
+  (aweshell--run-shell-fn "agy" "agy-wsl" args t nil nil))
 
 (defun eshell/uplx (&rest args)
   "Update Linux system packages."
-  (if (executable-find "update-linux")
-      (apply #'eshell-named-command "update-linux" args)
-    (message "Comando 'update-linux' não encontrado.")))
+  (aweshell--run-shell-fn "update-linux" "Update-System" args t nil t))
 
 (defalias 'eshell/updeb 'eshell/uplx)
 
 (defun eshell/upfb (&rest args)
   "Update FreeBSD system packages and ports."
-  (if (executable-find "update-freebsd")
-      (apply #'eshell-named-command "update-freebsd" args)
-    (message "Comando 'update-freebsd' não encontrado.")))
+  (aweshell--run-shell-fn "update-freebsd" "Update-System" args t nil t))
 
 (defun eshell/upob (&rest args)
   "Update OpenBSD system packages and ports."
-  (if (executable-find "update-openbsd")
-      (apply #'eshell-named-command "update-openbsd" args)
-    (message "Comando 'update-openbsd' não encontrado.")))
+  (aweshell--run-shell-fn "update-openbsd" "Update-System" args t nil t))
 
 (defun eshell/upnb (&rest args)
   "Update NetBSD system packages and pkgsrc."
-  (if (executable-find "update-netbsd")
-      (apply #'eshell-named-command "update-netbsd" args)
-    (message "Comando 'update-netbsd' não encontrado.")))
+  (aweshell--run-shell-fn "update-netbsd" "Update-System" args t nil t))
 
 (defun eshell/fb (&rest args)
   "Dispatch FreeBSD hypervisor / VM command."
@@ -1537,15 +1818,16 @@ suppressing minibuffer write messages."
 
 (defun eshell/resh (&rest args)
   "Reinstall and re-bootstrap Universal Shell."
-  (if (executable-find "reinstall-shell")
-      (apply #'eshell-named-command "reinstall-shell" args)
-    (message "Comando 'reinstall-shell' não encontrado.")))
+  (aweshell--run-shell-fn "reinstall-shell" "Reinstall-Shell" args t nil t))
+
+(defalias 'eshell/reinstall-shell 'eshell/resh)
 
 (defun eshell/bsh (&rest args)
   "Run shell benchmark suite."
-  (if (executable-find "bench-shell")
-      (apply #'eshell-named-command "bench-shell" args)
-    (message "Comando 'bench-shell' não encontrado.")))
+  (aweshell--run-shell-fn "bench-shell" "Bench-Shell" args nil nil t))
+
+(defalias 'eshell/bench-shell 'eshell/bsh)
+(defalias 'eshell/shell-bench 'eshell/bsh)
 
 ;;; --------------------------------
 ;;; VISUAL TUI LIFECYCLE
@@ -1726,7 +2008,15 @@ suppressing minibuffer write messages."
 
 (defun aweshell/exec-in-term (cmd-str buf-name)
   "Execute CMD-STR in terminal buffer BUF-NAME via eat, vterm, or ansi-term."
-  (let ((parent-buf (current-buffer)))
+  (let* ((parent-buf (current-buffer))
+         (is-win (eq system-type 'windows-nt))
+         (win-pwsh (when is-win (aweshell--windows-pwsh)))
+         (eat-prog (if is-win (or win-pwsh "cmd.exe") "/usr/bin/env"))
+         (eat-args (if is-win
+                       (if win-pwsh
+                           (list "-NoLogo" "-NoProfile" "-ExecutionPolicy" "Bypass" "-Command" cmd-str)
+                         (list "/c" cmd-str))
+                     (list "sh" "-c" cmd-str))))
     (cond
      ((and (require 'eat nil t) (fboundp 'eat-exec))
       (let ((buf (get-buffer-create buf-name)))
@@ -1735,7 +2025,7 @@ suppressing minibuffer write messages."
             (eat-mode))
           (setq-local eshell-parent-buffer parent-buf)
           (pop-to-buffer-same-window buf)
-          (eat-exec buf buf-name "/usr/bin/env" nil (list "sh" "-c" cmd-str))
+          (eat-exec buf buf-name eat-prog nil eat-args)
           (aweshell/attach-visual-cleanup buf parent-buf)
           (when (fboundp 'eat-semi-char-mode)
             (eat-semi-char-mode))
@@ -1766,6 +2056,7 @@ suppressing minibuffer write messages."
 (defun aweshell-exec-visual (&rest args)
   "Execute visual command ARGS in a separate terminal emulator buffer."
   (let* ((parent-buf (current-buffer))
+         (is-win (eq system-type 'windows-nt))
          (program (car args))
          (cmd-name (file-name-nondirectory (or program "")))
          (cmd-args (cdr args))
@@ -1779,7 +2070,9 @@ suppressing minibuffer write messages."
             (eat-mode))
           (setq-local eshell-parent-buffer parent-buf)
           (pop-to-buffer-same-window buf)
-          (eat-exec buf buf-name "/usr/bin/env" nil (list "sh" "-c" full-cmd))
+          (if is-win
+              (eat-exec buf buf-name program nil cmd-args)
+            (eat-exec buf buf-name "/usr/bin/env" nil (list "sh" "-c" full-cmd)))
           (aweshell/attach-visual-cleanup buf parent-buf)
           (when (fboundp 'eat-semi-char-mode)
             (eat-semi-char-mode))
