@@ -1811,14 +1811,18 @@ suppressing minibuffer write messages."
 (defalias 'aweshell/exec-visual #'aweshell-exec-visual)
 
 (defun aweshell--freebsd-script (name)
-  "Locate FreeBSD target script NAME in XDG data or Environment/Shell."
-  (let ((xdg (expand-file-name
-              (concat "shell/target/freebsd/" name)
-              (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share"))))
-        (dev (expand-file-name
-              (concat "~/Documents/Environment/Shell/target/freebsd/" name))))
-    (cond ((file-exists-p xdg) xdg)
-          ((file-exists-p dev) dev))))
+  "Locate FreeBSD target script NAME via sovereign Shell resolution cascade."
+  (let* ((rel (concat "target/freebsd/" name))
+         (xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
+         (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
+         (candidates (delq nil
+                           (list (when-let* ((env (getenv "SHELL_REPO_DIR")))
+                                   (expand-file-name rel env))
+                                 (expand-file-name rel "/usr/local/share/shell")
+                                 (expand-file-name (concat "shell/" rel) xdg-data)
+                                 (expand-file-name (concat "shell/" rel) xdg-cfg)
+                                 (expand-file-name rel (expand-file-name "~/.shell"))))))
+    (seq-find #'file-exists-p candidates)))
 
 (defun aweshell--rewrite-visual-args (args)
   "Rewrite visual command ARGS for FreeBSD Bhyve or Linux compat when needed."

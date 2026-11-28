@@ -228,7 +228,7 @@ make deploy
 A configuração opera de forma **100% autônoma e reentrante**:
 
 - **EAF (Emacs Application Framework):** Auto-ativado se o Emacs rodar em modo gráfico (`display-graphic-p`), a pasta existir em `opt/` e o `python3` estiver no PATH.
-- **Módulos de IA (gptel, ellama, org-ai) e Minuet:** Auto-ativados se houver credenciais disponíveis em variáveis de ambiente (`GEMINI_API_KEY`, etc.), no Vault local (`~/.vault` / `/usr/local/share/vault`) ou em arquivos `.authinfo.gpg`.
+- **Módulos de IA (gptel, ellama, org-ai) e Minuet:** Auto-ativados se houver credenciais disponíveis em variáveis de ambiente (`GEMINI_API_KEY`, etc.), no Vault local (`~/.local/share/vault`, `~/.config/vault`, `~/.vault`) ou em arquivos `.authinfo.gpg`.
 - **Tree-sitter & LaTeX:** Auto-ativados se o suporte estiver compilado no Emacs (`treesit-available-p`) ou os compiladores (`latex`/`pdflatex`) estiverem no PATH.
 - Em ambientes sem esses recursos, a inicialização ocorre de forma pura e instantânea (&lt; 50ms), sem alertas ou falhas.
 
