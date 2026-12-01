@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+# template:sync
 # ----------------------------------------------------------------
 # Universal Git Pre-Commit Hook — Total Self-Healing Gate
 # ----------------------------------------------------------------
@@ -38,7 +39,7 @@ non_exec_names = {
 }
 crlf_exts = {".bat", ".cmd", ".ps1", ".reg", ".sln", ".vcxproj"}
 text_exts = {
-    ".sh", ".bash", ".zsh", ".ksh", ".fish", ".nu", ".py", ".md", ".txt",
+    ".sh", ".bash", ".zsh", ".ksh", ".fish", ".nu", ".py", ".pyw", ".md", ".txt",
     ".json", ".jsonc", ".yml", ".yaml", ".toml", ".ini", ".css", ".scss",
     ".el", ".lisp", ".lua", ".vim", ".conf", ".c", ".h", ".cpp", ".hpp",
     ".cc", ".rs", ".go", ".java", ".js", ".mjs", ".cjs", ".ts", ".jsx",

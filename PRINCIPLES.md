@@ -1,3 +1,5 @@
+<!-- template:sync -->
+
 # 📜 Princípios de Engenharia & Filosofia de Software
 
 > _"Rule of Separation: Separate policy from mechanism; separate engine from interface."_<br>
@@ -278,3 +280,9 @@ O código adota estritamente três categorias formais de comentários, com banim
 - **Comportamento Universal Pertence à Camada do Grupo:** Se um comportamento, protocolo, capacidade ou invariante de segurança é compartilhado por todo um conjunto de componentes, ele deve ser documentado no nível de abstração do grupo (documento de arquitetura, especificação geral ou README raiz).
 - **Proibição de Falsa Especialização:** É proibido rotular um submembro específico com uma propriedade universal do grupo como se fosse uma característica exclusiva dele, evitando criar falsas assimetrias e confusão arquitetural.
 - **Especialização Legítima:** Um componente específico só deve documentar particularidades se implementar o comportamento de forma substancialmente especializada, aprofundada ou otimizada.
+
+### 11. Arquitetura de Propagação de Artefatos Estáticos (Static Template Sync)
+
+- **Fonte Única da Verdade (_Single Source of Truth_):** Arquivos estáticos de governança e tooling transversal (`PRINCIPLES.md`, `CONTRIBUTING.md`, `LICENSE`, `.editorconfig`, `.gitattributes`, `.prettierrc`, `.githooks/*`, `.github/workflows/ci.yml`, `.scripts/audit/*` e `AGENTS.md` uniforme) pertencem centralmente a `Template/` no repositório hub `Environment`. O alvo `make sync-template` percorre propositalmente todo o `$WORKSPACE_ROOT` (`..`, ignorando `Open Source/`/`OSS/`) para eliminar deriva entre repositórios federados e autônomos — isso **não** representa vazamento nem acoplamento acidental.
+- **Cabeçalho Explícito de Sincronização (`template:sync`):** Cada artefato estático gerenciado declara opt-in explícito em seu cabeçalho (`<!-- template:sync -->` em Markdown; `# template:sync` nas primeiras linhas de scripts, hooks, YAML, `.editorconfig` e `.gitattributes`). Sem `BOOTSTRAP_SYNC=1`, `sync-template` sobrescreve **apenas** arquivos ausentes ou portadores do marcador; remover o marcador congela soberanamente uma customização local (_opt-out_).
+- **Retroalimentação Global:** Qualquer melhoria útil criada em um repositório local pertencente a um arquivo estático deve ser promovida a `Template/` (e propagada via `sync-template`) em vez de permanecer como bifurcação isolada, salvo quando genuinamente específica de domínio.

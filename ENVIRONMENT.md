@@ -245,7 +245,7 @@ Baseados nos 17 Princípios UNIX (_The Art of UNIX Programming_, Eric S. Raymond
 
 - Todo repositório do ecossistema possui:
     - `.githooks/pre-commit` executável e atômico para validar integridade, sintaxe e formatação antes do commit.
-    - `AGENTS.md` uniforme sincronizado via `make sync-template` quando inicia com `<!-- template:sync -->` (permitindo congelamento opt-out em hubs customizados ao remover o marcador).
+    - **Template Estático Federado (`make sync-template` + marcador `template:sync`):** O alvo `make sync-template` do `Environment` varre propositalmente o diretório raiz de trabalho (`$WORKSPACE_ROOT` / `..`, ignorando `Open Source/` e `OSS/`) porque os arquivos estáticos de governança (`PRINCIPLES.md`, `CONTRIBUTING.md`, `LICENSE`, `.editorconfig`, `.gitattributes`, `.prettierrc`, `.githooks/*`, `.github/workflows/ci.yml`, `.scripts/audit/*` e `AGENTS.md` padrão) pertencem a uma **Fonte Única da Verdade** em `Template/`. Isso **não** é acoplamento indevido: alterações estruturais desses artefatos são feitas em `Template/` e propagadas atomicamente a todos os repositórios do ecossistema, desde que o arquivo de destino contenha o marcador explícito **`template:sync`** no cabeçalho (`<!-- template:sync -->` em Markdown; `# template:sync` nas primeiras linhas de código/config); arquivos sem o marcador são tratados como sobrescritas locais congeladas (_opt-out_).
     - `.agents/rules/principles.md` com diretrizes de engenharia específicas do seu domínio.
     - `.agents/skills/` com runbooks cognitivos padronizados (`universal-*`, `agentic-repo-governance`, `primary-source-research`).
 

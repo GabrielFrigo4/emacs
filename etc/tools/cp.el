@@ -112,9 +112,10 @@
               (progn
                 (with-temp-file src
                   (insert "int main(void) { return 0; }\n"))
-                (setq ok (zerop (call-process compiler nil nil nil
-                                              xflag "-fsanitize=address,undefined"
-                                              src "-o" exe))))
+                (setq ok (and (zerop (call-process compiler nil nil nil
+                                                   xflag "-fsanitize=address,undefined"
+                                                   src "-o" exe))
+                              (zerop (call-process exe nil nil nil)))))
             (ignore-errors (when (file-exists-p src) (delete-file src)))
             (ignore-errors (when (file-exists-p exe) (delete-file exe))))
           (push (cons key ok) cp--sanitizer-cache)
@@ -243,7 +244,9 @@
                  (fboundp 'org-mode))
         (org-mode))
       (when (or (zerop (buffer-size))
-                (and lang (called-interactively-p 'any)))
+                (and lang
+                     (called-interactively-p 'any)
+                     (y-or-n-p "Buffer *cp-org* já possui conteúdo. Substituir template? ")))
         (erase-buffer)
         (insert
          (format

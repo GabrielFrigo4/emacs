@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+# template:sync
 # ----------------------------------------------------------------
 # Universal Git Commit-Msg Hook — Conventional Commits Gate
 # ----------------------------------------------------------------

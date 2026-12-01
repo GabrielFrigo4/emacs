@@ -86,6 +86,22 @@
       (when-let* ((cb (get-buffer "*cp-org*")))
         (let ((kill-buffer-query-functions nil))
           (kill-buffer cb)))))
+  (unwind-protect
+      (progn
+        (with-current-buffer (get-buffer-create "*cp-org*")
+          (erase-buffer)
+          (insert "EXISTING_SOLUTION"))
+        (cl-letf (((symbol-function 'called-interactively-p) (lambda (&rest _) t))
+                  ((symbol-function 'y-or-n-p) (lambda (&rest _) nil))
+                  ((symbol-function 'switch-to-buffer) #'ignore)
+                  (global-display-line-numbers-mode nil))
+          (cp/org "python"))
+        (with-current-buffer "*cp-org*"
+          (test-cp/assert (string= (buffer-string) "EXISTING_SOLUTION")
+                          "cp/org must preserve existing content when overwrite is declined")))
+    (when-let* ((cb (get-buffer "*cp-org*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer cb))))
   (let* ((tmp (make-temp-file "emacs-cp-dirs-" t))
          (ws-m (expand-file-name "Training/Marathon" tmp)))
     (unwind-protect

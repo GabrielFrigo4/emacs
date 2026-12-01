@@ -335,6 +335,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-console" 'font-lock-string-face raw-tty)
             "Aweshell" "Abrir Aweshell"
             (lambda (&rest _)
+              (require 'aweshell nil t)
               (if (fboundp 'aweshell/toggle)
                   (aweshell/toggle)
                 (eshell)))
@@ -349,7 +350,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
-            "Antigravity" "Abrir Antigravity"
+            "Antigravity" "Abrir Antigravity (C-u: escolher pasta)"
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
@@ -420,7 +421,11 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
                     "Agenda" "Painel do Dia"
-                    (lambda (&rest _) (org-agenda nil "d"))
+                    (lambda (&rest _)
+                      (require 'org nil t)
+                      (when (fboundp 'org/ensure-suite-dirs)
+                        (org/ensure-suite-dirs))
+                      (org-agenda nil "d"))
                     'interface/dashboard-button-face raw-tty)))))
          (desktop-row
           (when os-wm-p
@@ -497,29 +502,35 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             (insert (propertize "\n" 'face '(:height 0.25)))))
         (setq row-tail (cdr row-tail))))))
 
+(defvar-local interface/dashboard--pressed-widget nil
+  "Dashboard widget pressed on `down-mouse-1' awaiting `mouse-1' release.")
+
+(defun interface/dashboard--widget-at-point (pt)
+  "Return Dashboard button or widget strictly at PT, or nil."
+  (when (integerp pt)
+    (or (get-char-property pt 'button)
+        (widget-at pt))))
+
 (defun interface/dashboard-safe-click (&optional event)
-  "Invoke Dashboard widget at EVENT safely without spurious buffer-switch errors."
+  "Invoke Dashboard widget at EVENT safely on single-fire release."
   (interactive (list last-input-event))
   (condition-case err
       (let* ((ev (or event last-input-event))
              (posn (and (listp ev) (event-start ev)))
              (win (and (posnp posn) (posn-window posn)))
-             (pt (or (and (posnp posn) (posn-point posn)) (point))))
+             (pt (or (and (posnp posn) (posn-point posn)) (point)))
+             (pressed interface/dashboard--pressed-widget))
+        (setq interface/dashboard--pressed-widget nil
+              track-mouse nil)
         (when (and (window-live-p win) (not (eq win (selected-window))))
           (select-window win))
-        (when (integerp pt)
-          (let ((widget (or (get-char-property pt 'button)
-                            (widget-at pt)
-                            (and (> pt (point-min))
-                                 (or (get-char-property (1- pt) 'button)
-                                     (widget-at (1- pt))))
-                            (and (< pt (point-max))
-                                 (or (get-char-property (1+ pt) 'button)
-                                     (widget-at (1+ pt)))))))
-            (when widget
-              (widget-apply-action widget ev)
-              t))))
+        (when-let* ((widget (interface/dashboard--widget-at-point pt)))
+          (when (or (null pressed) (eq widget pressed))
+            (widget-apply-action widget ev)
+            t)))
     (error
+     (setq interface/dashboard--pressed-widget nil
+           track-mouse nil)
      (message "Dashboard: %s" (error-message-string err))
      nil)))
 
@@ -531,7 +542,18 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
 (defun interface/dashboard-widget-click-a (orig-fn &rest args)
   "Guard `widget-button-click' ORIG-FN with ARGS inside `dashboard-mode' buffers."
   (if (derived-mode-p 'dashboard-mode)
-      (interface/dashboard-safe-click (or (car args) last-input-event))
+      (let ((ev (or (car args) last-input-event)))
+        (if (memq 'down (ignore-errors (event-modifiers ev)))
+            (let* ((posn (and (listp ev) (event-start ev)))
+                   (win (and (posnp posn) (posn-window posn)))
+                   (pt (or (and (posnp posn) (posn-point posn)) (point))))
+              (when (and (window-live-p win) (not (eq win (selected-window))))
+                (select-window win))
+              (setq interface/dashboard--pressed-widget
+                    (interface/dashboard--widget-at-point pt)
+                    track-mouse nil)
+              nil)
+          (interface/dashboard-safe-click ev)))
     (apply orig-fn args)))
 
 (defun interface/dashboard-adapt-to-frame (&optional frame)
@@ -1032,14 +1054,18 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
 (setq track-mouse nil)
 
 (when (boundp 'pgtk-wait-for-event-timeout)
-  (setq pgtk-wait-for-event-timeout 0.001))
+  (setq pgtk-wait-for-event-timeout 0.01))
 
 (defvar interface/pgtk--last-hover nil
   "Cached hover target from the previous polling iteration.")
 
+(defvar interface/pgtk--hover-timer nil
+  "Active PGTK hover polling timer scoped to Dashboard buffers.")
+
 (defun interface/pgtk-poll-mouse-hover ()
   "Poll mouse position under PGTK to update button/mouse-face hover smoothly."
   (when (and (featurep 'pgtk)
+             (not (active-minibuffer-window))
              (not (input-pending-p))
              (let ((mods (ignore-errors (event-modifiers last-input-event))))
                (not (or (memq 'down mods)
@@ -1108,8 +1134,18 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
           (redisplay t)))
       nil)))
 
+(defun interface/pgtk--dashboard-hover-tick ()
+  "Run PGTK hover polling only when a `dashboard-mode' window is visible."
+  (when (and (not (active-minibuffer-window))
+             (seq-some (lambda (w)
+                         (with-current-buffer (window-buffer w)
+                           (derived-mode-p 'dashboard-mode)))
+                       (window-list nil 'no-minibuf)))
+    (interface/pgtk-poll-mouse-hover)))
+
 (when (and (featurep 'pgtk) (not noninteractive))
-  (run-with-timer 0.03 0.03 #'interface/pgtk-poll-mouse-hover))
+  (setq interface/pgtk--hover-timer
+        (run-with-timer 0.12 0.12 #'interface/pgtk--dashboard-hover-tick)))
 
 ;;; --------------------------------
 ;;; VISUAL & NAVIGATION POLISH

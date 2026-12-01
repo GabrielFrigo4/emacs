@@ -1,3 +1,4 @@
+# template:sync
 # ================================================================
 # DEFAULT BEHAVIOR & LINE ENDING NORMALIZATION
 # ================================================================
@@ -46,6 +47,7 @@ Vagrantfile       text eol=lf
 # SOURCE CODE & SEMANTIC DIFF DRIVERS
 # ================================================================
 *.py              text eol=lf diff=python
+*.pyw             text eol=lf diff=python
 *.c               text eol=lf diff=cpp
 *.cpp             text eol=lf diff=cpp
 *.cc              text eol=lf diff=cpp

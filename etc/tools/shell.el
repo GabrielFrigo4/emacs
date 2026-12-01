@@ -62,41 +62,74 @@
   :type 'boolean
   :group 'shell)
 
+(defun shell--w32-quote-arg (arg)
+  "Quote ARG cleanly for a Windows command-line parameter string."
+  (let ((s (format "%s" arg)))
+    (if (or (string-empty-p s) (string-match-p "[ \t\"]" s))
+        (concat "\"" (replace-regexp-in-string "\"" "\\\\\"" s t t) "\"")
+      s)))
+
+(defun shell--w32-launch (program &optional args dir)
+  "Launch Windows PROGRAM with ARGS at DIR visibly via ShellExecute or fallback."
+  (let* ((raw-dir (file-name-as-directory (expand-file-name (or dir default-directory))))
+         (default-directory raw-dir)
+         (arg-str (when args (mapconcat #'shell--w32-quote-arg args " "))))
+    (if (and (eq system-type 'windows-nt) (fboundp 'w32-shell-execute))
+        (w32-shell-execute "open" program arg-str)
+      (let ((w32-start-process-show-window t))
+        (apply #'start-process
+               (format "win-%s" (file-name-base program))
+               nil program args)))
+    t))
+
+(defun shell--resolve-windows-terminal ()
+  "Resolve `wt.exe' via PATH or WindowsApps App Execution Alias."
+  (or (executable-find "wt.exe")
+      (when (eq system-type 'windows-nt)
+        (when-let* ((local-app (getenv "LOCALAPPDATA")))
+          (let ((wt (expand-file-name "Microsoft/WindowsApps/wt.exe" local-app)))
+            (when (file-exists-p wt) wt))))))
+
 (defun shell/open-windows-terminal (&optional dir command)
   "Open native Windows Terminal (`wt.exe') at DIR running optional COMMAND.
-Falls back to `pwsh', `powershell', or `cmd.exe' when `wt.exe' is unavailable."
+Falls back to visible `pwsh', `powershell', or `cmd.exe' when `wt.exe' is absent."
   (interactive)
   (let* ((target-dir (expand-file-name (or dir default-directory)))
-         (wt (executable-find "wt.exe"))
+         (win-dir (if (and (eq system-type 'windows-nt)
+                           (fboundp 'convert-standard-filename))
+                      (convert-standard-filename target-dir)
+                    target-dir))
+         (wt (shell--resolve-windows-terminal))
          (pwsh (or (executable-find "pwsh") (executable-find "powershell")))
-         (cmd-bin (or pwsh (executable-find "cmd") "cmd.exe")))
+         (cmd-bin (or pwsh (executable-find "cmd") "cmd.exe"))
+         (has-cmd (and (stringp command) (not (string-empty-p command)))))
     (if wt
-        (let ((args (list "-d" target-dir)))
-          (when (and (stringp command) (not (string-empty-p command)))
+        (let ((args (list "-d" win-dir)))
+          (when has-cmd
             (setq args (append args
                                (if pwsh
-                                   (list pwsh "-NoLogo" "-Command" command)
-                                 (list cmd-bin "/c" command)))))
-          (apply #'start-process "windows-terminal" nil wt args))
-      (let ((default-directory target-dir))
-        (if (and (stringp command) (not (string-empty-p command)))
-            (start-process "win-shell" nil cmd-bin
-                           (if pwsh "-NoLogo" "/c")
-                           (if pwsh "-Command" command)
-                           (if pwsh command ""))
-          (start-process "win-shell" nil cmd-bin))))
+                                   (list pwsh "-NoLogo" "-NoExit" "-Command" command)
+                                 (list cmd-bin "/k" command)))))
+          (shell--w32-launch wt args target-dir))
+      (let ((args (if has-cmd
+                      (if pwsh
+                          (list "-NoLogo" "-NoExit" "-Command" command)
+                        (list "/k" command))
+                    (when pwsh (list "-NoLogo")))))
+        (shell--w32-launch cmd-bin args target-dir)))
     t))
 
 (defun shell/open-terminal (&optional arg)
-  "Open interactive terminal (`eat' on UNIX, `wt.exe' on Windows).
-With prefix ARG on Windows, launch internal `eat' instead of `wt.exe'."
+  "Open interactive terminal (`eat' on UNIX, Windows Terminal on Windows).
+With prefix ARG on Windows, launch internal `aweshell/new' instead of `wt.exe'."
   (interactive "P")
   (if (and (eq system-type 'windows-nt)
            shell/windows-prefer-wt
-           (not arg)
-           (executable-find "wt.exe"))
+           (not arg))
       (shell/open-windows-terminal default-directory)
-    (call-interactively #'eat)))
+    (if (and (eq system-type 'windows-nt) arg (fboundp 'aweshell/new))
+        (call-interactively #'aweshell/new)
+      (call-interactively #'eat))))
 
 (defun shell/resolve-antigravity-ide ()
   "Resolve the Antigravity IDE executable path when installed."
@@ -115,13 +148,31 @@ With prefix ARG on Windows, launch internal `eat' instead of `wt.exe'."
                        (when prog-files
                          (expand-file-name "Antigravity/Antigravity.exe" prog-files)))))))))
 
+(defun shell--resolve-agy-bin ()
+  "Resolve native `agy' CLI executable path across Windows and UNIX."
+  (let ((found (executable-find "agy")))
+    (or (when (and (eq system-type 'windows-nt)
+                   found
+                   (string-suffix-p ".cmd" (downcase found)))
+          (let ((exe (expand-file-name "~/.gemini/bin/agy.exe")))
+            (when (file-executable-p exe) exe)))
+        found
+        (seq-find #'file-executable-p
+                  (delq nil
+                        (list (when (eq system-type 'windows-nt)
+                                (expand-file-name "~/.gemini/bin/agy.exe"))
+                              (expand-file-name "~/.gemini/bin/agy")
+                              (expand-file-name "~/.gemini/antigravity-cli/bin/agy")
+                              (unless (eq system-type 'windows-nt)
+                                "/usr/local/bin/agy")))))))
+
 (defun shell/open-antigravity (&optional arg dir)
-  "Open Antigravity IDE on Windows (CLI fallback) or `agy' session on UNIX.
-When called interactively outside a project, prompt for target DIR.
-With prefix ARG on Windows, open `agy' in `wt.exe'; on UNIX, run `agyc'."
+  "Open Antigravity IDE on Windows (CLI fallback) or native `agy' TUI on UNIX.
+Opens directly in the current project or directory; with prefix ARG (`C-u'),
+prompts for target DIR (and opens `agy' CLI in Windows Terminal on Windows)."
   (interactive
    (list current-prefix-arg
-         (unless (and (fboundp 'project-current) (project-current nil))
+         (when current-prefix-arg
            (read-directory-name "Antigravity directory: " default-directory nil t))))
   (let* ((proj (and (fboundp 'project-current) (project-current nil)))
          (root (expand-file-name
@@ -133,36 +184,37 @@ With prefix ARG on Windows, open `agy' in `wt.exe'; on UNIX, run `agyc'."
         (if-let* (((not arg))
                   (ide (shell/resolve-antigravity-ide)))
             (progn
-              (start-process "antigravity-ide" nil ide root)
+              (shell--w32-launch ide (list root) root)
               'ide)
           (shell/open-windows-terminal root "agy")
           'wt-cli)
-      (if arg
-          (when (fboundp 'agyc) (call-interactively #'agyc))
-        (when (fboundp 'agy) (call-interactively #'agy)))
+      (when (fboundp 'agy)
+        (call-interactively #'agy))
       'tui)))
 
 (defun shell/open-wsl (&optional dir)
   "Open WSL in Windows Terminal at DIR when available."
   (interactive)
   (if-let* ((wsl (executable-find "wsl.exe")))
-      (let ((target-dir (expand-file-name (or dir default-directory)))
-            (wt (executable-find "wt.exe")))
+      (let* ((target-dir (expand-file-name (or dir default-directory)))
+             (win-dir (if (and (eq system-type 'windows-nt)
+                               (fboundp 'convert-standard-filename))
+                          (convert-standard-filename target-dir)
+                        target-dir))
+             (wt (shell--resolve-windows-terminal)))
         (if wt
-            (start-process "windows-terminal-wsl" nil wt "-d" target-dir wsl)
-          (let ((default-directory target-dir))
-            (start-process "wsl" nil wsl)))
+            (shell--w32-launch wt (list "-d" win-dir wsl) target-dir)
+          (shell--w32-launch wsl nil target-dir))
         t)
     (message "WSL (wsl.exe) não encontrado no PATH.")
     nil))
 
 (defun shell/eat-windows-conhost-command (cols rows cmd-args)
-  "Build `conhost.exe' headless ConPTY command for COLS, ROWS, and CMD-ARGS."
+  "Build `conhost.exe' headless command for COLS, ROWS, and CMD-ARGS."
   (append (list (or (executable-find "conhost.exe") "conhost.exe")
                 "--headless"
                 "--width" (number-to-string (max 20 (or cols 80)))
-                "--height" (number-to-string (max 6 (or rows 24)))
-                "--feature" "pty")
+                "--height" (number-to-string (max 6 (or rows 24))))
           cmd-args))
 
 (defun shell/eat-windows-ps-interactive-args (shell-bin)
@@ -335,17 +387,31 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
                                  (expand-file-name rel (expand-file-name "~/.shell"))))))
     (seq-find #'file-exists-p candidates)))
 
+(defun shell--bhyve-agy-available-p ()
+  "Return Bhyve helper script path on FreeBSD only when Linux VM IP is set."
+  (when (and (or (eq system-type 'berkeley-unix)
+                 (and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p)))
+             (or (let ((v (getenv "BHYVE_LINUX_IP")))
+                   (and v (not (string-empty-p v))))
+                 (let ((v (getenv "LINUX_HOST_IP")))
+                   (and v (not (string-empty-p v))))))
+    (shell--freebsd-script "bhyve.sh")))
+
 (defun shell--agy-command (&rest args)
-  "Build the shell command string for executing agy with ARGS."
+  "Build the shell command string for executing native `agy' with ARGS."
   (let* ((arg-str (if args (mapconcat #'shell-quote-argument args " ") ""))
-         (cmd (if (string-empty-p arg-str) "agy" (concat "agy " arg-str))))
-    (if-let* (((or (eq system-type 'berkeley-unix)
-                   (and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p))))
-              (bhyve (shell--freebsd-script "bhyve.sh")))
+         (bin (shell--resolve-agy-bin)))
+    (cond
+     (bin
+      (if (string-empty-p arg-str)
+          (shell-quote-argument bin)
+        (concat (shell-quote-argument bin) " " arg-str)))
+     ((when-let* ((bhyve (shell--bhyve-agy-available-p)))
         (format "sh -c %s" (shell-quote-argument
                             (format ". %s && agy-lx%s" (shell-quote-argument bhyve)
-                                    (if (string-empty-p arg-str) "" (concat " " arg-str)))))
-      cmd)))
+                                    (if (string-empty-p arg-str) "" (concat " " arg-str)))))))
+     (t
+      (user-error "Antigravity CLI (`agy') não encontrado no PATH")))))
 
 (defun shell--run-terminal-command (cmd-str buf-name &optional display-fn)
   "Execute CMD-STR in dedicated terminal buffer BUF-NAME.
@@ -354,60 +420,71 @@ Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
   (require 'aweshell nil t)
   (if (and (eq system-type 'windows-nt)
            shell/windows-prefer-wt
-           (executable-find "wt.exe"))
+           (shell--resolve-windows-terminal))
       (progn
         (shell/open-windows-terminal default-directory cmd-str)
         nil)
     (let ((parent-buf (current-buffer))
-          (show-fn (or display-fn #'pop-to-buffer-same-window)))
-      (cond
-     ((and (require 'eat nil t) (fboundp 'eat-exec))
-      (let ((buf (get-buffer-create buf-name)))
-        (with-current-buffer buf
-          (unless (eq major-mode #'eat-mode)
-            (eat-mode))
-          (setq-local eshell-parent-buffer parent-buf)
-          (funcall show-fn buf)
-          (if (eq system-type 'windows-nt)
-              (let ((win-shell (or (executable-find "pwsh")
-                                   (executable-find "powershell")
-                                   (executable-find "cmd")
-                                   "cmd.exe")))
-                (if (string-match-p "pwsh\\|powershell" (downcase (file-name-nondirectory win-shell)))
-                    (eat-exec buf buf-name win-shell nil (list "-NoLogo" "-Command" cmd-str))
-                  (eat-exec buf buf-name win-shell nil (list "/c" cmd-str))))
-            (let ((env-bin (executable-find "env")))
-              (if env-bin
-                  (eat-exec buf buf-name env-bin nil (list "sh" "-c" cmd-str))
-                (eat-exec buf buf-name
-                          (or (executable-find "sh") shell-file-name)
-                          nil
-                          (list (or (bound-and-true-p shell-command-switch) "-c") cmd-str)))))
-          (when (fboundp 'aweshell/attach-visual-cleanup)
-            (aweshell/attach-visual-cleanup buf parent-buf))
-          (when (fboundp 'eat-semi-char-mode)
-            (eat-semi-char-mode)))
-        buf))
-     ((and (require 'vterm nil t) (fboundp 'vterm))
-      (let* ((vterm-shell cmd-str)
-             (buf (vterm buf-name)))
-        (when (buffer-live-p buf)
-          (with-current-buffer buf
-            (setq-local eshell-parent-buffer parent-buf))
-          (when (fboundp 'aweshell/attach-visual-cleanup)
-            (aweshell/attach-visual-cleanup buf parent-buf)))
-        buf))
-     (t
-      (let ((term-buf (ansi-term (or (getenv "SHELL") (executable-find "sh") "sh")
-                                 (string-trim buf-name "\\*" "\\*"))))
-        (when (buffer-live-p term-buf)
-          (with-current-buffer term-buf
-            (setq-local eshell-parent-buffer parent-buf))
-          (when (fboundp 'aweshell/attach-visual-cleanup)
-            (aweshell/attach-visual-cleanup term-buf parent-buf))
-          (when-let* ((proc (get-buffer-process term-buf)))
-            (process-send-string proc (concat cmd-str "; exit\n"))))
-        term-buf))))))
+          (show-fn (or display-fn #'pop-to-buffer-same-window))
+          (existing (get-buffer buf-name)))
+      (if (and existing
+               (buffer-live-p existing)
+               (let ((proc (get-buffer-process existing)))
+                 (and proc (process-live-p proc))))
+          (progn
+            (funcall show-fn existing)
+            existing)
+        (when (and existing (buffer-live-p existing))
+          (let ((kill-buffer-query-functions nil))
+            (kill-buffer existing)))
+        (cond
+         ((and (require 'eat nil t) (fboundp 'eat-exec))
+          (let ((buf (get-buffer-create buf-name)))
+            (with-current-buffer buf
+              (unless (eq major-mode #'eat-mode)
+                (eat-mode))
+              (setq-local eshell-parent-buffer parent-buf)
+              (funcall show-fn buf)
+              (if (eq system-type 'windows-nt)
+                  (let ((win-shell (or (executable-find "pwsh")
+                                       (executable-find "powershell")
+                                       (executable-find "cmd")
+                                       "cmd.exe")))
+                    (if (string-match-p "pwsh\\|powershell" (downcase (file-name-nondirectory win-shell)))
+                        (eat-exec buf buf-name win-shell nil (list "-NoLogo" "-Command" cmd-str))
+                      (eat-exec buf buf-name win-shell nil (list "/c" cmd-str))))
+                (let ((env-bin (executable-find "env")))
+                  (if env-bin
+                      (eat-exec buf buf-name env-bin nil (list "sh" "-c" cmd-str))
+                    (eat-exec buf buf-name
+                              (or (executable-find "sh") shell-file-name)
+                              nil
+                              (list (or (bound-and-true-p shell-command-switch) "-c") cmd-str)))))
+              (when (fboundp 'aweshell/attach-visual-cleanup)
+                (aweshell/attach-visual-cleanup buf parent-buf))
+              (when (fboundp 'eat-semi-char-mode)
+                (eat-semi-char-mode)))
+            buf))
+         ((and (require 'vterm nil t) (fboundp 'vterm))
+          (let* ((vterm-shell cmd-str)
+                 (buf (vterm buf-name)))
+            (when (buffer-live-p buf)
+              (with-current-buffer buf
+                (setq-local eshell-parent-buffer parent-buf))
+              (when (fboundp 'aweshell/attach-visual-cleanup)
+                (aweshell/attach-visual-cleanup buf parent-buf)))
+            buf))
+         (t
+          (let ((term-buf (ansi-term (or (getenv "SHELL") (executable-find "sh") "sh")
+                                     (string-trim buf-name "\\*" "\\*"))))
+            (when (buffer-live-p term-buf)
+              (with-current-buffer term-buf
+                (setq-local eshell-parent-buffer parent-buf))
+              (when (fboundp 'aweshell/attach-visual-cleanup)
+                (aweshell/attach-visual-cleanup term-buf parent-buf))
+              (when-let* ((proc (get-buffer-process term-buf)))
+                (process-send-string proc (concat cmd-str "; exit\n"))))
+            term-buf)))))))
 
 ;;;###autoload
 (defun agy-side (&optional arg)

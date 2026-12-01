@@ -1,3 +1,5 @@
+<!-- template:sync -->
+
 # 🤝 Guia de Contribuição
 
 > Diretrizes de desenvolvimento, ciclo de contribuição, quality gates defensivos e convenções de engenharia para repositórios do ecossistema.
