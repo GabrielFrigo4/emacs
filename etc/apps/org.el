@@ -173,13 +173,17 @@
   (org-babel-do-load-languages 'org-babel-load-languages org-babel-load-languages))
 
 (defun org/ensure-suite-dirs (&rest _args)
-  "Ensure local Org, notes, and image directories exist on demand."
+  "Ensure local Org, notes, image directories, and `todo.org' exist on demand."
   (let* ((org-root (org/ensure-local-dir))
          (notes-dir (expand-file-name "notes" org-root))
-         (img-dir (expand-file-name "img" org-root)))
+         (img-dir (expand-file-name "img" org-root))
+         (todo-file (expand-file-name "todo.org" org-root)))
     (dolist (dir (list notes-dir img-dir))
       (unless (file-directory-p dir)
         (make-directory dir t)))
+    (unless (file-exists-p todo-file)
+      (with-temp-file todo-file
+        (insert "#+TITLE: Local Tasks\n\n* Tasks\n")))
     org-root))
 
 (when (bound-and-true-p org-suite/enable)

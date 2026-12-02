@@ -133,15 +133,50 @@ Hide cursor, line numbers, and `hl-line-mode' in reader buffers."
                         (kbd "G") #'doc-view-last-page
                         (kbd "q") #'quit-window))))
 
+(defvar pdf-info-epdfinfo-program)
+(declare-function pdf-info-running-p "pdf-info")
+(declare-function pdf-info-check-epdfinfo "pdf-info")
+(declare-function pdf-tools-install-noverify "pdf-tools")
+
+(defun apps/resolve-epdfinfo ()
+  "Return executable path to `epdfinfo' if installed, or nil."
+  (or (and (boundp 'pdf-info-epdfinfo-program)
+           (stringp pdf-info-epdfinfo-program)
+           (file-executable-p pdf-info-epdfinfo-program)
+           pdf-info-epdfinfo-program)
+      (executable-find "epdfinfo")))
+
+(defun apps/pdf-view-mode-guard-a (orig-fn &rest args)
+  "Run `pdf-view-mode' ORIG-FN with ARGS only when `epdfinfo' is available.
+Falls back cleanly to `doc-view-mode' without hijacking buffers when absent."
+  (if (and buffer-file-name
+           (or (and (fboundp 'pdf-info-running-p) (pdf-info-running-p))
+               (when-let* ((epdf (apps/resolve-epdfinfo)))
+                 (setq pdf-info-epdfinfo-program epdf)
+                 (and (fboundp 'pdf-info-check-epdfinfo)
+                      (ignore-errors (pdf-info-check-epdfinfo) t)))))
+      (apply orig-fn args)
+    (if (and buffer-file-name (fboundp 'doc-view-mode))
+        (progn
+          (message "[PDF] epdfinfo ausente; usando doc-view-mode (execute M-x pdf-tools-install para compilar).")
+          (doc-view-mode))
+      (message "[PDF] Buffer %s sem arquivo associado; ignorando pdf-view-mode." (buffer-name)))))
+
 (use-package pdf-tools
   :ensure (:type git :host github :repo "emacsmirror/pdf-tools" :branch "master")
   :mode ("\\.pdf\\'" . pdf-view-mode)
   :magic ("%PDF" . pdf-view-mode)
   :config
-  (when-windows
-   (when-let* ((epdf (executable-find "epdfinfo")))
-     (setq pdf-info-epdfinfo-program epdf)))
-  (pdf-tools-install :no-query)
+  (when-let* ((epdf (apps/resolve-epdfinfo)))
+    (setq pdf-info-epdfinfo-program epdf))
+  (unless (advice-member-p #'apps/pdf-view-mode-guard-a 'pdf-view-mode)
+    (advice-add 'pdf-view-mode :around #'apps/pdf-view-mode-guard-a))
+  (when (and (apps/resolve-epdfinfo)
+             (fboundp 'pdf-info-check-epdfinfo)
+             (ignore-errors (pdf-info-check-epdfinfo) t))
+    (save-current-buffer
+      (when (fboundp 'pdf-tools-install-noverify)
+        (pdf-tools-install-noverify))))
   (setq-default pdf-view-display-size 'fit-width
                 pdf-view-use-scaling t
                 pdf-view-use-imagemagick nil

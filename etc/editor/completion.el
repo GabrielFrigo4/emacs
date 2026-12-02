@@ -26,7 +26,10 @@
 
 (use-package marginalia
   :ensure (:type git :host github :repo "emacsmirror/marginalia" :branch "master")
+  :after compat
   :config
+  (when (fboundp 'tools/ensure-compat-31)
+    (tools/ensure-compat-31))
   (marginalia-mode 1))
 
 (defun completion/nerd-icons-completion-guard-a (orig-fn &rest args)

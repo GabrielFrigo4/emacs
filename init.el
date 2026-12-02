@@ -29,7 +29,7 @@
   (defvar emacs/workbench-p
     (or noninteractive
         (and (getenv "EMACS_TEST_DIR") t)
-        (string-match-p "/\\(Documents\\|Documentos\\)/Environment/Editor/Emacs" emacs-dir))
+        (string-match-p "/\\(Workspace\\|Documents\\|Documentos\\)/Environment/Editor/Emacs" emacs-dir))
     "Non-nil when running in test, batch, or development workbench mode."))
 
 (unless (boundp 'emacs/temp-storage-dir)

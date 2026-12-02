@@ -251,12 +251,45 @@
      ((and (fboundp 'display-raw-tty-p) (display-raw-tty-p target)) 'tty)
      (t 'pty))))
 
+(defun interface/initial-terminal-frame-p (&optional frame)
+  "Return non-nil when FRAME belongs to the daemon `initial_terminal'."
+  (let* ((target (or frame (selected-frame)))
+         (term (and (frame-live-p target)
+                    (fboundp 'frame-terminal)
+                    (frame-terminal target)))
+         (term-name (and term
+                         (fboundp 'terminal-name)
+                         (terminal-name term))))
+    (equal term-name "initial_terminal")))
+
+(defvar-local interface/dashboard--rendered-class nil
+  "Visual class symbol (`gui', `pty', or `tty') last rendered in this buffer.")
+
+(defun interface/dashboard--other-class-showing-canonical-p (frame class)
+  "Return non-nil if another live frame with class != CLASS shows `*dashboard*'.
+FRAME is excluded from the scan."
+  (when-let* ((canon (get-buffer "*dashboard*")))
+    (seq-some
+     (lambda (f)
+       (and (frame-live-p f)
+            (not (eq f frame))
+            (not (interface/initial-terminal-frame-p f))
+            (not (eq (interface/frame-visual-class f) class))
+            (get-buffer-window canon f)))
+     (frame-list))))
+
 (defun interface/dashboard-buffer-name (&optional frame)
-  "Return dedicated dashboard buffer name for FRAME visual class."
-  (pcase (interface/frame-visual-class frame)
-    ('gui "*dashboard-gui*")
-    ('tty "*dashboard-tty*")
-    (_ "*dashboard-pty*")))
+  "Return dashboard buffer name for FRAME, preferring single `*dashboard*'.
+Allocates a class-scoped buffer only when another live frame of a different
+visual class is simultaneously displaying `*dashboard*'."
+  (let* ((target (or frame (selected-frame)))
+         (class (interface/frame-visual-class target)))
+    (if (interface/dashboard--other-class-showing-canonical-p target class)
+        (pcase class
+          ('gui "*dashboard-gui*")
+          ('tty "*dashboard-tty*")
+          (_ "*dashboard-pty*"))
+      "*dashboard*")))
 
 (defun interface/server-pending-file-p (&optional frame)
   "Return non-nil if `server-clients' has pending buffers for FRAME."
@@ -562,7 +595,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
          (class (interface/frame-visual-class target))
          (graphic (eq class 'gui))
          (raw-tty (eq class 'tty)))
-    (list :buffer-name (interface/dashboard-buffer-name target)
+    (list :class class
+          :buffer-name (interface/dashboard-buffer-name target)
           :banner (if graphic 'logo 2)
           :display-icons (not raw-tty)
           :icon-type (if raw-tty 'text 'nerd-icons)
@@ -571,41 +605,53 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
           :navigator-buttons (interface/dashboard-navigator-buttons target))))
 
 (defun interface/dashboard-buffer-for-frame (&optional frame)
-  "Return the class-specific dashboard buffer rendered for FRAME."
-  (let* ((target (or frame (selected-frame)))
-         (cfg (interface/dashboard-adapt-to-frame target))
-         (buf-name (plist-get cfg :buffer-name))
-         (dashboard-buffer-name buf-name)
-         (dashboard-startup-banner (plist-get cfg :banner))
-         (dashboard-display-icons-p (plist-get cfg :display-icons))
-         (dashboard-icon-type (plist-get cfg :icon-type))
-         (dashboard-set-heading-icons (plist-get cfg :heading-icons))
-         (dashboard-set-file-icons (plist-get cfg :file-icons))
-         (dashboard-navigator-buttons (plist-get cfg :navigator-buttons))
-         (buf (get-buffer-create buf-name)))
-    (when (and (fboundp 'dashboard-insert-startupify-lists)
-               (with-current-buffer buf
-                 (or (not (derived-mode-p 'dashboard-mode))
-                     (zerop (buffer-size)))))
-      (with-current-buffer buf
-        (when (fboundp 'dashboard-mode)
-          (dashboard-mode))
-        (dashboard-insert-startupify-lists t)))
-    buf))
+  "Return the adaptive dashboard buffer rendered for FRAME."
+  (let ((target (or frame (selected-frame))))
+    (if (interface/initial-terminal-frame-p target)
+        (get-buffer-create "*scratch*")
+      (let* ((cfg (interface/dashboard-adapt-to-frame target))
+             (class (plist-get cfg :class))
+             (buf-name (plist-get cfg :buffer-name))
+             (dashboard-buffer-name buf-name)
+             (dashboard-startup-banner (plist-get cfg :banner))
+             (dashboard-display-icons-p (plist-get cfg :display-icons))
+             (dashboard-icon-type (plist-get cfg :icon-type))
+             (dashboard-set-heading-icons (plist-get cfg :heading-icons))
+             (dashboard-set-file-icons (plist-get cfg :file-icons))
+             (dashboard-navigator-buttons (plist-get cfg :navigator-buttons))
+             (buf (get-buffer-create buf-name)))
+        (when (and (fboundp 'dashboard-insert-startupify-lists)
+                   (with-current-buffer buf
+                     (or (not (derived-mode-p 'dashboard-mode))
+                         (zerop (buffer-size))
+                         (not (eq interface/dashboard--rendered-class class)))))
+          (with-current-buffer buf
+            (when (fboundp 'dashboard-mode)
+              (dashboard-mode))
+            (dashboard-insert-startupify-lists t)
+            (setq-local interface/dashboard--rendered-class class)))
+        buf))))
 
 (defun interface/dashboard-resize-a (orig-fn &optional frame)
   "Bind per-frame dashboard settings around ORIG-FN for FRAME."
   (let* ((target (if (framep frame) frame (selected-frame)))
-         (cfg (interface/dashboard-adapt-to-frame target))
-         (dashboard-buffer-name (plist-get cfg :buffer-name))
-         (dashboard-startup-banner (plist-get cfg :banner))
-         (dashboard-display-icons-p (plist-get cfg :display-icons))
-         (dashboard-icon-type (plist-get cfg :icon-type))
-         (dashboard-set-heading-icons (plist-get cfg :heading-icons))
-         (dashboard-set-file-icons (plist-get cfg :file-icons))
-         (dashboard-navigator-buttons (plist-get cfg :navigator-buttons)))
-    (when (get-buffer-window dashboard-buffer-name target)
-      (funcall orig-fn frame))))
+         (visible-buf (seq-find
+                       (lambda (b)
+                         (and (buffer-live-p b)
+                              (with-current-buffer b
+                                (derived-mode-p 'dashboard-mode))
+                              (get-buffer-window b target)))
+                       (buffer-list))))
+    (when visible-buf
+      (let* ((cfg (interface/dashboard-adapt-to-frame target))
+             (dashboard-buffer-name (buffer-name visible-buf))
+             (dashboard-startup-banner (plist-get cfg :banner))
+             (dashboard-display-icons-p (plist-get cfg :display-icons))
+             (dashboard-icon-type (plist-get cfg :icon-type))
+             (dashboard-set-heading-icons (plist-get cfg :heading-icons))
+             (dashboard-set-file-icons (plist-get cfg :file-icons))
+             (dashboard-navigator-buttons (plist-get cfg :navigator-buttons)))
+        (funcall orig-fn frame)))))
 
 (defun interface/dashboard-initialize-a (orig-fn &rest args)
   "Bind per-frame dashboard settings around ORIG-FN with ARGS."
@@ -620,11 +666,27 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
          (dashboard-navigator-buttons (plist-get cfg :navigator-buttons)))
     (apply orig-fn args)))
 
+(defun interface/cleanup-dashboard-buffers (&optional closing-frame)
+  "Kill secondary `*dashboard-*' buffers not shown on any remaining live frame.
+CLOSING-FRAME is excluded from the live window check."
+  (let ((remaining (seq-filter (lambda (f)
+                                 (and (frame-live-p f)
+                                      (not (eq f closing-frame))
+                                      (not (interface/initial-terminal-frame-p f))))
+                               (frame-list))))
+    (dolist (buf (buffer-list))
+      (let ((name (buffer-name buf)))
+        (when (and (string-prefix-p "*dashboard-" name)
+                   (not (seq-some (lambda (f) (get-buffer-window buf f)) remaining)))
+          (let ((kill-buffer-query-functions nil))
+            (ignore-errors (kill-buffer buf))))))))
+
 (defun interface/show-dashboard (&optional frame)
-  "Display the class-specific dashboard buffer on FRAME when appropriate."
+  "Display the adaptive dashboard buffer on FRAME when appropriate."
   (interactive)
   (let ((target (or frame (selected-frame))))
-    (when (frame-live-p target)
+    (when (and (frame-live-p target)
+               (not (interface/initial-terminal-frame-p target)))
       (with-selected-frame target
         (let* ((cur-buf (window-buffer (selected-window)))
                (cur-name (buffer-name cur-buf))
@@ -637,7 +699,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                              (string-prefix-p "*dashboard-" cur-name))))
             (let ((buf (interface/dashboard-buffer-for-frame target)))
               (when (and (buffer-live-p buf) (not (eq cur-buf buf)))
-                (set-window-buffer (selected-window) buf)))))))))
+                (set-window-buffer (selected-window) buf))
+              (interface/cleanup-dashboard-buffers))))))))
 
 (defalias 'dashboard-open 'interface/show-dashboard)
 
@@ -645,7 +708,6 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
   :ensure (:type git :host github :repo "emacsmirror/dashboard" :branch "master")
   :config
   (unless (interface/has-file-arg-p)
-    (dashboard-setup-startup-hook)
     (setq initial-buffer-choice #'interface/dashboard-buffer-for-frame))
   (setq dashboard-center-content t
         dashboard-show-shortcuts nil
@@ -675,8 +737,10 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
   (add-hook 'elpaca-after-init-hook
             (lambda ()
               (dolist (f (frame-list))
-                (interface/show-dashboard f))))
+                (unless (interface/initial-terminal-frame-p f)
+                  (interface/show-dashboard f)))))
   (add-hook 'server-after-make-frame-hook #'interface/show-dashboard)
+  (add-hook 'delete-frame-functions #'interface/cleanup-dashboard-buffers)
   (add-hook 'dashboard-mode-hook
             (lambda ()
               (setq-local display-line-numbers nil)

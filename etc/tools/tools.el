@@ -3,8 +3,25 @@
 ;; Module: Emacs Libraries Feature
 ;; ----------------------------------------------------------------
 
+(defun tools/ensure-compat-31 ()
+  "Ensure `compat-31' and `compat--seconds-to-string' exist on Emacs < 31."
+  (when (< emacs-major-version 31)
+    (require 'time-date nil t)
+    (require 'compat-31 nil t)
+    (when (and (not (fboundp 'compat--seconds-to-string))
+               (fboundp 'seconds-to-string))
+      (when-let* ((c31 (locate-library "compat-31.el")))
+        (ignore-errors (load c31 nil t)))
+      (unless (fboundp 'compat--seconds-to-string)
+        (defun compat--seconds-to-string (delay &optional _readable _abbrev _precision)
+          "Fallback wrapper around `seconds-to-string' for DELAY."
+          (seconds-to-string delay))))))
+
 (use-package compat
-  :ensure (:type git :host github :repo "emacsmirror/compat" :branch "master"))
+  :ensure (:type git :host github :repo "emacsmirror/compat" :branch "master")
+  :demand t
+  :config
+  (tools/ensure-compat-31))
 (use-package transient
   :ensure (:type git :host github :repo "emacsmirror/transient" :branch "master"))
 (use-package eldoc-box
