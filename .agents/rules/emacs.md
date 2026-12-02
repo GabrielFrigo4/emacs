@@ -21,7 +21,10 @@
 5. **Lexical Binding Obrigatório (Linha 1):**
     - Todo arquivo `.el` DEVE começar estritamente com `;;; -*- lexical-binding: t -*-` na Linha 1.
     - Evita warnings do compilador nativo e byte-compiler no Emacs 30/31+, previne vazamento de escopo dinâmico e otimiza compilação `.eln`.
-6. **Padrão de Autodocumentação Integral em Elisp (GNU Emacs Self-Documenting Standard):**
+6. **Padrão Modal (Emacs Nativo por Padrão + `C-z` Local):**
+    - O Emacs DEVE iniciar 100% em modo nativo do Emacs em todos os buffers, `M-x` e minibuffer (sem `(evil-mode 1)` global nem `advice-add` sobre estado inicial).
+    - O modo Vim (`evil`) é ativado exclusivamente sob demanda e de forma local ao buffer via `C-z` (`evil-local-mode`).
+7. **Padrão de Autodocumentação Integral em Elisp (GNU Emacs Self-Documenting Standard):**
     - 100% dos formulários `defun`, `defmacro`, `defvar`, `defcustom` e `defface` DEVEM possuir docstrings completas e autônomas (distintas de comentários `;;` narrativos, que são terminantemente banidos).
     - A primeira linha da docstring deve consistir em oração concisa e autossuficiente de até 80 colunas ($\le 80$ cols).
     - Parâmetros formais DEVEM ser grafados rigorosamente em `MAIÚSCULAS` (ex: `ARGS`, `FRAME`, `DIR`).

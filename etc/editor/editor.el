@@ -7,64 +7,29 @@
 ;; EVIL CONFIGURATION
 ;; --------------------------------
 
+(declare-function evil-local-mode "evil")
+(declare-function evil-normal-state "evil")
+
+(defun emacs/toggle-evil-state ()
+  "Toggle buffer-local Evil Normal state for the current buffer."
+  (interactive)
+  (require 'evil)
+  (if (bound-and-true-p evil-local-mode)
+      (evil-local-mode -1)
+    (evil-local-mode 1)
+    (evil-normal-state)))
+
 (use-package evil
   :ensure (:type git :host github :repo "emacsmirror/evil" :branch "master")
+  :defer t
   :init
-  (setq evil-want-integration t)
-  (setq evil-want-keybinding nil)
-  (setq evil-default-state 'emacs)
-  (setq evil-buffer-regexps nil)
-  (setq evil-intercept-esc 'always)
-  (setq evil-esc-delay 0.01)
-  :config
-  (setq evil-buffer-regexps nil)
-  (dolist (mode-list '(evil-motion-state-modes
-                       evil-insert-state-modes
-                       evil-normal-state-modes
-                       evil-visual-state-modes
-                       evil-replace-state-modes
-                       evil-operator-state-modes))
-    (setq-default evil-emacs-state-modes
-                  (append evil-emacs-state-modes (symbol-value mode-list))))
-
-  (setq-default evil-motion-state-modes   '())
-  (setq-default evil-insert-state-modes   '())
-  (setq-default evil-normal-state-modes   '())
-  (setq-default evil-visual-state-modes   '())
-  (setq-default evil-replace-state-modes  '())
-  (setq-default evil-operator-state-modes '())
-
-  (defun emacs/evil-force-emacs-initial-state (&rest _)
-    "Always return `emacs' as initial Evil state across all buffers and modes."
-    'emacs)
-
-  (defun emacs/evil-coerce-set-initial-state (orig-fn mode state)
-    "Call ORIG-FN for MODE forcing STATE to `emacs' when non-nil."
-    (funcall orig-fn mode (when state 'emacs)))
-
-  (advice-add 'evil-initial-state-for-buffer :override #'emacs/evil-force-emacs-initial-state)
-  (advice-add 'evil-initial-state :override #'emacs/evil-force-emacs-initial-state)
-  (advice-add 'evil-set-initial-state :around #'emacs/evil-coerce-set-initial-state)
-
-  (evil-mode 1)
-
-  (dolist (buf (buffer-list))
-    (with-current-buffer buf
-      (when (bound-and-true-p evil-local-mode)
-        (evil-emacs-state))))
-
-  (defun evil-initial-state-for-buffer (&optional _buffer)
-    "Always start every buffer in `emacs' state unless explicitly toggled with C-z."
-    'emacs)
-
-  (defun emacs/toggle-evil-state ()
-    "Toggle cleanly between Emacs state and Evil Normal state."
-    (interactive)
-    (if (evil-emacs-state-p)
-        (evil-normal-state)
-      (evil-emacs-state)))
-
+  (setq evil-want-integration t
+        evil-want-keybinding nil
+        evil-want-minibuffer nil
+        evil-default-state 'normal
+        evil-esc-delay 0.01)
   (global-set-key (kbd "C-z") #'emacs/toggle-evil-state)
+  :config
   (dolist (map (list evil-emacs-state-map
                      evil-normal-state-map
                      evil-insert-state-map

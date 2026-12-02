@@ -693,15 +693,33 @@
                                '("--headless" "--width" "100" "--height" "30" "pwsh.exe" "-NoLogo"))
                         "conhost command flags must match expected headless arguments"))
   (when (require 'evil nil t)
-    (dolist (mode '(dired-mode prog-mode help-mode special-mode text-mode))
-      (test-guards/assert (eq (evil-initial-state mode) 'emacs)
-                          (format "evil-initial-state for %S must always be emacs" mode)))
-    (evil-set-initial-state 'dired-mode 'normal)
-    (test-guards/assert (eq (evil-initial-state 'dired-mode) 'emacs)
-                        "evil-set-initial-state must coerce non-nil state to emacs")
-    (with-temp-buffer
-      (test-guards/assert (eq (evil-initial-state-for-buffer) 'emacs)
-                          "evil-initial-state-for-buffer must always return emacs"))))
+    (test-guards/assert (not (bound-and-true-p evil-mode))
+                        "global evil-mode must remain disabled by default")
+    (test-guards/assert (not (bound-and-true-p evil-want-minibuffer))
+                        "evil-want-minibuffer must remain nil")
+    (let ((buf-a (generate-new-buffer " *evil-local-a*"))
+          (buf-b (generate-new-buffer " *evil-local-b*")))
+      (unwind-protect
+          (progn
+            (with-current-buffer buf-a
+              (prog-mode)
+              (test-guards/assert (not (bound-and-true-p evil-local-mode))
+                                  "fresh prog-mode buffer must start in native Emacs mode")
+              (emacs/toggle-evil-state)
+              (test-guards/assert (bound-and-true-p evil-local-mode)
+                                  "C-z toggle must enable buffer-local evil-local-mode")
+              (test-guards/assert (eq evil-state 'normal)
+                                  "C-z toggle must enter Evil normal state"))
+            (with-current-buffer buf-b
+              (text-mode)
+              (test-guards/assert (not (bound-and-true-p evil-local-mode))
+                                  "enabling Evil in buf-a must not leak into buf-b"))
+            (with-current-buffer buf-a
+              (emacs/toggle-evil-state)
+              (test-guards/assert (not (bound-and-true-p evil-local-mode))
+                                  "second C-z toggle must restore pure Emacs mode")))
+        (kill-buffer buf-a)
+        (kill-buffer buf-b)))))
 
 ;;; ================================
 ;;; AWESHELL PARITY & GOT TESTS
