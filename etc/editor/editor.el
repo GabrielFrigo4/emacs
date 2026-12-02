@@ -54,25 +54,6 @@
         evil-replace-state-cursor    '(hbar . 4)
         evil-operator-state-cursor   '(hbar . 4))
 
-  (defun emacs/ensure-sanitized-linux-terminfo (&optional frame)
-    "Ensure a sanitized ~/.terminfo/l/linux entry exists for FRAME when TERM=linux."
-    (let* ((target (or frame (selected-frame)))
-           (term (or (and (frame-live-p target) (fboundp 'tty-type) (tty-type target))
-                     (getenv "TERM" target)
-                     "")))
-      (when (and (string-equal term "linux")
-                 (executable-find "tic")
-                 (not (file-exists-p (expand-file-name "~/.terminfo/l/linux"))))
-        (let ((default-directory (expand-file-name "~"))
-              (source "linux|linux console with sanitized cursor,\n\tcnorm=\\E[?25h,\n\tcvvis=\\E[?25h,\n\tcivis=\\E[?25l,\n\tuse=linux,\n"))
-          (ignore-errors
-            (make-directory (expand-file-name "~/.terminfo") t)
-            (with-temp-buffer
-              (insert source)
-              (call-process-region (point-min) (point-max) "tic" nil nil nil "-o" (expand-file-name "~/.terminfo") "-")))))))
-
-  (emacs/ensure-sanitized-linux-terminfo)
-
   (defun emacs/theme-background-color (&optional frame)
     "Resolve active theme background color on FRAME or fallback by background mode."
     (let* ((target (or frame (selected-frame)))
@@ -233,7 +214,6 @@
                       (with-selected-frame frame
                         (blink-cursor-check)))
                   (with-selected-frame frame
-                    (emacs/ensure-sanitized-linux-terminfo frame)
                     (emacs/sync-evil-terminal-cursor frame))))))
   (add-hook 'server-after-make-frame-hook
             (lambda (&optional frame)
@@ -244,7 +224,6 @@
                         (with-selected-frame target
                           (blink-cursor-check)))
                     (with-selected-frame target
-                      (emacs/ensure-sanitized-linux-terminfo target)
                       (emacs/sync-evil-terminal-cursor target)))))))
   (add-hook 'delete-frame-functions
             (lambda (frame)
