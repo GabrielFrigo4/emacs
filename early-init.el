@@ -396,6 +396,10 @@ TYPE is the entity type string."
   (setq native-comp-jit-compilation-deny-list
         (delete-dups (cons "jupyter.*\\.elc?\\(?:\\.gz\\)?\\'"
                            (bound-and-true-p native-comp-jit-compilation-deny-list))))
+  (with-eval-after-load 'comp
+    (setq-default comp-async-buffer-name " *Async-native-compile-log*"))
+  (with-eval-after-load 'comp-run
+    (setq-default comp-async-buffer-name " *Async-native-compile-log*"))
   (let* ((storage (or (bound-and-true-p emacs/temp-storage-dir) user-emacs-directory))
          (eln-cache-dir (expand-file-name "var/cache/eln-cache/" storage)))
     (unless (file-exists-p eln-cache-dir) (make-directory eln-cache-dir t))
