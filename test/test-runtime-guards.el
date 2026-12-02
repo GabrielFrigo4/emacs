@@ -1485,12 +1485,11 @@
 
 (defun test-guards/run-runtime-hardening-tests ()
   "Verify `compat-31', lazy `todo.org', `pdf-view-mode', and single Dashboard."
-  (when (< emacs-major-version 31)
-    (tools/ensure-compat-31)
-    (test-guards/assert (fboundp 'compat--seconds-to-string)
-                        "tools/ensure-compat-31 must ensure compat--seconds-to-string")
-    (test-guards/assert (stringp (compat--seconds-to-string 120 'expanded 'abbrev))
-                        "compat--seconds-to-string must accept 3 arguments and return a string"))
+  (tools/ensure-compat-31)
+  (test-guards/assert (fboundp 'compat--seconds-to-string)
+                      "tools/ensure-compat-31 must ensure compat--seconds-to-string")
+  (test-guards/assert (stringp (compat--seconds-to-string 120 'expanded 'abbrev))
+                      "compat--seconds-to-string must accept 3 arguments and return a string")
   (let* ((tmp-root (make-temp-file "emacs-hardening-test-" t))
          (xdg-dir (expand-file-name "xdg" tmp-root))
          (org-root nil))

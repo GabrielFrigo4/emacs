@@ -4,18 +4,22 @@
 ;; ----------------------------------------------------------------
 
 (defun tools/ensure-compat-31 ()
-  "Ensure `compat-31' and `compat--seconds-to-string' exist on Emacs < 31."
-  (when (< emacs-major-version 31)
-    (require 'time-date nil t)
-    (require 'compat-31 nil t)
+  "Ensure `compat--seconds-to-string' is available on Emacs 30 and 31+."
+  (require 'time-date nil t)
+  (if (< emacs-major-version 31)
+      (progn
+        (require 'compat-31 nil t)
+        (when (and (not (fboundp 'compat--seconds-to-string))
+                   (fboundp 'seconds-to-string))
+          (when-let* ((c31 (locate-library "compat-31.el")))
+            (ignore-errors (load c31 nil t)))
+          (unless (fboundp 'compat--seconds-to-string)
+            (defun compat--seconds-to-string (delay &optional _readable _abbrev _precision)
+              "Fallback wrapper around `seconds-to-string' for DELAY."
+              (seconds-to-string delay)))))
     (when (and (not (fboundp 'compat--seconds-to-string))
                (fboundp 'seconds-to-string))
-      (when-let* ((c31 (locate-library "compat-31.el")))
-        (ignore-errors (load c31 nil t)))
-      (unless (fboundp 'compat--seconds-to-string)
-        (defun compat--seconds-to-string (delay &optional _readable _abbrev _precision)
-          "Fallback wrapper around `seconds-to-string' for DELAY."
-          (seconds-to-string delay))))))
+      (defalias 'compat--seconds-to-string #'seconds-to-string))))
 
 (use-package compat
   :ensure (:type git :host github :repo "emacsmirror/compat" :branch "master")
