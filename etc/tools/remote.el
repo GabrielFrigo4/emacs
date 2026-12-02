@@ -20,6 +20,8 @@
 (declare-function shell--run-terminal-command "etc/tools/shell")
 (declare-function shell/open-windows-terminal "etc/tools/shell")
 (declare-function shell/open-wsl "etc/tools/shell")
+(declare-function tramp-file-name-p "tramp")
+(declare-function tramp-file-name-method "tramp")
 
 (defvar tramp-ssh-controlmaster-options)
 (defvar tramp-connection-timeout)
@@ -38,8 +40,29 @@
       (unless (file-directory-p cm-dir)
         (make-directory cm-dir t)
         (ignore-errors (set-file-modes cm-dir #o700)))
-      (format "-o ControlMaster=auto -o ControlPath=%s/%%C -o ControlPersist=10m -o ConnectTimeout=10"
+      (format "-o ControlMaster=auto -o ControlPath=%s/%%%%C -o ControlPersist=10m -o ConnectTimeout=10"
               cm-dir))))
+
+(defun remote/jupyter-tramp-fast-reject-a (orig-fn vec-or-filename)
+  "Short-circuit `jupyter-tramp-file-name-p' ORIG-FN for non-Jupyter VEC-OR-FILENAME."
+  (cond
+   ((and (stringp vec-or-filename)
+         (not (string-match-p "/jpys?:" vec-or-filename)))
+    nil)
+   ((and (fboundp 'tramp-file-name-p)
+         (tramp-file-name-p vec-or-filename)
+         (not (string-match-p "\\`jpys?\\'"
+                              (or (tramp-file-name-method vec-or-filename) ""))))
+    nil)
+   (t (funcall orig-fn vec-or-filename))))
+
+(defun remote--install-jupyter-tramp-guard ()
+  "Attach fast-reject advice to `jupyter-tramp-file-name-p' when present."
+  (when (and (fboundp 'jupyter-tramp-file-name-p)
+             (not (advice-member-p #'remote/jupyter-tramp-fast-reject-a
+                                   'jupyter-tramp-file-name-p)))
+    (advice-add 'jupyter-tramp-file-name-p :around
+                #'remote/jupyter-tramp-fast-reject-a)))
 
 (with-eval-after-load 'tramp
   (setq tramp-default-method (remote--base-ssh-method)
@@ -53,6 +76,7 @@
         remote-file-name-inhibit-locks t
         remote-file-name-inhibit-cache 60
         remote-file-name-inhibit-auto-save-visited t)
+  (remote--install-jupyter-tramp-guard)
   (when (and (boundp 'vc-ignore-dir-regexp)
              (stringp vc-ignore-dir-regexp)
              (boundp 'tramp-file-name-regexp)
@@ -66,6 +90,8 @@
                (boundp 'tramp-file-name-regexp)
                (stringp tramp-file-name-regexp))
       (add-to-list 'recentf-exclude tramp-file-name-regexp))))
+
+(add-hook 'elpaca-after-init-hook #'remote--install-jupyter-tramp-guard)
 
 (defun remote--vault-dir ()
   "Resolve sovereign Vault directory from XDG/Unix/MSYS2 cascade or nil."

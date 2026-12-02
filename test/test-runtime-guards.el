@@ -1626,7 +1626,7 @@
   (when (featurep 'native-compile)
     (test-guards/assert (string-prefix-p " " (default-value 'comp-async-buffer-name))
                         "comp-async-buffer-name must start with space to stay hidden")
-    (test-guards/assert (member "jupyter.*\\.el\\'" native-comp-jit-compilation-deny-list)
+    (test-guards/assert (member "jupyter.*\\.elc?\\(?:\\.gz\\)?\\'" native-comp-jit-compilation-deny-list)
                         "jupyter packages must be denied from noisy JIT native-comp")
     (test-guards/assert (memq #'buffer/kill-log native-comp-async-all-done-hook)
                         "native-comp-async-all-done-hook must register buffer/kill-log"))

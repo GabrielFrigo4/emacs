@@ -394,7 +394,7 @@ TYPE is the entity type string."
                 native-comp-verbose 0
                 comp-async-buffer-name " *Async-native-compile-log*")
   (setq native-comp-jit-compilation-deny-list
-        (delete-dups (cons "jupyter.*\\.el\\'"
+        (delete-dups (cons "jupyter.*\\.elc?\\(?:\\.gz\\)?\\'"
                            (bound-and-true-p native-comp-jit-compilation-deny-list))))
   (let* ((storage (or (bound-and-true-p emacs/temp-storage-dir) user-emacs-directory))
          (eln-cache-dir (expand-file-name "var/cache/eln-cache/" storage)))

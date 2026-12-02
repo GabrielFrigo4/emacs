@@ -8,6 +8,8 @@
 (declare-function remote--register-tramp-key-method "etc/tools/remote")
 (declare-function remote--tramp-path "etc/tools/remote")
 (declare-function remote/targets "etc/tools/remote")
+(declare-function remote--controlmaster-options "etc/tools/remote")
+(declare-function remote/jupyter-tramp-fast-reject-a "etc/tools/remote")
 
 (defun test-remote/assert (cond-form &optional message)
   "Signal an error when COND-FORM evaluates to nil with optional MESSAGE."
@@ -104,7 +106,27 @@
                   (test-remote/assert (member '("-o" "IdentitiesOnly=yes") args))
                   (test-remote/assert (member '("-o" "Compression=yes") args))
                   (test-remote/assert (not (member '("-o" "ControlMaster=no") args)))
-                  (test-remote/assert (member '("-o" "ControlMaster=no") wargs))))))
+                  (test-remote/assert (member '("-o" "ControlMaster=no") wargs))
+                  (let ((opts (let ((system-type 'gnu/linux))
+                                (remote--controlmaster-options))))
+                    (test-remote/assert (string-match-p "ControlPath=.*/%%C\\b" opts))
+                    (test-remote/assert (string-match-p "ControlPath=.*/%C\\b" (format opts))))
+                  (let ((orig-called 0))
+                    (test-remote/assert
+                     (null (remote/jupyter-tramp-fast-reject-a
+                            (lambda (_) (setq orig-called (1+ orig-called)) t)
+                            "/linux:gabriel@192.168.8.2:")))
+                    (test-remote/assert
+                     (null (remote/jupyter-tramp-fast-reject-a
+                            (lambda (_) (setq orig-called (1+ orig-called)) t)
+                            vec)))
+                    (test-remote/assert (= orig-called 0))
+                    (test-remote/assert
+                     (eq (remote/jupyter-tramp-fast-reject-a
+                          (lambda (_) (setq orig-called (1+ orig-called)) t)
+                          "/jpy:localhost:")
+                         t))
+                    (test-remote/assert (= orig-called 1)))))))
           (cl-letf (((symbol-function 'remote--wsl-distros) (lambda () '("Arch" "Fedora")))
                     ((symbol-function 'remote--host-env-alist) (lambda () nil)))
             (let ((process-environment (cl-list* "PERSONAL_SERVER_IP="
