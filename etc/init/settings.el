@@ -160,10 +160,12 @@
 (put 'downcase-region 'disabled nil)
 (put 'upcase-region 'disabled nil)
 (when (featurep 'native-compile)
-  (setq-default native-comp-async-report-warnings-errors 'silent))
+  (setq-default native-comp-async-report-warnings-errors nil
+                native-comp-verbose 0))
 
 (global-auto-revert-mode 1)
-(setq-default global-auto-revert-non-file-buffers t)
+(setq-default global-auto-revert-non-file-buffers t
+              auto-revert-remote-files nil)
 
 (unless noninteractive
   (setq-default recentf-max-saved-items 100

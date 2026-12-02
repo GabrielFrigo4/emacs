@@ -390,7 +390,12 @@ TYPE is the entity type string."
               (redraw-display))))
 
 (when (featurep 'native-compile)
-  (setq-default native-comp-async-report-warnings-errors nil)
+  (setq-default native-comp-async-report-warnings-errors nil
+                native-comp-verbose 0
+                comp-async-buffer-name " *Async-native-compile-log*")
+  (setq native-comp-jit-compilation-deny-list
+        (delete-dups (cons "jupyter.*\\.el\\'"
+                           (bound-and-true-p native-comp-jit-compilation-deny-list))))
   (let* ((storage (or (bound-and-true-p emacs/temp-storage-dir) user-emacs-directory))
          (eln-cache-dir (expand-file-name "var/cache/eln-cache/" storage)))
     (unless (file-exists-p eln-cache-dir) (make-directory eln-cache-dir t))

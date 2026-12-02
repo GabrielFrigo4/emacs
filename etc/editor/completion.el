@@ -112,6 +112,12 @@
    ("M-s l" . consult-line)
    ("C-c r" . consult-ripgrep)
    ("M-s i" . consult-imenu)
-   ("M-y" . consult-yank-pop)))
+   ("M-y" . consult-yank-pop))
+  :config
+  (dolist (rx '("\\`\\*tramp/.*\\*\\'"
+                "\\` ?\\*Async-native-compile-log\\*\\'"
+                "\\`\\*elpaca-log\\*\\'"
+                "\\`\\*elpaca-info\\*\\'"))
+    (add-to-list 'consult-buffer-filter rx)))
 
 (provide 'feature-completion)

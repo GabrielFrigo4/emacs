@@ -976,11 +976,11 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
 ;; --------------------------------
 
 (setq-default standard-buffers '("*scratch*" "*Messages*" "*Warnings*"))
-(setq-default pkg-buffers '("*elpaca-log*" "*elpaca-info*" "*Async-native-compile-log*"))
+(setq-default pkg-buffers '("*elpaca-log*" "*elpaca-info*" "*Async-native-compile-log*" " *Async-native-compile-log*"))
 (setq-default shell-buffers '("*Shell Configuration*"))
 (setq-default org-buffers '())
 
-(dolist (buf '("\\*Async-native-compile-log\\*"
+(dolist (buf '(" ?\\*Async-native-compile-log\\*"
                "\\*Warnings\\*"
                "\\*Backtrace\\*"
                "\\*elpaca-log\\*"
@@ -1066,12 +1066,13 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
         (kill-buffer buffer)))))
 
 (defun buffer/kill-log ()
-  "Kill the async native-compilation log buffer if no process is running."
+  "Kill async native-compilation log buffers if no process is running."
   (interactive)
-  (async-sleep (expt 2 -8))
-  (let ((buffer (get-buffer "*Async-native-compile-log*")))
-    (when (and buffer (not (get-buffer-process buffer)))
-      (kill-buffer buffer))))
+  (dolist (name '("*Async-native-compile-log*" " *Async-native-compile-log*"))
+    (let ((buffer (get-buffer name)))
+      (when (and buffer (not (get-buffer-process buffer)))
+        (let ((kill-buffer-query-functions nil))
+          (ignore-errors (kill-buffer buffer)))))))
 
 (defun buffer/setup-eol ()
   "Do not show ^M in files containing mixed UNIX and DOS line endings."
@@ -1093,7 +1094,7 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
               (run-at-time delay nil #'buffer/kill-eaf))))
 
 (add-hook 'elpaca-after-init-hook #'buffer/kill-pkg)
-(when (and (featurep 'native-compile) (boundp 'native-comp-async-all-done-hook))
+(when (featurep 'native-compile)
   (add-hook 'native-comp-async-all-done-hook #'buffer/kill-log))
 
 ;; --------------------------------
@@ -1235,6 +1236,7 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
 (use-package diff-hl
   :ensure (:type git :host github :repo "emacsmirror/diff-hl" :branch "master")
   :config
+  (setq-default diff-hl-disable-on-remote t)
   (global-diff-hl-mode 1)
   (diff-hl-flydiff-mode 1)
   (add-hook 'magit-post-refresh-hook #'diff-hl-magit-post-refresh)

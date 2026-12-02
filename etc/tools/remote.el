@@ -6,7 +6,16 @@
 (defvar tramp-methods)
 (defvar tramp-default-method)
 (defvar tramp-verbose)
+(defvar tramp-use-connection-share)
+(defvar tramp-copy-size-limit)
+(defvar tramp-histfile-override)
+(defvar tramp-completion-reread-directory-timeout)
+(defvar tramp-file-name-regexp)
 (defvar remote-file-name-inhibit-locks)
+(defvar remote-file-name-inhibit-cache)
+(defvar remote-file-name-inhibit-auto-save-visited)
+(defvar vc-ignore-dir-regexp)
+(defvar recentf-exclude)
 
 (declare-function shell--run-terminal-command "etc/tools/shell")
 (declare-function shell/open-windows-terminal "etc/tools/shell")
@@ -19,12 +28,44 @@
   "Return default TRAMP SSH method for the current operating system."
   (if (eq system-type 'windows-nt) "sshx" "ssh"))
 
+(defun remote--controlmaster-options ()
+  "Return OpenSSH ControlMaster option string for fast TRAMP multiplexing."
+  (if (eq system-type 'windows-nt)
+      "-o ControlMaster=no -o ConnectTimeout=10"
+    (let ((cm-dir (expand-file-name
+                   (format "tramp-%d" (user-uid))
+                   (if (file-directory-p "/tmp") "/tmp" temporary-file-directory))))
+      (unless (file-directory-p cm-dir)
+        (make-directory cm-dir t)
+        (ignore-errors (set-file-modes cm-dir #o700)))
+      (format "-o ControlMaster=auto -o ControlPath=%s/%%C -o ControlPersist=10m -o ConnectTimeout=10"
+              cm-dir))))
+
 (with-eval-after-load 'tramp
   (setq tramp-default-method (remote--base-ssh-method)
-        tramp-verbose 1
+        tramp-verbose 0
         tramp-connection-timeout 15
-        tramp-ssh-controlmaster-options "-o ControlMaster=no -o ConnectTimeout=10"
-        remote-file-name-inhibit-locks t))
+        tramp-use-connection-share (not (eq system-type 'windows-nt))
+        tramp-ssh-controlmaster-options (remote--controlmaster-options)
+        tramp-copy-size-limit (* 1024 1024)
+        tramp-histfile-override t
+        tramp-completion-reread-directory-timeout 60
+        remote-file-name-inhibit-locks t
+        remote-file-name-inhibit-cache 60
+        remote-file-name-inhibit-auto-save-visited t)
+  (when (and (boundp 'vc-ignore-dir-regexp)
+             (stringp vc-ignore-dir-regexp)
+             (boundp 'tramp-file-name-regexp)
+             (stringp tramp-file-name-regexp)
+             (not (string-match-p (regexp-quote tramp-file-name-regexp)
+                                  vc-ignore-dir-regexp)))
+    (setq vc-ignore-dir-regexp
+          (format "\\(%s\\)\\|\\(%s\\)" vc-ignore-dir-regexp tramp-file-name-regexp)))
+  (with-eval-after-load 'recentf
+    (when (and (boundp 'recentf-exclude)
+               (boundp 'tramp-file-name-regexp)
+               (stringp tramp-file-name-regexp))
+      (add-to-list 'recentf-exclude tramp-file-name-regexp))))
 
 (defun remote--vault-dir ()
   "Resolve sovereign Vault directory from XDG/Unix/MSYS2 cascade or nil."
@@ -149,7 +190,7 @@
     (when-let* ((ip (remote--env-or-vault "PERSONAL_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "PERSONAL_SERVER_USER" vault-alist "ubuntu")))
       (push (remote--make-ssh-target
-             "[VPS] Personal" "sshpersonal" ip user
+             "[VPS] Personal" "personal" ip user
              (remote--env-or-vault "PERSONAL_SERVER_PORT" vault-alist)
              nil
              (remote--env-or-vault "PERSONAL_SERVER_KEY" vault-alist)
@@ -158,7 +199,7 @@
     (when-let* ((ip (remote--env-or-vault "VENTURE_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "VENTURE_SERVER_USER" vault-alist "ubuntu")))
       (push (remote--make-ssh-target
-             "[VPS] Venture" "sshventure" ip user
+             "[VPS] Venture" "venture" ip user
              (remote--env-or-vault "VENTURE_SERVER_PORT" vault-alist)
              nil
              (remote--env-or-vault "VENTURE_SERVER_KEY" vault-alist)
@@ -178,7 +219,7 @@
                              "Linux")))
         (push (remote--make-ssh-target
                (if (string-prefix-p "[Bhyve]" label) label (format "[Bhyve] %s" label))
-               "sshbhyve" ip user
+               "linux" ip user
                (or (remote--env-or-vault "BHYVE_VM_PORT" vault-alist)
                    (remote--env-or-vault "BHYVE_LINUX_PORT" vault-alist))
                (or (remote--env-or-vault "BHYVE_VM_WORKDIR" vault-alist)
@@ -190,7 +231,7 @@
       (when-let* ((ip (remote--env-or-vault "FREEBSD_HOST_IP" vault-alist))
                   (user (remote--env-or-vault "FREEBSD_HOST_USER" vault-alist (user-login-name))))
         (push (remote--make-ssh-target
-               "[Bhyve] FreeBSD" "sshfbsd" ip user
+               "[Bhyve] FreeBSD" "freebsd" ip user
                (remote--env-or-vault "FREEBSD_HOST_PORT" vault-alist)
                (remote--env-or-vault "FREEBSD_HOST_WORKDIR" vault-alist)
                (remote--env-or-vault "FREEBSD_HOST_KEY" vault-alist)
@@ -207,7 +248,7 @@
                              "Linux")))
         (push (remote--make-ssh-target
                (if (string-prefix-p "[VM]" label) label (format "[VM] %s" label))
-               "sshkvm" ip user
+               "linux" ip user
                (or (remote--env-or-vault "KVM_VM_PORT" vault-alist)
                    (remote--env-or-vault "LINUX_VM_PORT" vault-alist))
                (remote--env-or-vault "KVM_VM_WORKDIR" vault-alist)
@@ -221,7 +262,7 @@
                              "VM")))
         (push (remote--make-ssh-target
                (if (string-prefix-p "[Hyper-V]" label) label (format "[Hyper-V] %s" label))
-               "sshhyperv" ip user
+               "hyperv" ip user
                (remote--env-or-vault "HYPERV_HOST_PORT" vault-alist)
                (remote--env-or-vault "HYPERV_HOST_WORKDIR" vault-alist)
                (remote--env-or-vault "HYPERV_HOST_KEY" vault-alist)
@@ -234,21 +275,26 @@
     (push (cons "Custom SSH..." (list :kind 'custom)) targets)
     (nreverse targets)))
 
-(defun remote--register-tramp-key-method (slug key)
-  "Register alphanumeric TRAMP SSH method SLUG binding identity KEY if valid."
+(defun remote--register-tramp-key-method (slug &optional key)
+  "Register alphanumeric TRAMP SSH method SLUG binding optional identity KEY."
   (let ((safe-slug (replace-regexp-in-string "[^A-Za-z0-9]" "" (or slug "")))
         (base-method (remote--base-ssh-method)))
     (require 'tramp)
-    (if (or (string-empty-p safe-slug) (not (and key (file-exists-p key))))
+    (if (string-empty-p safe-slug)
         base-method
       (let* ((base (copy-tree (or (assoc base-method tramp-methods)
                                   (assoc "ssh" tramp-methods))))
              (args (cadr (assoc 'tramp-login-args base)))
-             (patched-args (append (list (list "-i" key)
-                                         '("-o" "IdentitiesOnly=yes")
-                                         '("-o" "ControlMaster=no")
-                                         '("-o" "ConnectTimeout=10"))
-                                   args)))
+             (key-args (when (and key (file-exists-p key))
+                         (list (list "-i" key)
+                               '("-o" "IdentitiesOnly=yes"))))
+             (perf-args (append (when (eq system-type 'windows-nt)
+                                  '(("-o" "ControlMaster=no")))
+                                '(("-o" "Compression=yes")
+                                  ("-o" "ServerAliveInterval=30")
+                                  ("-o" "ServerAliveCountMax=3")
+                                  ("-o" "ConnectTimeout=10"))))
+             (patched-args (append key-args perf-args args)))
         (setcar base safe-slug)
         (setf (cadr (assoc 'tramp-login-args base)) patched-args)
         (setq tramp-methods (cons base (assoc-delete-all safe-slug tramp-methods #'equal)))
@@ -270,7 +316,7 @@
          (user (plist-get spec :user))
          (port (plist-get spec :port))
          (key (plist-get spec :key))
-         (slug (or (plist-get spec :slug) "sshcustom"))
+         (slug (or (plist-get spec :slug) "remote"))
          (workdir (plist-get spec :workdir)))
     (if terminal-p
         (let* ((port-flag (if (and (stringp port) (not (string-empty-p port)))

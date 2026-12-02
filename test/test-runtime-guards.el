@@ -22,6 +22,10 @@
 (defvar eat-terminal)
 (defvar eat-eshell-exec-hook)
 (defvar eshell-last-output-end)
+(defvar auto-revert-remote-files)
+(defvar comp-async-buffer-name)
+(defvar native-comp-jit-compilation-deny-list)
+(defvar native-comp-async-all-done-hook)
 
 (declare-function display-raw-tty-p "lib/core")
 (declare-function display-tty-p "lib/core")
@@ -99,6 +103,7 @@
 (declare-function interface/dashboard-buffer-name "etc/init/interface")
 (declare-function interface/dashboard-buffer-for-frame "etc/init/interface")
 (declare-function interface/cleanup-dashboard-buffers "etc/init/interface")
+(declare-function buffer/kill-log "etc/init/interface")
 
 (defmacro test-guards/assert (cond-form &optional message)
   "Signal an error when COND-FORM evaluates to nil with optional MESSAGE."
@@ -1615,7 +1620,29 @@
           (let ((kill-buffer-query-functions nil)) (kill-buffer b))))
       (unless had-gui
         (when-let* ((b (get-buffer "*dashboard-gui*")))
-          (let ((kill-buffer-query-functions nil)) (kill-buffer b)))))))
+          (let ((kill-buffer-query-functions nil)) (kill-buffer b))))))
+  (test-guards/assert (null (default-value 'auto-revert-remote-files))
+                      "auto-revert-remote-files must remain nil for TRAMP speed")
+  (when (featurep 'native-compile)
+    (test-guards/assert (string-prefix-p " " (default-value 'comp-async-buffer-name))
+                        "comp-async-buffer-name must start with space to stay hidden")
+    (test-guards/assert (member "jupyter.*\\.el\\'" native-comp-jit-compilation-deny-list)
+                        "jupyter packages must be denied from noisy JIT native-comp")
+    (test-guards/assert (memq #'buffer/kill-log native-comp-async-all-done-hook)
+                        "native-comp-async-all-done-hook must register buffer/kill-log"))
+  (let ((b1 (get-buffer-create "*Async-native-compile-log*"))
+        (b2 (get-buffer-create " *Async-native-compile-log*")))
+    (unwind-protect
+        (progn
+          (buffer/kill-log)
+          (test-guards/assert (not (buffer-live-p b1))
+                              "buffer/kill-log must kill visible *Async-native-compile-log*")
+          (test-guards/assert (not (buffer-live-p b2))
+                              "buffer/kill-log must kill hidden *Async-native-compile-log*"))
+      (when (buffer-live-p b1)
+        (let ((kill-buffer-query-functions nil)) (kill-buffer b1)))
+      (when (buffer-live-p b2)
+        (let ((kill-buffer-query-functions nil)) (kill-buffer b2))))))
 
 (test-guards/run-gtk-tests)
 (test-guards/run-hover-tests)
