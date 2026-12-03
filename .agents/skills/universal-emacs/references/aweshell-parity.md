@@ -6,7 +6,7 @@ Este documento estabelece as diretrizes canônicas para manter a simetria funcio
 
 ## 🧭 O Papel do Aweshell no Ecossistema
 
-O **Aweshell** não é um emulador de terminal desacoplado. Ele é o embaixador e runtime do Universal Shell operando dentro do runtime Emacs Lisp (Eshell) em Linux, FreeBSD e Windows.
+O **Aweshell** não é um emulador de terminal desacoplado. Ele é o embaixador e runtime do Universal Shell operando dentro do runtime Emacs Lisp (Eshell) em Linux, FreeBSD, OpenBSD, NetBSD, macOS e Windows.
 
 ---
 

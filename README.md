@@ -121,7 +121,7 @@ O Emacs alinha perfeitamente seu ciclo de cursor ao padrão do ecossistema:
 
 Clona o repositório diretamente no destino canônico com controle de versão Git ativo, permitindo atualizações automáticas contínuas via `uped` ou `git pull`.
 
-#### 🐧 Unix (Linux, FreeBSD, macOS)
+#### 🐧 Unix (Linux, FreeBSD, OpenBSD, NetBSD, macOS)
 
 ```sh
 git clone "https://github.com/GabrielFrigo4/emacs.git" "${HOME}/.emacs.d"
