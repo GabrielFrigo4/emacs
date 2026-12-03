@@ -7,9 +7,28 @@
   "Return true if the system is generic Unix-like (Linux, BSD, Darwin/macOS)."
   (memq system-type '(gnu gnu/linux gnu/kfreebsd berkeley-unix darwin android)))
 
-(defun system-is-freebsd-p ()
-  "Return true if the system is FreeBSD (or any other BSD)."
+(defun system-is-bsd-p ()
+  "Return true if the system is any BSD variant."
   (memq system-type '(berkeley-unix gnu/kfreebsd)))
+
+(defun system-is-openbsd-p ()
+  "Return true if the system is OpenBSD."
+  (and (eq system-type 'berkeley-unix)
+       (boundp 'system-configuration)
+       (string-match-p "openbsd" system-configuration)))
+
+(defun system-is-netbsd-p ()
+  "Return true if the system is NetBSD."
+  (and (eq system-type 'berkeley-unix)
+       (boundp 'system-configuration)
+       (string-match-p "netbsd" system-configuration)))
+
+(defun system-is-freebsd-p ()
+  "Return true if the system is FreeBSD."
+  (or (eq system-type 'gnu/kfreebsd)
+      (and (eq system-type 'berkeley-unix)
+           (not (system-is-openbsd-p))
+           (not (system-is-netbsd-p)))))
 
 (defmacro when-system (type &rest body)
   "Execute BODY when `system-type' equals TYPE."
@@ -39,6 +58,14 @@
 (defmacro when-freebsd (&rest body)
   "Execute BODY when running under FreeBSD."
   `(when (system-is-freebsd-p) ,@body))
+
+(defmacro when-openbsd (&rest body)
+  "Execute BODY when running under OpenBSD."
+  `(when (system-is-openbsd-p) ,@body))
+
+(defmacro when-netbsd (&rest body)
+  "Execute BODY when running under NetBSD."
+  `(when (system-is-netbsd-p) ,@body))
 
 (defmacro when-unix (&rest body)
   "Execute BODY when running under a Unix-like system."
@@ -92,6 +119,14 @@
 (defmacro if-freebsd (&rest body)
   "Conditional execution based on FreeBSD runtime for BODY."
   `(if (system-is-freebsd-p) ,@body))
+
+(defmacro if-openbsd (&rest body)
+  "Conditional execution based on OpenBSD runtime for BODY."
+  `(if (system-is-openbsd-p) ,@body))
+
+(defmacro if-netbsd (&rest body)
+  "Conditional execution based on NetBSD runtime for BODY."
+  `(if (system-is-netbsd-p) ,@body))
 
 (defmacro if-unix (&rest body)
   "Conditional execution based on Unix-like runtime for BODY."
@@ -183,7 +218,7 @@
                (string-match-p "^/dev/\\(?:ttyv\\|tty[0-9]\\|console\\)" tty-dev))
           t)
          ((and (> cells 0) (< cells 256)) t)
-         ((member term '("linux" "cons25" "vt100" "vt220")) t)
+         ((member term '("linux" "cons25" "vt100" "vt220" "wsvt25" "wsvt25m")) t)
          (t nil))))))
 
 (defun display-graphic-p* (&optional frame)

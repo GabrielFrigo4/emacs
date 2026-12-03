@@ -305,9 +305,9 @@ visual class is simultaneously displaying `*dashboard*'."
 (defface interface/dashboard-button-face
   '((((class color) (min-colors 256))
      (:background "#252526"
-      :foreground "#d4d4d4"
-      :box (:line-width (-1 . -1) :color "#3c3c3c")
-      :weight semi-bold))
+                  :foreground "#d4d4d4"
+                  :box (:line-width (-1 . -1) :color "#3c3c3c")
+                  :weight semi-bold))
     (t (:foreground "cyan" :weight bold)))
   "Face for polished Dashboard navigator chip buttons."
   :group 'faces)
@@ -315,9 +315,9 @@ visual class is simultaneously displaying `*dashboard*'."
 (defface interface/dashboard-button-hover-face
   '((((class color) (min-colors 256))
      (:background "#2d3b55"
-      :foreground "#ffffff"
-      :box (:line-width (-1 . -1) :color "#569cd6")
-      :weight bold))
+                  :foreground "#ffffff"
+                  :box (:line-width (-1 . -1) :color "#569cd6")
+                  :weight bold))
     (t (:background "blue" :foreground "white" :weight bold)))
   "Face for hovered Dashboard navigator chip buttons."
   :group 'faces)
@@ -332,8 +332,8 @@ visual class is simultaneously displaying `*dashboard*'."
                             (interface/resolve-nerd-icons-font)
                             "Symbols Nerd Font"))
            (merged `(:family ,icon-family
-                     :height 1.15
-                     :inherit (,face interface/dashboard-button-face))))
+                             :height 1.15
+                             :inherit (,face interface/dashboard-button-face))))
       (propertize icon 'face merged 'font-lock-face merged))))
 
 (defun interface/dashboard-make-button (icon title help action face raw-tty)

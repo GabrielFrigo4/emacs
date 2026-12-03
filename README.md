@@ -146,7 +146,7 @@ git clone "https://github.com/GabrielFrigo4/emacs.git" "${HOME}/.emacs.d"
 > [!TIP]
 > **Filosofia Zero-Bloat:** Ideal para servidores, contêineres ou computadores de terceiros onde o controle de versão Git e artefatos de desenvolvimento não são necessários. Clona a árvore rasa (`--depth=1`) e remove metadados (`.git*`, `.agents`, `*.md`), deixando apenas a configuração estritamente executável.
 
-#### 🐧 Unix (Linux, FreeBSD, macOS & MSYS2)
+#### 🐧 Unix (Linux, FreeBSD, OpenBSD, NetBSD, macOS & MSYS2)
 
 ```sh
 git clone --depth=1 "https://github.com/GabrielFrigo4/emacs.git" "${HOME}/.emacs.d" && \
@@ -170,7 +170,7 @@ Remove-Item -Recurse -Force "$HOME\.emacs.d\.git*", "$HOME\.emacs.d\.agents", "$
 
 Para ter a experiência visual completa, instale as fontes antes do primeiro uso:
 
-#### 🐧 Unix (Linux, FreeBSD, macOS) — Instalação Rápida Standalone
+#### 🐧 Unix (Linux, FreeBSD, OpenBSD, NetBSD, macOS) — Instalação Rápida Standalone
 
 Para baixar a **JetBrainsMono Nerd Font** (fonte primária homologada com ligaduras) e a **Symbols Nerd Font Mono** (fallback universal de ícones para o `nerd-icons`), execute os comandos abaixo:
 

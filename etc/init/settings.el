@@ -50,7 +50,7 @@
             dired-use-ls-dired t))
      ((and (eq system-type 'berkeley-unix)
            (boundp 'system-configuration)
-           (string-match-p "openbsd" system-configuration))
+           (string-match-p "openbsd\\|netbsd" system-configuration))
       (setq insert-directory-program "ls"
             dired-listing-switches "-alh"
             dired-use-ls-dired nil))

@@ -389,8 +389,8 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
 
 (defun shell--bhyve-agy-available-p ()
   "Return Bhyve helper script path on FreeBSD only when Linux VM IP is set."
-  (when (and (or (eq system-type 'berkeley-unix)
-                 (and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p)))
+  (when (and (fboundp 'system-is-freebsd-p)
+             (system-is-freebsd-p)
              (or (let ((v (getenv "BHYVE_LINUX_IP")))
                    (and v (not (string-empty-p v))))
                  (let ((v (getenv "LINUX_HOST_IP")))

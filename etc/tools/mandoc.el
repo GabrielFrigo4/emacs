@@ -19,6 +19,8 @@
 
 (defvar mandoc/active
   (cond
+   ((and (fboundp 'system-is-openbsd-p) (system-is-openbsd-p)) 4)
+   ((and (fboundp 'system-is-netbsd-p) (system-is-netbsd-p)) 5)
    ((system-is-freebsd-p) 3)
    ((eq system-type 'darwin) 2)
    (t 1))

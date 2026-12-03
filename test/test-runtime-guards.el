@@ -743,19 +743,19 @@
   (require 'aweshell)
   (require 'aweshell-theme)
   (dolist (fn '(eshell/upall eshell/upagy eshell/upstp eshell/setup
-                eshell/upsh eshell/uprc eshell/uped eshell/upvt
-                eshell/upext eshell/upgit eshell/psgit eshell/upsys
-                eshell/cleansys eshell/resh eshell/bsh eshell/cleancache
-                eshell/vault-keys eshell/vault-ssh-config eshell/vault-status
-                eshell/vault-audit eshell/vault-perms eshell/runtime
-                eshell/runtime-exec eshell/rt eshell/agy-container
-                eshell/agy-ct eshell/agy-native eshell/agy-compat
-                eshell/agy-cp eshell/agy-bhyve eshell/agy-lx eshell/agy-wsl
-                eshell/vcs-status eshell/gs eshell/vcs-diff eshell/gd
-                eshell/vcs-log eshell/glog eshell/vcs-commit eshell/gcm
-                eshell/vcs-pull eshell/gl eshell/vcs-push eshell/gp
-                eshell/vcs-branch eshell/gbr eshell/vcs-switch eshell/gsw
-                eshell/vcs-add eshell/vcs-revert eshell/grev eshell/got-init))
+                             eshell/upsh eshell/uprc eshell/uped eshell/upvt
+                             eshell/upext eshell/upgit eshell/psgit eshell/upsys
+                             eshell/cleansys eshell/resh eshell/bsh eshell/cleancache
+                             eshell/vault-keys eshell/vault-ssh-config eshell/vault-status
+                             eshell/vault-audit eshell/vault-perms eshell/runtime
+                             eshell/runtime-exec eshell/rt eshell/agy-container
+                             eshell/agy-ct eshell/agy-native eshell/agy-compat
+                             eshell/agy-cp eshell/agy-bhyve eshell/agy-lx eshell/agy-wsl
+                             eshell/vcs-status eshell/gs eshell/vcs-diff eshell/gd
+                             eshell/vcs-log eshell/glog eshell/vcs-commit eshell/gcm
+                             eshell/vcs-pull eshell/gl eshell/vcs-push eshell/gp
+                             eshell/vcs-branch eshell/gbr eshell/vcs-switch eshell/gsw
+                             eshell/vcs-add eshell/vcs-revert eshell/grev eshell/got-init))
     (test-guards/assert (fboundp fn) (format "Aweshell builtin %S must exist" fn)))
   (let ((fake-root (make-temp-file "aweshell-parity-" t)))
     (unwind-protect
