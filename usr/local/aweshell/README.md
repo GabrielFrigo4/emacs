@@ -126,14 +126,14 @@ O Aweshell opera harmonizado com as diretrizes de performance e consistência vi
 
 ## 🎨 Catálogo de Temas de Prompt
 
-O Aweshell integra 3 temas canônicos prontos para uso através de `aweshell-theme` (com renderização adaptativa entre GUI/PTY e Raw TTY):
+O Aweshell integra 4 temas canônicos prontos para uso através de `aweshell-theme` (com renderização adaptativa entre GUI/PTY e Raw TTY):
 
-| Tema                             | Características                                                                                                                       |
-| :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
-| **`aweshell/theme-multi`**       | **(Padrão)** Réplica canônica do prompt Powerline de 3 linhas do Universal Shell (auto-adapta para `single` em TTY).                  |
-| **`aweshell/theme-multi-mini`**  | Prompt compacto de 2 linhas em árvore no GUI/PTY (exibindo ` root` sob privilégios elevados; `single` em TTY).                       |
-| **`aweshell/theme-single`**      | Estilo cápsula completa de linha única em GUI/PTY, com auto-adaptação tipográfica para ASCII (`user@host (aweshell):[...] $`) no TTY. |
-| **`aweshell/theme-single-mini`** | Cápsula compacta de 1 linha sem shell/usuário (root só pela cor de `` / `#`) em GUI/PTY e Raw TTY (`(aweshell):[...] $`).            |
+| Tema                             | Características                                                                                                                   |
+| :------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| **`aweshell/theme-multi`**       | **(Padrão)** Réplica canônica do prompt Powerline de 3 linhas do Universal Shell (auto-adapta para `single` em TTY).              |
+| **`aweshell/theme-multi-mini`**  | Prompt compacto de 2 linhas em árvore no GUI/PTY (exibindo ` root` sob privilégios elevados; `single` em TTY).                   |
+| **`aweshell/theme-single`**      | Cápsula de ambiente à esquerda (` Emacs  aweshell`) + corpo aberto (` pasta 󰊢 branch* `) em GUI/PTY; ASCII `single` no TTY. |
+| **`aweshell/theme-single-mini`** | Tipografia pura sem cápsulas (` aweshell  pasta 󰊢 branch* `) em GUI/PTY e ASCII compacto (`(aweshell):[...] $`) no TTY.        |
 
 Para definir seu tema favorito:
 

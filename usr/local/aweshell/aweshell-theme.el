@@ -452,15 +452,12 @@ the `single' ASCII layout on Raw TTYs (< 256 colors)."
 
 (defun aweshell/theme-single ()
   "Canonical Universal Shell `single' theme.
-Single-line full capsule in GUI/PTY and structured ASCII `single' in Raw TTY."
+Single-line environment badge + open body in GUI/PTY and structured ASCII `single' in Raw TTY."
   (setq eshell-prompt-regexp aweshell/theme-prompt-regexp)
   (let ((ctx (aweshell/theme--context)))
     (if (plist-get ctx :is-raw)
         (aweshell/theme--render-tty-single ctx)
-      (let* ((user (plist-get ctx :user))
-             (pwd (plist-get ctx :pwd))
-             (user-face (plist-get ctx :user-face))
-             (user-icon-face (plist-get ctx :user-icon-face))
+      (let* ((pwd (plist-get ctx :pwd))
              (term-face (plist-get ctx :term-face))
              (delim 'aweshell/theme-delimiter-face)
              (git-str (aweshell/theme--pty-git-str
@@ -473,39 +470,33 @@ Single-line full capsule in GUI/PTY and structured ASCII `single' in Raw TTY."
          (aweshell/theme--msystem-segment)
          (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
          (aweshell/theme-colorize-with-face "aweshell" 'aweshell/theme-magenta-face)
-         (aweshell/theme-colorize-with-face "─" delim)
-         (aweshell/theme-colorize-with-face " " user-icon-face)
-         (aweshell/theme-colorize-with-face user user-face)
-         " "
+         (aweshell/theme-colorize-with-face " " delim)
          (aweshell/theme-colorize-with-face " " 'aweshell/theme-yellow-face)
          (aweshell/theme-colorize-with-face pwd 'aweshell/theme-cyan-face)
          git-str
-         (aweshell/theme-colorize-with-face " " delim)
+         " "
          (aweshell/theme-colorize-with-face "" term-face)
          " ")))))
 
 (defun aweshell/theme-single-mini ()
   "Canonical Universal Shell `single-mini' theme.
-Compact single-line capsule without shell or user in GUI/PTY and Raw TTY."
+Capsule-free single-line prompt in GUI/PTY and compact ASCII in Raw TTY."
   (setq eshell-prompt-regexp aweshell/theme-prompt-regexp)
   (let ((ctx (aweshell/theme--context)))
     (if (plist-get ctx :is-raw)
         (aweshell/theme--render-tty-single-mini ctx)
       (let* ((pwd (plist-get ctx :pwd))
              (term-face (plist-get ctx :term-face))
-             (delim 'aweshell/theme-delimiter-face)
              (git-str (aweshell/theme--pty-git-str
                        (plist-get ctx :branch) (plist-get ctx :dirty) t)))
         (concat
-         (aweshell/theme-colorize-with-face "" delim)
-         (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
-         (aweshell/theme-colorize-with-face aweshell/theme--os-short 'aweshell/theme-magenta-face)
+         (aweshell/theme-colorize-with-face " " 'aweshell/theme-blue-face)
+         (aweshell/theme-colorize-with-face "aweshell" 'aweshell/theme-magenta-face)
          " "
-         (aweshell/theme--msystem-segment)
          (aweshell/theme-colorize-with-face " " 'aweshell/theme-yellow-face)
          (aweshell/theme-colorize-with-face pwd 'aweshell/theme-cyan-face)
          git-str
-         (aweshell/theme-colorize-with-face " " delim)
+         " "
          (aweshell/theme-colorize-with-face "" term-face)
          " ")))))
 
