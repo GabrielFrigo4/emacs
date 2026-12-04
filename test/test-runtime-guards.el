@@ -743,7 +743,7 @@
   (require 'aweshell)
   (require 'aweshell-theme)
   (dolist (fn '(aweshell/theme-multi aweshell/theme-multi-mini
-                aweshell/theme-single aweshell/theme-single-mini))
+                                     aweshell/theme-single aweshell/theme-single-mini))
     (test-guards/assert (fboundp fn) (format "Aweshell theme %S must exist" fn)))
   (dolist (fn '(eshell/upall eshell/upagy eshell/upstp eshell/setup eshell/setup-run
                              eshell/upsh eshell/uprc eshell/uped eshell/upvt

@@ -111,7 +111,7 @@
     (seq-find #'file-directory-p candidates)))
 
 (defun remote--expand-env-value (raw vault-dir)
-  "Expand simple `${VAR:-default}' and `${HOME}' tokens inside RAW."
+  "Expand `${VAULT_DIR}' using VAULT-DIR and `${HOME}' tokens inside RAW."
   (let* ((home (directory-file-name (expand-file-name "~/")))
          (vdir (directory-file-name (or vault-dir (expand-file-name "~/.local/share/vault"))))
          (val (replace-regexp-in-string
@@ -123,7 +123,7 @@
     val))
 
 (defun remote--parse-env-file (file &optional vault-dir)
-  "Parse KEY=VALUE pairs from FILE into an alist without executing shell."
+  "Parse KEY=VALUE pairs from FILE using VAULT-DIR without executing shell."
   (when (and file (file-readable-p file))
     (let ((pairs nil))
       (with-temp-buffer
@@ -199,7 +199,7 @@
                         lines)))))))
 
 (defun remote--make-ssh-target (label slug host user &optional port workdir key-path key-name)
-  "Build TRAMP target entry with LABEL, SLUG, HOST, USER, PORT, WORKDIR, KEY."
+  "Build TRAMP entry with LABEL, SLUG, HOST, USER, PORT, WORKDIR, KEY-PATH, KEY-NAME."
   (cons (format "%s (%s@%s)" label user host)
         (list :kind 'ssh
               :slug slug
@@ -378,7 +378,7 @@
         (find-file tramp-path)))))
 
 (defun remote--open-wsl (spec terminal-p)
-  "Open WSL distro root via UNC/TRAMP or terminal when TERMINAL-P is non-nil."
+  "Open WSL distro from SPEC via TRAMP or terminal when TERMINAL-P is non-nil."
   (let ((distro (plist-get spec :distro)))
     (if terminal-p
         (let ((wsl (executable-find "wsl.exe")))

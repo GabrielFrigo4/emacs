@@ -16,7 +16,7 @@
 ;; --------------------------------
 
 (defun github/fetch-latest-release-data (repo-input)
-  "Internal helper to fetch the latest release data for a GitHub repo.
+  "Internal helper to fetch the latest release data for REPO-INPUT.
 Returns the parsed JSON as an alist on success, or nil on failure."
   (let ((owner-repo (cond
                      ((string-match "github\\.com/\\([^/]+\\)/\\([^/]+\\)" repo-input)
@@ -55,7 +55,7 @@ Returns the parsed JSON as an alist on success, or nil on failure."
 ;; --------------------------------
 
 (defun github/fetch-latest-release-tag (repo-input)
-  "For a GitHub URL or 'owner/repo' string, fetches the latest release tag name.
+  "Fetch the latest release tag name for GitHub REPO-INPUT (URL or `owner/repo').
 Returns the tag name as a string or nil on failure."
   (interactive "sGitHub Repo (URL or owner/repo): ")
   (let* ((json-data (github/fetch-latest-release-data repo-input))

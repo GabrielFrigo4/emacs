@@ -724,6 +724,7 @@ Falls back to inspecting the first 1024 bytes for null bytes (\\0)."
 
 (defun emacs/resolve-desktop-app (candidates &optional flatpak-ids mac-apps win-paths)
   "Resolve executable command for CANDIDATES across multiple operating systems.
+Checks optional FLATPAK-IDS, MAC-APPS, and WIN-PATHS per platform.
 Returns a list (EXECUTABLE . PREFIX-ARGS) or nil."
   (emacs/ensure-standard-paths)
   (let* ((cands (if (listp candidates) candidates (list candidates)))
@@ -1195,7 +1196,8 @@ Transparently resolves `chrome' on FreeBSD and `chromium' on Linux."
   "Cached alist of (DISPLAY-NAME . EXEC-COMMAND) from XDG .desktop files.")
 
 (defun emacs/collect-desktop-apps (&optional force-refresh)
-  "Return an alist of installed desktop applications from XDG directories."
+  "Return an alist of installed desktop applications from XDG directories.
+When FORCE-REFRESH is non-nil, bypasses and rebuilds the cache."
   (if (and emacs/desktop-apps-cache (not force-refresh))
       emacs/desktop-apps-cache
     (let ((dirs (list "/usr/share/applications"
@@ -1228,7 +1230,8 @@ Transparently resolves `chrome' on FreeBSD and `chromium' on Linux."
             (sort apps (lambda (a b) (string-lessp (car a) (car b))))))))
 
 (defun emacs/os-app-launcher (&optional force-refresh)
-  "Interactive XDG desktop application launcher for Emacs OS."
+  "Interactive XDG desktop application launcher for Emacs OS.
+When FORCE-REFRESH is non-nil, reloads cached desktop entries."
   (interactive "P")
   (let* ((apps (emacs/collect-desktop-apps force-refresh))
          (choice (completing-read "🚀 Executar Aplicativo: " (mapcar #'car apps) nil t))

@@ -195,7 +195,8 @@
                   (buffer-substring-no-properties beg (match-beginning 0)))))))))
 
 (defun cp--org-update-output-section (status elapsed-ms actual expected)
-  "Update or insert `* Saída Obtida' in current Org buffer cleanly."
+  "Update or insert `* Saída Obtida' in current Org buffer cleanly.
+Records judge STATUS, ELAPSED-MS duration, ACTUAL output, and EXPECTED diff."
   (let* ((label (pcase status
                   ('ac "AC (Accepted)")
                   ('wa "WA (Wrong Answer)")

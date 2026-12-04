@@ -283,7 +283,7 @@ With prefix ARG (C-u C-c RET), open `gptel-menu'."
     buf))
 
 (defun ai/cli--apply-in-buffer (buf start-marker end-marker text)
-  "Replace region between START-MARKER and END-MARKER in BUF cleanly."
+  "Replace region between START-MARKER and END-MARKER in BUF with TEXT cleanly."
   (unwind-protect
       (when (buffer-live-p buf)
         (with-current-buffer buf

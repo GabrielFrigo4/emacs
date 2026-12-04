@@ -97,7 +97,7 @@
   (eaf-open-camera))
 
 (defun eaf-web (URL)
-  "Open EAF Web Browser for Search."
+  "Open EAF Web Browser to navigate to URL."
   (interactive "sURL: ")
   (eaf-open-browser URL))
 

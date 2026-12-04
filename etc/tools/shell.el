@@ -296,7 +296,7 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
         (funcall orig-fn buffer name command startfile switches)))))
 
 (defun shell/eat-windows-1-a (orig-fn program arg display-buffer-fn)
-  "Invoke `eat--1' ORIG-FN directly with PROGRAM on Windows without `/usr/bin/env'."
+  "Invoke `eat--1' ORIG-FN directly on Windows using PROGRAM, ARG, DISPLAY-BUFFER-FN."
   (if (not (eq system-type 'windows-nt))
       (funcall orig-fn program arg display-buffer-fn)
     (let ((target-program (or program (funcall eat-default-shell-function)))

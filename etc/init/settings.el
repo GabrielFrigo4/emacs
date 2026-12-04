@@ -245,7 +245,7 @@
     (define-key completion-preview-active-mode-map (kbd "C-i") #'emacs/completion-preview-or-company)
 
     (defun emacs/completion-preview--filter-valid-symbol-a (orig-fn &rest args)
-      "Do not show phantom extension if symbol is already a complete valid symbol."
+      "Skip phantom extension around ORIG-FN with ARGS on complete valid symbols."
       (condition-case nil
           (let* ((sym-str (thing-at-point 'symbol t))
                  (sym (when (stringp sym-str) (intern-soft sym-str)))

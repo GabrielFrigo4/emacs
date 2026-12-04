@@ -1897,7 +1897,9 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 (defalias 'eshell/upnet 'eshell/update-network)
 
 (defun eshell/net-switch (&rest args)
-  "Switch active default network route with ARGS."
+  "Switch active default network route using ARGS.
+Supports universal targets (`eth', `wifi', `usb', `auto', `status') and
+explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
   (aweshell--run-shell-fn "net-switch" "Switch-Network" args nil nil nil))
 
 (defalias 'eshell/net-use 'eshell/net-switch)

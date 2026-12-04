@@ -25,12 +25,12 @@ _emacs_help() {
 		  emacs.sh [comando]
 
 		Comandos:
-		  update    Atualiza o Emacs e sincroniza os submodulos Elisp
-		  test      Valida inicializacao batch limpa do Emacs
-		  doctor    Verifica presenca do binario emacs e ambiente
+		  update    Atualiza o repositório do GNU Emacs via git pull
+		  test      Valida inicialização batch limpa do Emacs
+		  doctor    Verifica presença do binário emacs e ambiente
 		  indent    Formata e indenta arquivos Elisp
-		  upmodes   Atualiza submodulos Elisp em usr/local/
-		  treesit   Compila gramaticas Tree-sitter para GNU Emacs
+		  upmodes   Verifica status dos modos Elisp locais integrados em usr/local/
+		  treesit   Compila gramáticas Tree-sitter para GNU Emacs
 		  help      Exibe esta mensagem de ajuda
 	EOF
 }

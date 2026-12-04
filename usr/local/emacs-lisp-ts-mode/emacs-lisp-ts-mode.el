@@ -52,6 +52,7 @@
 
 ;; Def *emacs-lisp-ts-mode--fontify-parameters*
 (defun emacs-lisp-ts-mode--fontify-parameters (node override start end &rest _)
+  "Fontify parameter symbol NODE between START and END using OVERRIDE."
   (treesit-fontify-with-override
    (treesit-node-start node)
    (treesit-node-end node)

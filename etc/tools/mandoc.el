@@ -84,7 +84,7 @@ COMMAND is the manual entry name."
     (browser/mandoc #'eww-browse-url section command)))
 
 (defun eshell/mandoc (&rest args)
-  "Lookup manual entry from Eshell."
+  "Lookup manual entry from Eshell forwarding ARGS."
   (let ((entry (string-join (mapcar (lambda (arg) (format "%s" arg)) args) " "))
         section command)
     (cond
