@@ -26,7 +26,7 @@ O **`aweshell`** transforma o shell embutido do Emacs (`Eshell`) em um terminal 
 flowchart TD
     CORE["🐚 aweshell.el<br/>(Core, Buffer Manager & IDE Window)"]
 
-    THEME["🎨 aweshell-theme.el<br/>(Multi, Pill, Micro)"]
+    THEME["🎨 aweshell-theme.el<br/>(Multi, Multi-Mini, Single, Single-Mini)"]
     DYM["💡 aweshell-did-you-mean.el<br/>(Correção Levenshtein de Comandos)"]
     HIST["📜 aweshell-history.el<br/>(Auto-Sugestões Fish & Histórico Unificado)"]
     UP["🚀 aweshell-up.el<br/>(Navegação Rápida entre Diretórios Pais)"]
@@ -43,17 +43,17 @@ flowchart TD
 
 ## ✨ Funcionalidades em Destaque
 
-| Recurso                         | Descrição                                                                                        |
-| :------------------------------ | :----------------------------------------------------------------------------------------------- |
-| **Sessões Múltiplas**           | Crie, alterne e feche múltiplas sessões com histórico isolado ou compartilhado.                  |
-| **Painel Retrátil (IDE)**       | Janela inferior dedicada que abre e fecha instantaneamente via `C-c C-a` ou `aweshell/toggle`.   |
-| **Auto-Sugestões Fish/Zsh**     | Ghost-text cinza inline baseado no histórico (`<right>` aceita tudo, `M-f` palavra por palavra). |
-| **Menu de Opções Categorizado** | Menu de autocompletar via Company com anotações semânticas (`[alias]`, `[git]`, `[bin]`, etc.).  |
-| **Heredocs & Redirecionamento** | Suporte a heredocs interativos (`cat << EOF > out`) e redirecionamento de entrada (`< in`).      |
-| **Validação Sintática**         | Feedback visual em tempo real colorindo comandos existentes vs comandos inválidos.               |
-| **Did You Mean?**               | Sugestões automáticas baseadas em distância Levenshtein para comandos digitados incorretamente.  |
-| **Temas Integrados**            | Paridade 1:1 com os temas do Universal Shell (`multi`, `pill`, `micro`).                         |
-| **Aliases Universais**          | Sincronização direta com os aliases do Quarteto (`agyc`, `upall`, `upsh`, `ll`, `e`, `dired`).   |
+| Recurso                         | Descrição                                                                                          |
+| :------------------------------ | :------------------------------------------------------------------------------------------------- |
+| **Sessões Múltiplas**           | Crie, alterne e feche múltiplas sessões com histórico isolado ou compartilhado.                    |
+| **Painel Retrátil (IDE)**       | Janela inferior dedicada que abre e fecha instantaneamente via `C-c C-a` ou `aweshell/toggle`.     |
+| **Auto-Sugestões Fish/Zsh**     | Ghost-text cinza inline baseado no histórico (`<right>` aceita tudo, `M-f` palavra por palavra).   |
+| **Menu de Opções Categorizado** | Menu de autocompletar via Company com anotações semânticas (`[alias]`, `[git]`, `[bin]`, etc.).    |
+| **Heredocs & Redirecionamento** | Suporte a heredocs interativos (`cat << EOF > out`) e redirecionamento de entrada (`< in`).        |
+| **Validação Sintática**         | Feedback visual em tempo real colorindo comandos existentes vs comandos inválidos.                 |
+| **Did You Mean?**               | Sugestões automáticas baseadas em distância Levenshtein para comandos digitados incorretamente.    |
+| **Temas Integrados**            | Paridade 1:1 com a matriz 2×2 do Universal Shell (`multi`, `multi-mini`, `single`, `single-mini`). |
+| **Aliases Universais**          | Sincronização direta com os aliases do Quarteto (`agyc`, `upall`, `upsh`, `ll`, `e`, `dired`).     |
 
 ---
 
@@ -61,7 +61,7 @@ flowchart TD
 
 O **Aweshell** atua como a camada de projeção e interoperabilidade do [Universal Shell](../../../../../Shell) dentro do ecossistema GNU Emacs. O objetivo do módulo é garantir paridade de fluxo de trabalho entre o terminal de sistema e os buffers do Emacs:
 
-- **Paridade Cromática e Tipográfica:** Os temas de prompt (`multi`, `pill`, `micro`) compartilham a mesma geometria de delimitadores e cálculo de largura do Shell UNIX.
+- **Paridade Cromática e Tipográfica:** Os temas de prompt (`multi`, `multi-mini`, `single`, `single-mini`) compartilham a mesma geometria de delimitadores e espaçamento do Shell UNIX.
 - **Ecossistema de Aliases:** Todos os atalhos ergonômicos do [Dicionário de Aliases do Shell](../../../../../Shell/docs/ALIASES.md) operam nativamente no Aweshell.
 - **Ergonomia Híbrida Lisp:** Comandos de arquivo integram-se diretamente ao ambiente do Emacs (`e` abre em buffer, `ee` em outra janela, `d` abre Dired e `gs`/`magit` gerenciam Git).
 
@@ -128,16 +128,17 @@ O Aweshell opera harmonizado com as diretrizes de performance e consistência vi
 
 O Aweshell integra 3 temas canônicos prontos para uso através de `aweshell-theme` (com renderização adaptativa entre GUI/PTY e Raw TTY):
 
-| Tema                       | Características                                                                                                    |
-| :------------------------- | :----------------------------------------------------------------------------------------------------------------- |
-| **`aweshell/theme-multi`** | **(Padrão)** Réplica canônica do prompt Powerline de 3 linhas do Universal Shell (auto-adapta para `pill` em TTY). |
-| **`aweshell/theme-pill`**  | Estilo cápsula arredondada de linha única em GUI/PTY, com auto-adaptação tipográfica para ASCII sob Raw TTY.       |
-| **`aweshell/theme-micro`** | Prompt ultra-minimalista de linha única para máxima densidade vertical em GUI/PTY e Raw TTY.                       |
+| Tema                             | Características                                                                                                                       |
+| :------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------ |
+| **`aweshell/theme-multi`**       | **(Padrão)** Réplica canônica do prompt Powerline de 3 linhas do Universal Shell (auto-adapta para `single` em TTY).                  |
+| **`aweshell/theme-multi-mini`**  | Prompt compacto de 2 linhas em árvore no GUI/PTY (exibindo ` root` sob privilégios elevados; `single` em TTY).                       |
+| **`aweshell/theme-single`**      | Estilo cápsula completa de linha única em GUI/PTY, com auto-adaptação tipográfica para ASCII (`user@host (aweshell):[...] $`) no TTY. |
+| **`aweshell/theme-single-mini`** | Cápsula compacta de 1 linha sem shell/usuário (root só pela cor de `` / `#`) em GUI/PTY e Raw TTY (`(aweshell):[...] $`).            |
 
 Para definir seu tema favorito:
 
 ```elisp
-(setq aweshell/theme 'aweshell/theme-multi)
+(aweshell/set-theme 'multi)
 ```
 
 ---

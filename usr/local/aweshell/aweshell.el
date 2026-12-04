@@ -931,28 +931,31 @@ Otherwise return nil."
 (defcustom aweshell/theme 'aweshell/theme-multi
   "The Eshell prompt theme to use.
 Available Universal Shell themes:
-  `aweshell/theme-multi' - 3-line Powerline header (auto-adapts to `pill' on Raw TTY)
-  `aweshell/theme-pill'  - Single-line rounded pill header (GUI/PTY & Raw TTY)
-  `aweshell/theme-micro' - Ultra-compact single-line prompt (GUI/PTY & Raw TTY)"
+  `aweshell/theme-multi'       - 3-line Powerline header (auto-adapts to `single' on TTY)
+  `aweshell/theme-multi-mini'  - 2-line tree Powerline header (`single' on TTY)
+  `aweshell/theme-single'      - 1-line full capsule (GUI/PTY & Raw TTY)
+  `aweshell/theme-single-mini' - 1-line compact capsule without shell/user (GUI/PTY & TTY)"
   :type 'function
   :group 'aweshell)
 
 (defvar aweshell/themes-list
   '(aweshell/theme-multi
-    aweshell/theme-pill
-    aweshell/theme-micro)
+    aweshell/theme-multi-mini
+    aweshell/theme-single
+    aweshell/theme-single-mini)
   "List of canonical Universal Shell themes for Aweshell.")
 
 (defun aweshell/set-theme (style)
-  "Set Aweshell prompt theme to STYLE (`multi', `pill', `micro', or function symbol)."
+  "Set Aweshell prompt theme to STYLE (`multi', `multi-mini', `single', `single-mini')."
   (let* ((name (if (symbolp style) (symbol-name style) (format "%s" style)))
          (clean (string-remove-prefix "aweshell/theme-" (downcase (string-trim name))))
          (fn (pcase clean
-               ("multi" #'aweshell/theme-multi)
-               ("pill"  #'aweshell/theme-pill)
-               ("micro" #'aweshell/theme-micro)
-               (_       (let ((sym (intern name)))
-                          (if (fboundp sym) sym #'aweshell/theme-multi))))))
+               ("multi"       #'aweshell/theme-multi)
+               ("multi-mini"  #'aweshell/theme-multi-mini)
+               ("single"      #'aweshell/theme-single)
+               ("single-mini" #'aweshell/theme-single-mini)
+               (_             (let ((sym (intern name)))
+                                (if (fboundp sym) sym #'aweshell/theme-multi))))))
     (setq-default aweshell/theme fn)
     (setq-default eshell-prompt-function fn)
     (setq-default eshell-prompt-regexp aweshell/theme-prompt-regexp)
@@ -965,19 +968,20 @@ Available Universal Shell themes:
     fn))
 
 (defun aweshell/select-theme ()
-  "Interactively select a Universal Shell theme (`multi', `pill', `micro') for Aweshell."
+  "Interactively select a Universal Shell theme (`multi', `multi-mini', `single', `single-mini')."
   (interactive)
   (let ((selected (completing-read
-                   "Aweshell theme (multi/pill/micro): "
-                   '("multi" "pill" "micro") nil t nil nil "multi")))
+                   "Aweshell theme (multi/multi-mini/single/single-mini): "
+                   '("multi" "multi-mini" "single" "single-mini") nil t nil nil "multi")))
     (unless (string-empty-p selected)
       (let ((fn (aweshell/set-theme selected)))
         (message "Aweshell theme set to: %s" fn)))))
 
 (defun eshell/theme (&optional style)
-  "View or switch Aweshell prompt theme (`multi', `pill', `micro') from inside Eshell."
+  "View or switch Aweshell prompt theme from inside Eshell.
+Available styles: `multi', `multi-mini', `single', `single-mini'."
   (if (or (null style) (string-empty-p (format "%s" style)))
-      (format "Current Aweshell theme: %s (available: multi, pill, micro)" aweshell/theme)
+      (format "Current Aweshell theme: %s (available: multi, multi-mini, single, single-mini)" aweshell/theme)
     (let ((fn (aweshell/set-theme style)))
       (format "Aweshell theme switched to %s" fn))))
 
@@ -1086,24 +1090,58 @@ Updates alias definitions in memory and writes to disk only when changed,
 suppressing minibuffer write messages."
   (require 'em-alias)
   (let ((shadowed '("gs" "gd" "gp" "gl" "glog" "gcm" "gbr" "gsw" "grev"
-                    "vs" "vd" "upall" "update-all" "upstp" "upsetup" "update-setup"
-                    "setup" "upsh" "update-shell" "uprc" "update-profile" "upprofile"
-                    "sync-profile" "uped" "update-editors" "upvt" "update-vault"
+                    "vs" "vd" "vcs-status" "vcs-diff" "vcs-log" "vcs-commit"
+                    "vcs-pull" "vcs-push" "vcs-branch" "vcs-switch" "vcs-add"
+                    "vcs-revert" "got-init"
+                    "u" "upall" "update-all" "upstp" "upsetup" "update-setup"
+                    "setup" "setup-run" "upsh" "update-shell"
+                    "uprc" "update-profile" "upprofile" "sync-profile"
+                    "uped" "update-editors" "upvt" "update-vault"
                     "upagy" "update-agy" "upext" "update-extensions" "sync-extensions"
-                    "upmodes" "update-emacs-modes" "upsys" "update-system" "u"
-                    "cleansys" "clean-system" "resh" "reinstall-shell"
-                    "bsh" "bench-shell" "cleancache" "ccache" "clean-cache"
-                    "take" "take-dir" "mkcd" "cg" "cd-git-root" "cdb"
+                    "upmodes" "update-emacs-modes" "upsys" "update-system"
+                    "cleansys" "clean-system" "clearsys" "sysclean" "syscls" "clear-system"
+                    "resh" "reinstall-shell" "bsh" "bench-shell" "shell-bench"
+                    "cleancache" "ccache" "clean-cache"
+                    "take" "take-dir" "mkcd" "cg" "cd-git-root" "cdb" "lt"
+                    "extract" "extract-archive" "x" "make-archive" "mkar"
+                    "mkzip" "mktar" "mktgz" "mktxz" "mktbz2" "mktzst"
+                    "mktlz4" "mktbr" "mktlz" "mktlzma" "mktlzo" "mktZ" "mktz"
                     "upgit" "plgit" "pull-git" "update-git" "psgit" "push-git"
-                    "runtime" "runtime-exec" "rt" "agy-ct" "agy-container"
-                    "agy-native" "agy-compat" "agy-cp" "agy-bhyve" "agy-lx" "agy-wsl"
-                    "userland" "gnu" "bsd" "default"))
+                    "vault-keys" "vault-ssh-config" "vault-status" "vault-audit"
+                    "vault-perms" "vault-backup"
+                    "runtime" "runtime-exec" "rt"
+                    "agy-ct" "agy-container" "agy-native" "agy-compat" "agy-cp"
+                    "agy-bhyve" "agy-lx" "agy-kvm" "agy-vz" "agy-wsl"
+                    "linux-compat" "compat-run" "linux-host"
+                    "userland" "gnu" "bsd" "default"
+                    "upwf" "update-wifi" "upnet" "update-network"
+                    "net-switch" "net-use" "nsw"
+                    "pf-status" "pf-open" "pf-close" "pf-log" "pf-unban"
+                    "uplx" "updeb" "update-linux" "upfb" "update-freebsd"
+                    "upob" "update-openbsd" "upnb" "update-netbsd"
+                    "upp" "upport" "update-ports" "upman" "update-pacman"
+                    "upapt" "update-apt" "updnf" "update-dnf" "uptdnf" "update-tdnf"
+                    "upzyp" "update-zypper" "upxbps" "update-xbps" "upapk" "update-apk"
+                    "uppkg" "update-pkg" "upadd" "uppkgadd" "update-pkg-add"
+                    "upin" "uppkgin" "update-pkgin" "upips" "update-ips"
+                    "upbrew" "update-brew" "upmas" "update-mas"
+                    "upaur" "upyay" "upparu" "update-aur"
+                    "upflat" "update-flatpak" "upsnap" "update-snap"
+                    "upemerge" "update-emerge" "upnix" "update-nix"
+                    "upeopkg" "update-eopkg" "upslack" "update-slackpkg"
+                    "upguix" "update-guix" "upopkg" "update-opkg"
+                    "fb" "freebsd" "lx" "linux" "vm" "ob" "openbsd" "nb" "netbsd"
+                    "mount-device" "mntdev" "mdev"
+                    "umount-device" "umntdev" "umdev" "udev"))
         (aliases `(("clear" "clear-scrollback")
                    ("cls" "clear-scrollback")
                    ("clr" "clear-scrollback")
                    ("ll" "ls -la $@*")
                    ("la" "ls -a $@*")
                    ("l"  "ls -l $@*")
+                   ("lr" "ls -R $@*")
+                   ("lar" "ls -aR $@*")
+                   ("llr" "ls -laR $@*")
                    (".." "cd ..")
                    ("..." "cd ../..")
                    ("...." "cd ../../..")
@@ -1127,17 +1165,20 @@ suppressing minibuffer write messages."
                    ("agyc" "agy -c $@*")
                    ("agyr" "agy -c $@*")
                    ("agy-continue" "agy -c $@*")
+                   ("agy-return" "agy -c $@*")
                    ("agya" "agy --dangerously-skip-permissions $@*")
                    ("agyd" "agy --dangerously-skip-permissions $@*")
                    ("agy-auto" "agy --dangerously-skip-permissions $@*")
+                   ("agy-danger" "agy --dangerously-skip-permissions $@*")
                    ("agyca" "agy -c --dangerously-skip-permissions $@*")
                    ("agycd" "agy -c --dangerously-skip-permissions $@*")
                    ("agyra" "agy -c --dangerously-skip-permissions $@*")
                    ("agyrd" "agy -c --dangerously-skip-permissions $@*")
                    ("agy-continue-auto" "agy -c --dangerously-skip-permissions $@*")
+                   ("agy-continue-danger" "agy -c --dangerously-skip-permissions $@*")
+                   ("agy-return-auto" "agy -c --dangerously-skip-permissions $@*")
+                   ("agy-return-danger" "agy -c --dangerously-skip-permissions $@*")
                    ("antigravity" "agy $@*")
-                   ("nb" "nb $@*")
-                   ("vm" "vm $@*")
                    ("gui" "gui $@*")
                    ("wgui" "wgui $@*")
                    ("xgui" "xgui $@*")
@@ -1145,7 +1186,9 @@ suppressing minibuffer write messages."
                    ("wwm" "wwm $@*")
                    ("xwm" "xwm $@*")
                    ("ewm" "ewm $@*")
+                   ("wewm" "ewm $@*")
                    ("exwm" "exwm $@*")
+                   ("xewm" "exwm $@*")
                    ("e" "find-file $1")
                    ("ee" "find-file-other-window $1")
                    ("d" "dired $1")
@@ -1496,8 +1539,8 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 (defalias 'eshell/cdb 'eshell/cg)
 
 (defun eshell/cleancache (&rest args)
-  "Clean Universal Shell cache."
-  (aweshell--run-shell-fn "_cache_clean" "Clean-Cache" args nil nil t))
+  "Clean Universal Shell cache with ARGS."
+  (aweshell--run-shell-fn "clean-cache" "Clean-Cache" args nil nil t))
 
 (defalias 'eshell/ccache 'eshell/cleancache)
 (defalias 'eshell/clean-cache 'eshell/cleancache)
@@ -1605,39 +1648,82 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
   "Run git add --all."
   (apply #'eshell-named-command "git" "add" "--all" args))
 
-(defun eshell/extract (file)
-  "Extract archive FILE based on its file extension."
-  (if (not (file-exists-p file))
-      (message "Arquivo '%s' não encontrado." file)
+(defun eshell/lt (&rest args)
+  "List directory tree with ARGS via `eza', `tree', or `ls'."
+  (let ((flat (mapcar (lambda (x) (format "%s" x)) (flatten-tree args))))
     (cond
-     ((string-match-p "\\.\\(tar\\.bz2\\|tbz2\\)\\'" file)
-      (eshell-named-command "tar" (list "-xjvf" file)))
-     ((string-match-p "\\.\\(tar\\.gz\\|tgz\\)\\'" file)
-      (eshell-named-command "tar" (list "-xzvf" file)))
-     ((string-match-p "\\.\\(tar\\.xz\\|txz\\)\\'" file)
-      (eshell-named-command "tar" (list "-xJvf" file)))
-     ((string-match-p "\\.tar\\.zst\\'" file)
-      (eshell-named-command "tar" (list "--zstd" "-xvf" file)))
-     ((string-match-p "\\.tar\\'" file)
-      (eshell-named-command "tar" (list "-xvf" file)))
-     ((string-match-p "\\.gz\\'" file)
-      (eshell-named-command "gunzip" (list file)))
-     ((string-match-p "\\.bz2\\'" file)
-      (eshell-named-command "bunzip2" (list file)))
-     ((string-match-p "\\.xz\\'" file)
-      (eshell-named-command "unxz" (list file)))
-     ((string-match-p "\\.zip\\'" file)
-      (eshell-named-command "unzip" (list file)))
-     ((string-match-p "\\.7z\\'" file)
-      (eshell-named-command "7z" (list "x" file)))
-     ((string-match-p "\\.rar\\'" file)
-      (eshell-named-command "unrar" (list "x" file)))
-     ((string-match-p "\\.Z\\'" file)
-      (eshell-named-command "uncompress" (list file)))
+     ((executable-find "eza")
+      (apply #'eshell-named-command "eza" (append '("--tree" "--group-directories-first") flat)))
+     ((executable-find "tree")
+      (apply #'eshell-named-command "tree" flat))
      (t
-      (message "Formato não suportado para extração: '%s'" file)))))
+      (apply #'eshell-named-command "ls" (cons "-R" flat))))))
 
-(defalias 'eshell/x 'eshell/extract)
+(defun aweshell--make-archive-interactive-p (args)
+  "Return non-nil when `make-archive' ARGS require an interactive format menu."
+  (let ((flat (mapcar (lambda (x) (format "%s" x)) (flatten-tree args))))
+    (not (seq-some (lambda (a)
+                     (or (member a '("-f" "--format" "-h" "--help" "-n" "--dry-run"))
+                         (string-prefix-p "--format=" a)))
+                   flat))))
+
+(defun eshell/make-archive (&rest args)
+  "Create clean archive from directory or repository with ARGS."
+  (aweshell--run-shell-fn
+   "make-archive" "Invoke-MakeArchive" args
+   (aweshell--make-archive-interactive-p args) nil nil))
+
+(defalias 'eshell/mkar 'eshell/make-archive)
+
+(dolist (spec '(("mkzip" . "zip") ("mktar" . "tar") ("mktgz" . "tgz")
+                ("mktxz" . "txz") ("mktbz2" . "tbz2") ("mktzst" . "tzst")
+                ("mktlz4" . "tlz4") ("mktbr" . "tbr") ("mktlz" . "tlz")
+                ("mktlzma" . "tlzma") ("mktlzo" . "tlzo")
+                ("mktZ" . "tZ") ("mktz" . "tZ")))
+  (let ((fn (intern (concat "eshell/" (car spec))))
+        (fmt (cdr spec)))
+    (fset fn (lambda (&rest args)
+               (apply #'eshell/make-archive "-f" fmt args)))
+    (put fn 'function-documentation
+         (format "Create a clean `%s' archive with ARGS via `eshell/make-archive'." fmt))))
+
+(defun eshell/extract-archive (&rest args)
+  "Extract compressed archives with ARGS via Universal Shell or native tools."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "extract-archive" "Invoke-ExtractArchive" args nil nil nil)
+    (let ((file (format "%s" (car args))))
+      (if (or (null args) (not (file-exists-p file)))
+          (message "Arquivo '%s' não encontrado." (or file ""))
+        (cond
+         ((string-match-p "\\.\\(tar\\.bz2\\|tbz2\\)\\'" file)
+          (eshell-named-command "tar" (list "-xjvf" file)))
+         ((string-match-p "\\.\\(tar\\.gz\\|tgz\\)\\'" file)
+          (eshell-named-command "tar" (list "-xzvf" file)))
+         ((string-match-p "\\.\\(tar\\.xz\\|txz\\)\\'" file)
+          (eshell-named-command "tar" (list "-xJvf" file)))
+         ((string-match-p "\\.tar\\.zst\\'" file)
+          (eshell-named-command "tar" (list "--zstd" "-xvf" file)))
+         ((string-match-p "\\.tar\\'" file)
+          (eshell-named-command "tar" (list "-xvf" file)))
+         ((string-match-p "\\.gz\\'" file)
+          (eshell-named-command "gunzip" (list file)))
+         ((string-match-p "\\.bz2\\'" file)
+          (eshell-named-command "bunzip2" (list file)))
+         ((string-match-p "\\.xz\\'" file)
+          (eshell-named-command "unxz" (list file)))
+         ((string-match-p "\\.zip\\'" file)
+          (eshell-named-command "unzip" (list file)))
+         ((string-match-p "\\.7z\\'" file)
+          (eshell-named-command "7z" (list "x" file)))
+         ((string-match-p "\\.rar\\'" file)
+          (eshell-named-command "unrar" (list "x" file)))
+         ((string-match-p "\\.Z\\'" file)
+          (eshell-named-command "uncompress" (list file)))
+         (t
+          (message "Formato não suportado para extração: '%s'" file)))))))
+
+(defalias 'eshell/extract 'eshell/extract-archive)
+(defalias 'eshell/x 'eshell/extract-archive)
 
 (defun eshell/upall (&rest args)
   "Orchestrate full cross-platform ecosystem and OS update."
@@ -1654,8 +1740,10 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 (defalias 'eshell/update-setup 'eshell/upstp)
 
 (defun eshell/setup (&rest args)
-  "Execute Universal Setup orchestrator (`setup.sh')."
+  "Execute Universal Setup orchestrator (`setup.sh') with ARGS."
   (aweshell--run-shell-fn "setup-run" "Invoke-Setup" args t nil nil))
+
+(defalias 'eshell/setup-run 'eshell/setup)
 
 (defun eshell/upsh (&rest args)
   "Update Universal Shell repository."
@@ -1735,8 +1823,12 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
   (aweshell--run-shell-fn "vault-audit" "vault-audit" args nil t t))
 
 (defun eshell/vault-perms (&rest args)
-  "Heal restrictive octal permissions on Vault files and directories."
+  "Heal restrictive octal permissions on Vault files and directories with ARGS."
   (aweshell--run-shell-fn "vault-perms" "vault-perms" args nil t t))
+
+(defun eshell/vault-backup (&rest args)
+  "Create encrypted Vault backup with ARGS via Universal Shell."
+  (aweshell--run-shell-fn "vault-backup" "vault-backup" args nil t t))
 
 (defun eshell/runtime (&rest args)
   "Inspect or configure `SHELL_RUNTIME' mode across UNIX and Windows."
@@ -1771,49 +1863,189 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 (defalias 'eshell/agy-lx 'eshell/agy-bhyve)
 
 (defun eshell/agy-wsl (&rest args)
-  "Execute Antigravity CLI inside Windows WSL."
+  "Execute Antigravity CLI inside Windows WSL with ARGS."
   (aweshell--run-shell-fn "agy" "agy-wsl" args t nil nil))
 
+(defun eshell/agy-kvm (&rest args)
+  "Execute Antigravity CLI inside Linux KVM with ARGS."
+  (aweshell--run-shell-fn "agy-kvm" "agy" args t nil nil))
+
+(defun eshell/agy-vz (&rest args)
+  "Execute Antigravity CLI inside macOS Apple VZ with ARGS."
+  (aweshell--run-shell-fn "agy-vz" "agy" args t nil nil))
+
+(defun eshell/linux-compat (&rest args)
+  "Execute binary under FreeBSD Linuxulator with ARGS."
+  (aweshell--run-shell-fn "linux-compat" "agy" args t nil nil))
+
+(defalias 'eshell/compat-run 'eshell/linux-compat)
+
+(defun eshell/linux-host (&rest args)
+  "Execute command on FreeBSD Bhyve Linux host with ARGS."
+  (aweshell--run-shell-fn "linux-host" "linux" args t nil nil))
+
+(defun eshell/update-wifi (&rest args)
+  "Synchronize Wi-Fi credentials with ARGS."
+  (aweshell--run-shell-fn "update-wifi" "Update-Wifi" args t t t))
+
+(defalias 'eshell/upwf 'eshell/update-wifi)
+
+(defun eshell/update-network (&rest args)
+  "Orchestrate network configuration and connectivity check with ARGS."
+  (aweshell--run-shell-fn "update-network" "Update-Network" args t t t))
+
+(defalias 'eshell/upnet 'eshell/update-network)
+
+(defun eshell/net-switch (&rest args)
+  "Switch active default network route with ARGS."
+  (aweshell--run-shell-fn "net-switch" "Switch-Network" args nil nil nil))
+
+(defalias 'eshell/net-use 'eshell/net-switch)
+(defalias 'eshell/nsw 'eshell/net-switch)
+
+(defun eshell/pf-status (&rest args)
+  "Inspect BSD PF firewall status and rules with ARGS."
+  (aweshell--run-shell-fn "pf-status" "pf-status" args nil nil nil))
+
+(defun eshell/pf-open (&rest args)
+  "Open ephemeral PF port rule with ARGS."
+  (aweshell--run-shell-fn "pf-open" "pf-open" args t nil nil))
+
+(defun eshell/pf-close (&rest args)
+  "Close ephemeral PF port rule with ARGS."
+  (aweshell--run-shell-fn "pf-close" "pf-close" args t nil nil))
+
+(defun eshell/pf-log (&rest args)
+  "Monitor live PF packet log on `pflog0' with ARGS."
+  (aweshell--run-shell-fn "pf-log" "pf-log" args t nil nil))
+
+(defun eshell/pf-unban (&rest args)
+  "List or unban IPs in PF bruteforce table with ARGS."
+  (aweshell--run-shell-fn "pf-unban" "pf-unban" args t nil nil))
+
+(defun eshell/mount-device (&rest args)
+  "Mount mobile device at `~/Device' with ARGS."
+  (aweshell--run-shell-fn "mount-device" "mount-device" args nil nil nil))
+
+(defalias 'eshell/mntdev 'eshell/mount-device)
+(defalias 'eshell/mdev 'eshell/mount-device)
+
+(defun eshell/umount-device (&rest args)
+  "Unmount mobile device from `~/Device' with ARGS."
+  (aweshell--run-shell-fn "umount-device" "umount-device" args nil nil nil))
+
+(defalias 'eshell/umntdev 'eshell/umount-device)
+(defalias 'eshell/umdev 'eshell/umount-device)
+(defalias 'eshell/udev 'eshell/umount-device)
+
 (defun eshell/uplx (&rest args)
-  "Update Linux system packages."
+  "Update Linux system packages with ARGS."
   (aweshell--run-shell-fn "update-linux" "Update-System" args t nil t))
 
 (defalias 'eshell/updeb 'eshell/uplx)
+(defalias 'eshell/update-linux 'eshell/uplx)
 
 (defun eshell/upfb (&rest args)
-  "Update FreeBSD system packages and ports."
+  "Update FreeBSD system packages and ports with ARGS."
   (aweshell--run-shell-fn "update-freebsd" "Update-System" args t nil t))
 
+(defalias 'eshell/update-freebsd 'eshell/upfb)
+
 (defun eshell/upob (&rest args)
-  "Update OpenBSD system packages and ports."
+  "Update OpenBSD system packages and ports with ARGS."
   (aweshell--run-shell-fn "update-openbsd" "Update-System" args t nil t))
 
+(defalias 'eshell/update-openbsd 'eshell/upob)
+
 (defun eshell/upnb (&rest args)
-  "Update NetBSD system packages and pkgsrc."
+  "Update NetBSD system packages and pkgsrc with ARGS."
   (aweshell--run-shell-fn "update-netbsd" "Update-System" args t nil t))
 
+(defalias 'eshell/update-netbsd 'eshell/upnb)
+
+(defun eshell/update-ports (&rest args)
+  "Update BSD ports tree with ARGS."
+  (aweshell--run-shell-fn "update-ports" "Update-System" args t nil t))
+
+(defalias 'eshell/upp 'eshell/update-ports)
+(defalias 'eshell/upport 'eshell/update-ports)
+
+(dolist (spec '(("update-pacman" ("upman") . "Update-Pacman")
+                ("update-apt" ("upapt") . "Update-System")
+                ("update-dnf" ("updnf") . "Update-System")
+                ("update-tdnf" ("uptdnf") . "Update-System")
+                ("update-zypper" ("upzyp") . "Update-System")
+                ("update-xbps" ("upxbps") . "Update-System")
+                ("update-apk" ("upapk") . "Update-System")
+                ("update-pkg" ("uppkg") . "Update-System")
+                ("update-pkg-add" ("upadd" "uppkgadd") . "Update-System")
+                ("update-pkgin" ("upin" "uppkgin") . "Update-System")
+                ("update-ips" ("upips") . "Update-System")
+                ("update-brew" ("upbrew") . "Update-System")
+                ("update-mas" ("upmas") . "Update-System")
+                ("update-aur" ("upaur" "upyay" "upparu") . "Update-System")
+                ("update-flatpak" ("upflat") . "Update-System")
+                ("update-snap" ("upsnap") . "Update-System")
+                ("update-emerge" ("upemerge") . "Update-System")
+                ("update-nix" ("upnix") . "Update-System")
+                ("update-eopkg" ("upeopkg") . "Update-System")
+                ("update-slackpkg" ("upslack") . "Update-System")
+                ("update-guix" ("upguix") . "Update-System")
+                ("update-opkg" ("upopkg") . "Update-System")))
+  (let* ((fn-name (car spec))
+         (aliases (cadr spec))
+         (ps-name (cddr spec))
+         (fn-sym (intern (concat "eshell/" fn-name))))
+    (fset fn-sym (lambda (&rest args)
+                   (aweshell--run-shell-fn fn-name ps-name args t nil t)))
+    (put fn-sym 'function-documentation
+         (format "Run `%s' package manager update with ARGS via Universal Shell." fn-name))
+    (dolist (al aliases)
+      (defalias (intern (concat "eshell/" al)) fn-sym))))
+
+(defun aweshell--hypervisor-visual-p (args)
+  "Return non-nil when hypervisor ARGS request an interactive console or action."
+  (let ((first (downcase (format "%s" (or (car args) "")))))
+    (not (member first '("status" "list" "--status" "-h" "--help")))))
+
 (defun eshell/fb (&rest args)
-  "Dispatch FreeBSD hypervisor / VM command."
-  (if (executable-find "freebsd")
-      (apply #'eshell-named-command "freebsd" args)
-    (message "Comando 'freebsd' não disponível no sistema.")))
+  "Dispatch FreeBSD hypervisor / VM command with ARGS."
+  (cond
+   ((aweshell--resolve-shell-repo)
+    (aweshell--run-shell-fn "freebsd" "freebsd" args
+                            (aweshell--hypervisor-visual-p args) nil nil))
+   ((executable-find "freebsd")
+    (apply #'eshell-named-command "freebsd" args))
+   (t
+    (message "Comando 'freebsd' não disponível no sistema."))))
 
 (defalias 'eshell/freebsd 'eshell/fb)
 
 (defun eshell/ob (&rest args)
-  "Dispatch OpenBSD hypervisor / VM command."
-  (if (executable-find "openbsd")
-      (apply #'eshell-named-command "openbsd" args)
-    (message "Comando 'openbsd' não disponível no sistema.")))
+  "Dispatch OpenBSD hypervisor / VM command with ARGS."
+  (cond
+   ((aweshell--resolve-shell-repo)
+    (aweshell--run-shell-fn "openbsd" "openbsd" args
+                            (aweshell--hypervisor-visual-p args) nil nil))
+   ((executable-find "openbsd")
+    (apply #'eshell-named-command "openbsd" args))
+   (t
+    (message "Comando 'openbsd' não disponível no sistema."))))
 
 (defalias 'eshell/openbsd 'eshell/ob)
 
 (defun eshell/deb (&rest args)
-  "Dispatch Debian hypervisor / VM command."
-  (let ((cmd (cl-some #'executable-find '("debian" "linux-host" "linux" "lx"))))
-    (if cmd
-        (apply #'eshell-named-command cmd args)
-      (message "Comando 'debian' / 'linux-host' não disponível no sistema."))))
+  "Dispatch Debian / Linux hypervisor or VM command with ARGS."
+  (cond
+   ((aweshell--resolve-shell-repo)
+    (aweshell--run-shell-fn "linux" "linux" args
+                            (aweshell--hypervisor-visual-p args) nil nil))
+   ((cl-some #'executable-find '("debian" "linux-host" "linux" "lx"))
+    (apply #'eshell-named-command
+           (cl-some #'executable-find '("debian" "linux-host" "linux" "lx"))
+           args))
+   (t
+    (message "Comando 'debian' / 'linux-host' não disponível no sistema."))))
 
 (defalias 'eshell/debian 'eshell/deb)
 
@@ -1835,7 +2067,10 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 ;;; --------------------------------
 
 (defcustom aweshell-visual-commands
-  '("a" "agy" "antigravity" "agy-lx" "agy-compat" "agy-cp"
+  '("a" "agy" "antigravity"
+    "agy-native" "agy-container" "agy-ct" "agy-bhyve" "agy-lx"
+    "agy-compat" "agy-cp" "agy-kvm" "agy-vz" "agy-wsl"
+    "pf-log"
     "htop" "btop" "btm" "top" "nvtop" "iotop" "iftop" "nethogs" "powertop" "glances" "s-tui"
     "vim" "nvim" "hx" "micro" "nano" "kak"
     "less" "more" "man" "most"
@@ -2127,13 +2362,34 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
                                  (expand-file-name rel (expand-file-name "~/.shell"))))))
     (seq-find #'file-exists-p candidates)))
 
+(defun aweshell--local-agy-present-p ()
+  "Return non-nil when a local `agy' CLI binary exists on the host."
+  (or (and (fboundp 'shell--resolve-agy-bin) (shell--resolve-agy-bin))
+      (executable-find "agy")
+      (file-executable-p (expand-file-name "~/.gemini/bin/agy"))
+      (file-executable-p (expand-file-name "~/.gemini/antigravity-cli/bin/agy"))
+      (file-executable-p "/usr/local/bin/agy")))
+
 (defun aweshell--rewrite-visual-args (args)
-  "Rewrite visual command ARGS for FreeBSD Bhyve or Linux compat when needed."
+  "Rewrite visual command ARGS for FreeBSD Linux compat or Bhyve when needed."
   (let* ((prog (car args))
          (cmd (and (stringp prog) (file-name-nondirectory prog)))
+         (rt (downcase (or (getenv "SHELL_RUNTIME") "auto")))
+         (bhyve-ip (or (getenv "BHYVE_LINUX_IP") (getenv "LINUX_HOST_IP")))
+         (bhyve-ok (and (stringp bhyve-ip) (not (string-empty-p bhyve-ip))))
          (spec (pcase cmd
-                 ((or "a" "agy" "antigravity" "agy-lx") '("bhyve.sh" . "agy-lx"))
-                 ((or "agy-compat" "agy-cp") '("compat.sh" . "agy-compat")))))
+                 ((or "agy-compat" "agy-cp") '("compat.sh" . "agy-compat"))
+                 ((or "agy-lx" "agy-bhyve") '("bhyve.sh" . "agy-lx"))
+                 ((or "a" "agy" "antigravity")
+                  (cond
+                   ((string= rt "native") nil)
+                   ((string= rt "vm") '("bhyve.sh" . "agy-lx"))
+                   ((and (member rt '("auto" "compat"))
+                         (aweshell--local-agy-present-p))
+                    '("compat.sh" . "agy-compat"))
+                   ((and (string= rt "auto") bhyve-ok)
+                    '("bhyve.sh" . "agy-lx"))
+                   (t nil))))))
     (if-let* (((eq system-type 'berkeley-unix))
               (spec)
               (script (aweshell--freebsd-script (car spec))))
@@ -2221,19 +2477,28 @@ Falls back to `aweshell-exec-visual' when in-place emulation is unavailable."
   (advice-add 'eshell-exec-visual :around #'aweshell/dispatch-visual))
 
 (defun eshell/nb (&rest args)
-  "Dispatch NetBSD hypervisor / VM command."
-  (if (executable-find "netbsd")
-      (apply #'eshell-named-command "netbsd" args)
-    (message "Comando 'netbsd' não disponível no sistema.")))
+  "Dispatch NetBSD hypervisor / VM command with ARGS."
+  (cond
+   ((aweshell--resolve-shell-repo)
+    (aweshell--run-shell-fn "netbsd" "netbsd" args
+                            (aweshell--hypervisor-visual-p args) nil nil))
+   ((executable-find "netbsd")
+    (apply #'eshell-named-command "netbsd" args))
+   (t
+    (message "Comando 'netbsd' não disponível no sistema."))))
 
 (defalias 'eshell/netbsd 'eshell/nb)
 
 (defun eshell/vm (&rest args)
-  "Dispatch Linux hypervisor / VM command."
-  (let ((cmd (cl-some #'executable-find '("linux" "lx"))))
-    (if cmd
-        (apply #'eshell-named-command cmd args)
-      (message "Comando 'linux' / 'lx' não disponível no sistema."))))
+  "Dispatch Linux hypervisor / VM command with ARGS."
+  (cond
+   ((aweshell--resolve-shell-repo)
+    (aweshell--run-shell-fn "linux" "linux" args
+                            (aweshell--hypervisor-visual-p args) nil nil))
+   ((cl-some #'executable-find '("linux" "lx"))
+    (apply #'eshell-named-command (cl-some #'executable-find '("linux" "lx")) args))
+   (t
+    (message "Comando 'linux' / 'lx' não disponível no sistema."))))
 
 (defalias 'eshell/linux 'eshell/vm)
 (defalias 'eshell/lx 'eshell/vm)

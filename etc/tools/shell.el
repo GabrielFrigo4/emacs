@@ -354,8 +354,7 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
    (setq-default aweshell/validate-delay (expt 2 -2)))
   (add-hook 'eshell-mode-hook (lambda () (require 'aweshell)))
   :config
-  (setq aweshell/theme #'aweshell/theme-multi)
-  (aweshell/set-theme 'multi))
+  (aweshell/set-theme (or (getenv "PROMPT_STYLE") 'multi)))
 
 (when-unix
  (let ((resolved-shell (or (executable-find "zsh")
@@ -397,21 +396,45 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
                    (and v (not (string-empty-p v))))))
     (shell--freebsd-script "bhyve.sh")))
 
+(defun shell--compat-agy-available-p ()
+  "Return FreeBSD `compat.sh' helper path when running on FreeBSD."
+  (when (and (fboundp 'system-is-freebsd-p)
+             (system-is-freebsd-p))
+    (shell--freebsd-script "compat.sh")))
+
 (defun shell--agy-command (&rest args)
-  "Build the shell command string for executing native `agy' with ARGS."
+  "Build shell command string for executing `agy' with ARGS."
   (let* ((arg-str (if args (mapconcat #'shell-quote-argument args " ") ""))
-         (bin (shell--resolve-agy-bin)))
-    (cond
-     (bin
-      (if (string-empty-p arg-str)
-          (shell-quote-argument bin)
-        (concat (shell-quote-argument bin) " " arg-str)))
-     ((when-let* ((bhyve (shell--bhyve-agy-available-p)))
-        (format "sh -c %s" (shell-quote-argument
-                            (format ". %s && agy-lx%s" (shell-quote-argument bhyve)
-                                    (if (string-empty-p arg-str) "" (concat " " arg-str)))))))
-     (t
-      (user-error "Antigravity CLI (`agy') não encontrado no PATH")))))
+         (bin (shell--resolve-agy-bin))
+         (wrap-script (lambda (script fn)
+                        (format "sh -c %s"
+                                (shell-quote-argument
+                                 (format ". %s && %s%s"
+                                         (shell-quote-argument script)
+                                         fn
+                                         (if (string-empty-p arg-str)
+                                             ""
+                                           (concat " " arg-str)))))))
+         (raw-cmd (when bin
+                    (if (string-empty-p arg-str)
+                        (shell-quote-argument bin)
+                      (concat (shell-quote-argument bin) " " arg-str)))))
+    (if (and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p))
+        (let ((rt (downcase (or (getenv "SHELL_RUNTIME") "auto")))
+              (compat (shell--compat-agy-available-p))
+              (bhyve (shell--bhyve-agy-available-p)))
+          (cond
+           ((and (string= rt "native") raw-cmd) raw-cmd)
+           ((and (string= rt "vm") bhyve) (funcall wrap-script bhyve "agy-lx"))
+           ((and (member rt '("auto" "compat")) bin compat)
+            (funcall wrap-script compat "agy-compat"))
+           ((and (string= rt "auto") bhyve)
+            (funcall wrap-script bhyve "agy-lx"))
+           (raw-cmd raw-cmd)
+           (bhyve (funcall wrap-script bhyve "agy-lx"))
+           (t (user-error "Antigravity CLI (`agy') não encontrado no PATH"))))
+      (or raw-cmd
+          (user-error "Antigravity CLI (`agy') não encontrado no PATH")))))
 
 (defun shell--run-terminal-command (cmd-str buf-name &optional display-fn)
   "Execute CMD-STR in dedicated terminal buffer BUF-NAME.
@@ -536,7 +559,10 @@ With prefix ARG, continue the previous session (`-c')."
   (setq eshell-destroy-buffer-when-process-dies t)
   (dolist (cmd (if (boundp 'aweshell-visual-commands)
                    aweshell-visual-commands
-                 '("a" "agy" "antigravity" "agy-lx" "agy-compat" "agy-cp"
+                 '("a" "agy" "antigravity"
+                   "agy-native" "agy-container" "agy-ct" "agy-bhyve" "agy-lx"
+                   "agy-compat" "agy-cp" "agy-kvm" "agy-vz" "agy-wsl"
+                   "pf-log"
                    "htop" "btop" "btm" "top" "nvtop" "iotop" "iftop" "nethogs" "powertop" "glances" "s-tui"
                    "vim" "nvim" "hx" "micro" "nano" "kak"
                    "less" "more" "man" "most"

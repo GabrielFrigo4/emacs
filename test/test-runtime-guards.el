@@ -739,18 +739,42 @@
 ;;; ================================
 
 (defun test-guards/run-aweshell-parity-tests ()
-  "Verify cross-platform Aweshell builtins, alias non-shadowing, and Got support."
+  "Verify cross-platform Aweshell builtins, 2x2 themes, alias non-shadowing, and Got support."
   (require 'aweshell)
   (require 'aweshell-theme)
-  (dolist (fn '(eshell/upall eshell/upagy eshell/upstp eshell/setup
+  (dolist (fn '(aweshell/theme-multi aweshell/theme-multi-mini
+                aweshell/theme-single aweshell/theme-single-mini))
+    (test-guards/assert (fboundp fn) (format "Aweshell theme %S must exist" fn)))
+  (dolist (fn '(eshell/upall eshell/upagy eshell/upstp eshell/setup eshell/setup-run
                              eshell/upsh eshell/uprc eshell/uped eshell/upvt
                              eshell/upext eshell/upgit eshell/psgit eshell/upsys
                              eshell/cleansys eshell/resh eshell/bsh eshell/cleancache
                              eshell/vault-keys eshell/vault-ssh-config eshell/vault-status
-                             eshell/vault-audit eshell/vault-perms eshell/runtime
-                             eshell/runtime-exec eshell/rt eshell/agy-container
-                             eshell/agy-ct eshell/agy-native eshell/agy-compat
-                             eshell/agy-cp eshell/agy-bhyve eshell/agy-lx eshell/agy-wsl
+                             eshell/vault-audit eshell/vault-perms eshell/vault-backup
+                             eshell/runtime eshell/runtime-exec eshell/rt
+                             eshell/agy-container eshell/agy-ct eshell/agy-native
+                             eshell/agy-compat eshell/agy-cp eshell/agy-bhyve eshell/agy-lx
+                             eshell/agy-kvm eshell/agy-vz eshell/agy-wsl
+                             eshell/linux-compat eshell/compat-run eshell/linux-host
+                             eshell/make-archive eshell/mkar eshell/mkzip eshell/mktar
+                             eshell/mktgz eshell/mktxz eshell/mktbz2 eshell/mktzst
+                             eshell/mktlz4 eshell/mktbr eshell/mktlz eshell/mktlzma
+                             eshell/mktlzo eshell/mktZ eshell/mktz
+                             eshell/extract-archive eshell/extract eshell/x
+                             eshell/update-wifi eshell/upwf eshell/update-network eshell/upnet
+                             eshell/net-switch eshell/net-use eshell/nsw
+                             eshell/pf-status eshell/pf-open eshell/pf-close
+                             eshell/pf-log eshell/pf-unban
+                             eshell/mount-device eshell/mntdev eshell/mdev
+                             eshell/umount-device eshell/umntdev eshell/umdev eshell/udev
+                             eshell/uplx eshell/update-linux eshell/upfb eshell/update-freebsd
+                             eshell/upob eshell/update-openbsd eshell/upnb eshell/update-netbsd
+                             eshell/update-ports eshell/upp eshell/upport
+                             eshell/update-pkg eshell/uppkg eshell/update-dnf eshell/updnf
+                             eshell/update-apt eshell/upapt eshell/update-pacman eshell/upman
+                             eshell/fb eshell/freebsd eshell/lx eshell/linux eshell/vm
+                             eshell/ob eshell/openbsd eshell/nb eshell/netbsd
+                             eshell/lt
                              eshell/vcs-status eshell/gs eshell/vcs-diff eshell/gd
                              eshell/vcs-log eshell/glog eshell/vcs-commit eshell/gcm
                              eshell/vcs-pull eshell/gl eshell/vcs-push eshell/gp
@@ -765,7 +789,9 @@
                (got-meta (expand-file-name ".got" got-wt))
                (eshell-aliases-file (expand-file-name "eshell-aliases" fake-root))
                (eshell-command-aliases-list '(("gs" "git status $*")
-                                              ("upall" "update-all $*"))))
+                                              ("upall" "update-all $*")
+                                              ("nb" "nb $@*")
+                                              ("vm" "vm $@*"))))
           (make-directory ps-dir t)
           (make-directory got-meta t)
           (with-temp-file (expand-file-name "shell.sh" shell-dir)
@@ -777,7 +803,7 @@
           (with-temp-file (expand-file-name "base-commit" got-meta)
             (insert "000000\n"))
           (aweshell/setup-aliases)
-          (dolist (shadowed '("gs" "gd" "gl" "gp" "glog" "upall"))
+          (dolist (shadowed '("gs" "gd" "gl" "gp" "glog" "upall" "nb" "vm" "mkar" "net-switch" "pf-status" "lt"))
             (test-guards/assert (null (assoc shadowed eshell-command-aliases-list))
                                 (format "Alias %s must not shadow eshell/* builtin" shadowed)))
           (let ((process-environment (cons (format "SHELL_REPO_DIR=%s" shell-dir)
@@ -790,7 +816,32 @@
           (let ((default-directory (file-name-as-directory got-wt)))
             (test-guards/assert (string-equal (directory-file-name (aweshell--got-worktree-p))
                                               got-wt))
-            (test-guards/assert (string-equal (aweshell/theme-got-branch) "main"))))
+            (test-guards/assert (string-equal (aweshell/theme-got-branch) "main"))
+            (cl-letf (((symbol-function 'display-color-cells) (lambda (&optional _f) 16777216))
+                      ((symbol-function 'display-raw-tty-p) (lambda (&optional _f) nil))
+                      ((symbol-function 'aweshell/theme-git-dirty-p) (lambda () t)))
+              (test-guards/assert (eq (aweshell/set-theme 'multi-mini) #'aweshell/theme-multi-mini))
+              (test-guards/assert (string-match-p "┌─" (aweshell/theme-multi-mini)))
+              (test-guards/assert (eq (aweshell/set-theme 'single) #'aweshell/theme-single))
+              (let ((s-out (aweshell/theme-single)))
+                (test-guards/assert (string-match-p "─" s-out)
+                                    "aweshell/theme-single must use dual-capsule Option B separator")
+                (test-guards/assert (not (string-match-p "  " s-out))
+                                    "aweshell/theme-single must use single spaces between segments"))
+              (test-guards/assert (eq (aweshell/set-theme 'single-mini) #'aweshell/theme-single-mini))
+              (let ((sm-out (aweshell/theme-single-mini)))
+                (test-guards/assert (not (string-match-p "  " sm-out))
+                                    "aweshell/theme-single-mini must use single spaces between segments")
+                (test-guards/assert (not (string-match-p "aweshell" sm-out))
+                                    "aweshell/theme-single-mini must omit shell name")))
+            (cl-letf (((symbol-function 'display-color-cells) (lambda (&optional _f) 8))
+                      ((symbol-function 'display-raw-tty-p) (lambda (&optional _f) t))
+                      ((symbol-function 'aweshell/theme-git-dirty-p) (lambda () t)))
+              (let ((tty-single (aweshell/theme-single))
+                    (tty-mini (aweshell/theme-single-mini)))
+                (test-guards/assert (string-match-p "@" tty-single))
+                (test-guards/assert (string-prefix-p "(aweshell):[" tty-mini))))
+            (aweshell/set-theme 'multi)))
       (ignore-errors (delete-directory fake-root t)))))
 
 ;;; ================================
@@ -1269,12 +1320,39 @@
   (cl-letf (((symbol-function 'executable-find)
              (lambda (bin) (when (string= bin "agy") "/usr/local/bin/agy")))
             ((symbol-function 'shell--freebsd-script)
-             (lambda (_name) "/usr/local/share/shell/target/freebsd/bhyve.sh")))
+             (lambda (name) (format "/usr/local/share/shell/target/freebsd/%s" name)))
+            ((symbol-function 'aweshell--freebsd-script)
+             (lambda (name) (format "/usr/local/share/shell/target/freebsd/%s" name)))
+            ((symbol-function 'aweshell--local-agy-present-p)
+             (lambda () "/usr/local/bin/agy")))
     (let ((system-type 'berkeley-unix))
-      (let ((cmd (shell--agy-command "-c")))
-        (test-guards/assert (string-match-p "/usr/local/bin/agy" cmd)
-                            "FreeBSD native agy must take precedence over bhyve.sh")
-        (test-guards/assert (not (string-match-p "bhyve\\.sh" cmd))))))
+      (let ((process-environment (cons "SHELL_RUNTIME=auto" process-environment)))
+        (let ((cmd (shell--agy-command "-c"))
+              (rewritten (aweshell--rewrite-visual-args '("agy" "-c"))))
+          (test-guards/assert (string-match-p "compat\\.sh" cmd)
+                              "FreeBSD SHELL_RUNTIME=auto with agy must wrap via compat.sh")
+          (test-guards/assert (string-match-p "agy-compat" cmd)
+                              "FreeBSD SHELL_RUNTIME=auto must invoke agy-compat")
+          (test-guards/assert (not (string-match-p "bhyve\\.sh" cmd))
+                              "FreeBSD local agy must take precedence over bhyve.sh")
+          (test-guards/assert (equal (car rewritten) "sh"))
+          (test-guards/assert (string-match-p "compat\\.sh.*agy-compat" (nth 2 rewritten)))))
+      (let ((process-environment (cons "SHELL_RUNTIME=native" process-environment)))
+        (let ((cmd (shell--agy-command "-c"))
+              (rewritten (aweshell--rewrite-visual-args '("agy" "-c"))))
+          (test-guards/assert (string-match-p "/usr/local/bin/agy" cmd)
+                              "FreeBSD SHELL_RUNTIME=native must invoke raw agy")
+          (test-guards/assert (not (string-match-p "compat\\.sh" cmd)))
+          (test-guards/assert (equal rewritten '("agy" "-c"))))))
+    (cl-letf (((symbol-function 'shell--resolve-agy-bin) (lambda () nil)))
+      (let ((system-type 'berkeley-unix)
+            (process-environment (cl-list* "SHELL_RUNTIME=auto"
+                                           "BHYVE_LINUX_IP=192.0.2.20"
+                                           process-environment)))
+        (let ((cmd (shell--agy-command "-c")))
+          (test-guards/assert (string-match-p "bhyve\\.sh" cmd)
+                              "FreeBSD without local agy must fallback to bhyve.sh")
+          (test-guards/assert (string-match-p "agy-lx" cmd))))))
   (let ((w32-calls nil)
         (proc-calls nil)
         (wt-cmd nil))

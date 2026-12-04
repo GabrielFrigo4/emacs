@@ -13,14 +13,14 @@ O **Aweshell** não é um emulador de terminal desacoplado. Ele é o embaixador 
 ## 🏛️ Invariantes de Simetria
 
 1. **Paridade de Temas de Prompt (`Git` + `Got` + `MSYS2`):**
-    - O Aweshell implementa nativamente os 3 layouts canônicos do shell (`aweshell/theme-multi`, `aweshell/theme-pill`, `aweshell/theme-micro`) com fallback Raw TTY.
+    - O Aweshell implementa nativamente os 4 layouts canônicos da matriz 2×2 do shell (`aweshell/theme-multi`, `aweshell/theme-multi-mini`, `aweshell/theme-single`, `aweshell/theme-single-mini`) com fallback Raw TTY (`single` / `single-mini`).
     - A detecção de VCS cobre repositórios Git (`.git`) e worktrees Game of Trees (`.got/head-ref` + `got status`), além de exibir `MSYSTEM` quando ativo no Windows/MSYS2.
     - Qualquer refinamento tipográfico ou cromático em `Shell/theme/` deve ser refletido em `aweshell-theme.el`.
 
 2. **Ponte Multiplataforma (`UNIX` + `Windows`):**
     - No Linux e FreeBSD, funções declaradas no Eshell carregam dinamicamente `$SHELL_REPO_DIR/shell.sh` (e `$VAULT_DIR/vault.sh` quando aplicável), despachando comandos de consulta inline no buffer e fluxos interativos/`sudo`/`doas` via `eat`/`vterm`/`ansi-term`.
     - No Windows (`windows-nt`), o Aweshell despacha via `pwsh` (fallback `powershell`) carregando `target/windows/powershell/profile.ps1` (e `vault.ps1`), abrindo comandos visuais via `conhost.exe --feature pty` (`eat`).
-    - Comandos cobertos: `upall`, `upstp`/`setup`, `upsh`, `uprc`, `uped`, `upvt`, `upagy`, `upext`, `upmodes`, `upsys`, `cleansys`, `upgit`, `psgit`, `resh`, `bsh`, `cleancache`, `vault-*`, `runtime`/`rt`, `agy-*`.
+    - Comandos cobertos: `upall`, `upstp`/`setup`/`setup-run`, `upsh`, `uprc`, `uped`, `upvt`, `upagy`, `upext`, `upmodes`, `upsys`, `cleansys`, `upgit`, `psgit`, `resh`, `bsh`, `cleancache`, `make-archive`/`mkar`/`mk*`, `extract-archive`/`extract`/`x`, `upwf`, `upnet`, `net-switch`, `pf-*`, `mount-device`/`umount-device`, `vault-*`, `runtime`/`rt`, `agy-*`, `linux-compat`, `fb`/`lx`/`ob`/`nb`, `lt`/`lr`/`lar`/`llr`.
 
 3. **Paridade VCS (`Git` & `Got`):**
     - `eshell-command-aliases-list` não deve sombrear dispatchers `eshell/*`.

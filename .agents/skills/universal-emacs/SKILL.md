@@ -27,7 +27,7 @@ Diretrizes internas para desenvolvimento, manutenção, compilação Tree-sitter
 - **Cursor & Seleção Estável:** Preserve `track-mouse nil` em todos os buffers (inclusive Dashboard e Aweshell) para não corromper `mouse-drag-track`.
 - **Ortografia Bilíngue sem `/usr/bin/look`:** Desative `text-mode-ispell-word-completion` e `ispell-look-p` (`nil`), operando `hunspell` com `en_US,pt_BR` via `ispell-hunspell-add-multi-dic`.
 - **Arquitetura Quádrupla de Terminais (`aweshell`, `eat`, `vterm`, `term`):**
-    - `aweshell` (`usr/local/aweshell`): Eshell primário com Ghost Completion, `_ui_*` em paridade com `Shell/core/ui.sh` e temas `multi`/`pill`/`micro`. Consulte [`references/aweshell-parity.md`](references/aweshell-parity.md).
+    - `aweshell` (`usr/local/aweshell`): Eshell primário com Ghost Completion, `_ui_*` em paridade com `Shell/core/ui.sh` e matriz 2×2 de temas `multi`/`multi-mini`/`single`/`single-mini`. Consulte [`references/aweshell-parity.md`](references/aweshell-parity.md).
     - `eat`: Standalone (`M-x eat`, cascata `zsh -> bash -> sh`, Evil `eat-semi-char-mode`/`eat-emacs-mode`) e acoplado via `eat-eshell-mode` + `eat-eshell-visual-command-mode`, com retorno automático via `aweshell/cleanup-visual-buffer`.
     - `vterm` via `emacsmirror/vterm` (`master`) e `term`/`ansi-term` como retaguarda POSIX.
 - **Dual-Realm EXWM / EWM:** Preserva atalhos nativos em terminais (`aweshell`, `vterm`, `eat`) e delega atalhos ergonômicos para apps X11/Wayland com sincronização Clipboard/Primary Selection.
