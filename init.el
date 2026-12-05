@@ -383,6 +383,31 @@
         (when (process-live-p proc)
           (delete-process proc))))))
 
+(defun emacs/server-tcp-auth-alive-p (path)
+  "Return non-nil if TCP server auth file at PATH accepts connections."
+  (when (and (stringp path) (file-readable-p path) (not (file-directory-p path)))
+    (let ((line (with-temp-buffer
+                  (insert-file-contents path nil 0 256)
+                  (buffer-substring-no-properties
+                   (point-min) (line-end-position)))))
+      (when (string-match "\\`\\([^: \t\r\n]+\\):\\([0-9]+\\)" line)
+        (let ((host (match-string 1 line))
+              (port (string-to-number (match-string 2 line)))
+              (proc nil))
+          (when (> port 0)
+            (unwind-protect
+                (condition-case nil
+                    (progn
+                      (setq proc (make-network-process
+                                  :name "emacs-tcp-auth-probe"
+                                  :host host
+                                  :service port
+                                  :noquery t))
+                      t)
+                  (error nil))
+              (when (process-live-p proc)
+                (delete-process proc)))))))))
+
 (defun emacs/clean-stale-server-sockets (&optional run-dir auth-dir sock-name)
   "Remove dangling symlinks and dead sockets in RUN-DIR and AUTH-DIR.
 SOCK-NAME overrides the default server socket filename."
@@ -403,7 +428,16 @@ SOCK-NAME overrides the default server socket filename."
           ((and (file-attributes path)
                 (not (file-directory-p path))
                 (not (emacs/server-socket-alive-p path)))
-           (delete-file path))))))))
+           (delete-file path)))))))
+  (when-windows
+   (let* ((sname (or sock-name (emacs/server-socket-name)))
+          (adir (or auth-dir (expand-file-name "server/auth" var-dir)))
+          (auth-sock (expand-file-name sname adir)))
+     (ignore-errors
+       (when (and (file-exists-p auth-sock)
+                  (not (file-directory-p auth-sock))
+                  (not (emacs/server-tcp-auth-alive-p auth-sock)))
+         (delete-file auth-sock))))))
 
 (defun emacs/sync-server-sockets (&optional run-dir auth-dir sock-name)
   "Synchronize Emacs server sockets between RUN-DIR and AUTH-DIR.

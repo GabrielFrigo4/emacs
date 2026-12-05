@@ -25,6 +25,12 @@
 
 (defvar tramp-ssh-controlmaster-options)
 (defvar tramp-connection-timeout)
+(defvar tramp-remote-path)
+(defvar tramp-auto-save-directory)
+(defvar tramp-use-scp-direct-remote-copying)
+(defvar tramp-chunksize)
+(defvar tramp-direct-async-process)
+(defvar doom-modeline-env-version)
 
 (defun remote--base-ssh-method ()
   "Return default TRAMP SSH method for the current operating system."
@@ -65,17 +71,36 @@
                 #'remote/jupyter-tramp-fast-reject-a)))
 
 (with-eval-after-load 'tramp
-  (setq tramp-default-method (remote--base-ssh-method)
-        tramp-verbose 0
-        tramp-connection-timeout 15
-        tramp-use-connection-share (not (eq system-type 'windows-nt))
-        tramp-ssh-controlmaster-options (remote--controlmaster-options)
-        tramp-copy-size-limit (* 1024 1024)
-        tramp-histfile-override t
-        tramp-completion-reread-directory-timeout 60
-        remote-file-name-inhibit-locks t
-        remote-file-name-inhibit-cache 60
-        remote-file-name-inhibit-auto-save-visited t)
+  (let* ((base-var (if (boundp 'var-dir) var-dir (expand-file-name "var/" user-emacs-directory)))
+         (tramp-autosave-dir (expand-file-name "cache/tramp-auto-save/" base-var)))
+    (unless (file-directory-p tramp-autosave-dir)
+      (ignore-errors (make-directory tramp-autosave-dir t)))
+    (setq tramp-default-method (remote--base-ssh-method)
+          tramp-verbose 1
+          tramp-connection-timeout 15
+          tramp-use-connection-share (not (eq system-type 'windows-nt))
+          tramp-ssh-controlmaster-options (remote--controlmaster-options)
+          tramp-copy-size-limit (* 1024 1024)
+          tramp-use-scp-direct-remote-copying t
+          tramp-histfile-override t
+          tramp-completion-reread-directory-timeout 60
+          tramp-auto-save-directory tramp-autosave-dir
+          remote-file-name-inhibit-locks t
+          remote-file-name-inhibit-cache 60
+          remote-file-name-inhibit-auto-save-visited t)
+    (when (eq system-type 'windows-nt)
+      (setq tramp-chunksize 500))
+    (when (boundp 'tramp-remote-path)
+      (add-to-list 'tramp-remote-path 'tramp-own-remote-path))
+    (when (and (not (eq system-type 'windows-nt))
+               (fboundp 'connection-local-set-profile-variables)
+               (fboundp 'connection-local-set-profiles))
+      (connection-local-set-profile-variables
+       'remote-direct-async-process
+       '((tramp-direct-async-process . t)))
+      (connection-local-set-profiles
+       '(:application tramp :protocol "ssh")
+       'remote-direct-async-process)))
   (remote--install-jupyter-tramp-guard)
   (when (and (boundp 'vc-ignore-dir-regexp)
              (stringp vc-ignore-dir-regexp)
@@ -332,11 +357,28 @@
                                   ("-o" "ServerAliveInterval=30")
                                   ("-o" "ServerAliveCountMax=3")
                                   ("-o" "ConnectTimeout=10"))))
-             (patched-args (append key-args perf-args args)))
+             (patched-args (append key-args perf-args args))
+             (copy-entry (assoc 'tramp-copy-args base)))
         (setcar base safe-slug)
         (setf (cadr (assoc 'tramp-login-args base)) patched-args)
+        (when copy-entry
+          (let ((copy-prefix (append key-args
+                                     (when (eq system-type 'windows-nt)
+                                       '(("-o" "ControlMaster=no"))))))
+            (when copy-prefix
+              (setf (cadr copy-entry) (append copy-prefix (cadr copy-entry))))))
         (setq tramp-methods (cons base (assoc-delete-all safe-slug tramp-methods #'equal)))
         safe-slug))))
+
+(defun remote/configure-remote-buffer ()
+  "Optimize scrolling and modeline overhead in remote TRAMP buffers."
+  (when (and default-directory (file-remote-p default-directory))
+    (setq-local doom-modeline-env-version nil
+                auto-window-vscroll nil
+                scroll-margin 0)))
+
+(add-hook 'find-file-hook #'remote/configure-remote-buffer)
+(add-hook 'dired-mode-hook #'remote/configure-remote-buffer)
 
 (defun remote--tramp-path (method user host &optional workdir port)
   "Build canonical TRAMP file name from METHOD, USER, HOST, WORKDIR, and PORT."

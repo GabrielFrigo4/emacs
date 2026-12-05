@@ -22,7 +22,7 @@
   :custom
   (completion-styles '(orderless basic))
   (completion-category-defaults nil)
-  (completion-category-overrides '((file (styles partial-completion)))))
+  (completion-category-overrides '((file (styles basic partial-completion)))))
 
 (use-package marginalia
   :ensure (:type git :host github :repo "emacsmirror/marginalia" :branch "master")

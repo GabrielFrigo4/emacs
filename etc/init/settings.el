@@ -182,11 +182,21 @@
   (winner-mode 1))
 
 (setq scroll-conservatively 101
-      scroll-margin 2
+      scroll-step 1
+      scroll-margin 0
+      scroll-preserve-screen-position t
+      auto-window-vscroll nil
+      fast-but-imprecise-scrolling t
+      redisplay-skip-fontification-on-input t
+      jit-lock-defer-time 0
       mouse-wheel-progressive-speed nil
       mouse-wheel-scroll-amount '(3 ((shift) . 1) ((control) . nil)))
 
 (when (and (not noninteractive) (fboundp 'pixel-scroll-precision-mode))
+  (setq pixel-scroll-precision-large-scroll-height 40.0
+        pixel-scroll-precision-interpolation-factor 2.0
+        pixel-scroll-precision-interpolate-mice t
+        pixel-scroll-precision-use-momentum t)
   (pixel-scroll-precision-mode 1))
 
 (setq-default compilation-scroll-output 'first-error)
@@ -196,6 +206,8 @@
 
 (add-hook 'dired-mode-hook
           (lambda ()
+            (setq-local scroll-margin 0
+                        auto-window-vscroll nil)
             (unless (and (fboundp 'display-raw-tty-p)
                          (display-raw-tty-p (selected-frame)))
               (hl-line-mode 1))))

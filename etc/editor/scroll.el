@@ -3,6 +3,9 @@
 ;; Module: Emacs Auto Scroll Bar
 ;; ----------------------------------------------------------------
 
+(defvar scroll--auto-bar-timer nil
+  "Idle timer used to debounce `auto-scroll-bar' updates.")
+
 (defun auto-scroll-bar (&optional frame)
   "Toggle right scroll bar per window on FRAME based on buffer content height."
   (let ((target (if (framep frame) frame (selected-frame))))
@@ -12,10 +15,21 @@
       (dolist (win (window-list target 'no-minibuf))
         (when (window-live-p win)
           (with-current-buffer (window-buffer win)
-            (unless (derived-mode-p 'pdf-view-mode 'doc-view-mode 'image-mode 'nov-mode)
-              (let* ((body-height (window-body-height win))
-                     (line-count (line-number-at-pos (point-max)))
-                     (content-fits (<= line-count body-height))
+            (unless (derived-mode-p 'pdf-view-mode 'doc-view-mode 'image-mode
+                                    'nov-mode 'dashboard-mode)
+              (let* ((large-or-remote (or (file-remote-p default-directory)
+                                          (> (buffer-size) 204800)))
+                     (content-fits
+                      (and (not large-or-remote)
+                           (if (fboundp 'window-text-pixel-size)
+                               (let ((px (ignore-errors
+                                           (cdr (window-text-pixel-size win nil nil nil nil t)))))
+                                 (if (numberp px)
+                                     (<= px (window-body-height win t))
+                                   (<= (line-number-at-pos (point-max))
+                                       (window-body-height win))))
+                             (<= (line-number-at-pos (point-max))
+                                 (window-body-height win)))))
                      (current-state (window-parameter win 'auto-scroll-bar-state)))
                 (if content-fits
                     (unless (eq current-state 'hidden)
@@ -33,12 +47,24 @@
                  (t (selected-frame)))))
     (auto-scroll-bar target)))
 
+(defun auto-scroll-bar-schedule (&optional object &rest _)
+  "Schedule debounced `auto-scroll-bar' update for OBJECT."
+  (let ((target (cond
+                 ((framep object) object)
+                 ((windowp object) (window-frame object))
+                 (t (selected-frame)))))
+    (when (timerp scroll--auto-bar-timer)
+      (cancel-timer scroll--auto-bar-timer))
+    (setq scroll--auto-bar-timer
+          (run-with-idle-timer 0.08 nil #'auto-scroll-bar target))))
+
 (if scroll/enable
     (progn
       (add-hook 'after-make-frame-functions #'auto-scroll-bar)
-      (add-hook 'window-size-change-functions #'auto-scroll-bar-on-change)
-      (add-hook 'window-scroll-functions #'auto-scroll-bar-on-change)
-      (add-hook 'window-configuration-change-hook #'auto-scroll-bar))
+      (add-hook 'window-size-change-functions #'auto-scroll-bar-schedule)
+      (add-hook 'window-configuration-change-hook #'auto-scroll-bar-schedule)
+      (when (boundp 'window-buffer-change-functions)
+        (add-hook 'window-buffer-change-functions #'auto-scroll-bar-schedule)))
   (use-package yascroll
     :ensure (:type git :host github :repo "emacsmirror/yascroll" :branch "master")
     :config
