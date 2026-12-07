@@ -541,20 +541,20 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
           (list
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
-            (if raw-tty "Run F2" "Run [F2]")
-            "Executar casos de teste (<f2> / C-c C-p r)"
+            "Run"
+            "[F2] Executar casos de teste (C-c C-p r)"
             #'cp/org-run
             'cp/org-button-run-face)
            (cp/org--make-chip
             (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
-            (if raw-tty "Copy F3" "Copy [F3]")
-            "Copiar código completo com imports/main (<f3> / Codeforces/AtCoder)"
+            "Copy"
+            "[F3] Copiar código completo com imports/main (Codeforces/AtCoder)"
             #'cp/org-copy
             'cp/org-button-copy-face)
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
-            (if raw-tty "Solution F4" "Solution [F4]")
-            "Copiar apenas class/func Solution sem main() (<f4> / LeetCode)"
+            "Solution"
+            "[F4] Copiar apenas class/func Solution sem main() (LeetCode)"
             #'cp/org-copy-solution
             'cp/org-button-copy-face)))
          (extra-chips
@@ -563,33 +563,33 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                   (list
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
-                    (format (if raw-tty "%s F5" "%s [F5]") lang)
-                    "Trocar linguagem da solução (<f5> / C-c C-p l)"
+                    lang
+                    "[F5] Trocar linguagem da solução (C-c C-p l)"
                     #'cp/org-switch-language)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "+")
-                    (if raw-tty "+Case F6" "Case [F6]")
-                    "Adicionar caso de teste (<f6> / C-c C-p +)"
+                    (if raw-tty "+Case" "Case")
+                    "[F6] Adicionar caso de teste (C-c C-p +)"
                     #'cp/org-add-case)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face "-")
-                    (if raw-tty "-Case F7" "Case [F7]")
-                    "Remover último caso de teste (<f7> / C-c C-p -)"
+                    (if raw-tty "-Case" "Case")
+                    "[F7] Remover último caso de teste (C-c C-p -)"
                     #'cp/org-remove-case)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face "~")
-                    (if raw-tty "Clear F8" "Clear [F8]")
-                    "Limpar seção de saída obtida (<f8> / C-c C-p k)"
+                    "Clear"
+                    "[F8] Limpar seção de saída obtida (C-c C-p k)"
                     #'cp/org-clear-output)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
-                    (if raw-tty "Reset F9" "Reset [F9]")
-                    "Reiniciar notebook completo (<f9>) | Só código (C-u <f9>)"
+                    "Reset"
+                    "[F9] Reiniciar notebook completo | Só código (C-u <f9>)"
                     #'cp/org-reset)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face "|")
-                    (if raw-tty "Split F10" "Split [F10]")
-                    "Alternar janela dividida para Saída Obtida (<f10>)"
+                    "Split"
+                    "[F10] Alternar janela dividida para Saída Obtida"
                     #'cp/org-toggle-split)
                    (cp/org--status-chip raw-tty)))))
          (chips (append core-chips extra-chips)))
