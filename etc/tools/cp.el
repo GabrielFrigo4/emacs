@@ -1028,13 +1028,12 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
     (mapconcat #'identity (list run-group copy-group lang-group state-group) sep)))
 
 (defun contest--rendered-columns (str)
-  "Estimate conservative display column width of toolbar string STR."
-  (+ (string-width str)
-     (cl-count-if (lambda (ch) (> ch #x2000)) str)))
+  "Return display column width of rendered toolbar string STR."
+  (string-width str))
 
 (defun contest--header-line-eval ()
   "Return cached width-adaptive header-line string for the current window."
-  (let* ((avail (max 20 (- (or (ignore-errors (window-body-width)) 120) 2)))
+  (let* ((avail (max 20 (- (or (ignore-errors (window-width)) 120) 1)))
          (raw-tty (cp/org--raw-tty-p))
          (key (list avail raw-tty contest--ui-revision)))
     (if (equal key (car contest--toolbar-cache))
@@ -1092,11 +1091,12 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
              (if raw-tty "+Case" "Case")
              "[F9] Adicionar caso — insere par entrada/esperado (C-c C-p +)"
              #'contest-add-case)
-            (cp/org--make-chip
-             (cp/org--icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face raw-tty "-")
-             (if raw-tty "-Case" "Case")
-             "[C-c C-p -] Remover caso — remove o último caso de teste"
-             #'contest-remove-case))
+            (when (>= (length cases) 2)
+              (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face raw-tty "-")
+               (if raw-tty "-Case" "Case")
+               "[C-c C-p -] Remover caso — remove o último caso de teste"
+               #'contest-remove-case)))
            raw-tty))
         (goto-char (point-min))
         (when (re-search-forward "^\\*[ \t]+Solu[cç][aã]o\\b.*$" nil t)
@@ -1881,7 +1881,7 @@ Returns example body position."
 (defun contest-src--header-line-eval ()
   "Return cached width-adaptive header-line string for `contest-src-edit-mode'."
   (when (bound-and-true-p contest-src-edit-mode)
-    (let* ((avail (max 20 (- (or (ignore-errors (window-body-width)) 100) 2)))
+    (let* ((avail (max 20 (- (or (ignore-errors (window-width)) 100) 1)))
            (raw-tty (cp/org--raw-tty-p))
            (parent (contest-src--parent-buffer))
            (status (when (buffer-live-p parent)
