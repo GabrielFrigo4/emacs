@@ -258,7 +258,8 @@
       (while (re-search-forward "^[ \t]*#\\+NAME:[ \t]*input\\([-_]?[A-Za-z0-9]+\\)?[ \t]*$" nil t)
         (let* ((name-pos (match-beginning 0))
                (suffix (or (match-string 1) ""))
-               (clean-id (replace-regexp-in-string "\\`[-_]+" "" suffix)))
+               (raw-id (replace-regexp-in-string "\\`[-_]+" "" suffix))
+               (clean-id (if (string-empty-p raw-id) "1" raw-id)))
           (forward-line 1)
           (when (looking-at "^[ \t]*#\\+begin_\\(example\\|src\\)\\(?:[ \t].*\\)?$")
             (let ((end-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote (match-string 1))))
@@ -269,7 +270,9 @@
                                    "\n"))
                        (exp-str
                         (if (string-empty-p suffix)
-                            (cp--org-extract-named-block "expected")
+                            (or (cp--org-extract-named-block "expected")
+                                (cp--org-extract-named-block "expected-1")
+                                (cp--org-extract-named-block "expected_1"))
                           (or (cp--org-extract-named-block (concat "expected" suffix))
                               (cp--org-extract-named-block (concat "expected-" clean-id))
                               (cp--org-extract-named-block (concat "expected_" clean-id))
@@ -401,7 +404,16 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
         (unless (bolp) (insert "\n"))
         (unless (or (bobp) (eq (char-before (1- (point))) ?\n))
           (insert "\n"))
-        (insert body)))))
+        (insert body))))
+  (let ((buf (current-buffer)))
+    (dolist (win (get-buffer-window-list buf nil t))
+      (unless (eq win (selected-window))
+        (with-selected-window win
+          (goto-char (point-min))
+          (when (let ((case-fold-search t))
+                  (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b" nil t))
+            (beginning-of-line)
+            (recenter 0)))))))
 
 (defun cp--org-format-multi-case-body (status passed total total-ms results)
   "Format `* Saída Obtida' body for multi-case run with RESULTS."
@@ -458,19 +470,29 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
   "Build clickable propertized toolbar chip ICON + TEXT with HELP, ACTION, and FACE."
   (let* ((chip-face (or face 'cp/org-button-face))
          (map (make-sparse-keymap))
-         (invoker (lambda (&rest _)
-                    (interactive)
-                    (funcall action)))
+         (invoke (lambda ()
+                   (if (commandp action)
+                       (call-interactively action)
+                     (funcall action))))
+         (mouse-invoker (lambda (event)
+                          (interactive "e")
+                          (when-let* ((win (posn-window (event-start event))))
+                            (when (window-live-p win)
+                              (select-window win)))
+                          (funcall invoke)))
+         (kbd-invoker (lambda ()
+                        (interactive)
+                        (funcall invoke)))
          (chip (concat
                 (propertize " " 'face chip-face)
                 (if (and icon (not (string-empty-p icon)))
                     (concat icon (propertize " " 'face chip-face))
                   "")
                 (propertize (concat text " ") 'face chip-face))))
-    (define-key map [mouse-1] invoker)
-    (define-key map [header-line mouse-1] invoker)
-    (define-key map (kbd "RET") invoker)
-    (define-key map (kbd "<return>") invoker)
+    (define-key map [mouse-1] mouse-invoker)
+    (define-key map [header-line mouse-1] mouse-invoker)
+    (define-key map (kbd "RET") kbd-invoker)
+    (define-key map (kbd "<return>") kbd-invoker)
     (add-text-properties 0 (length chip)
                          (list 'mouse-face 'cp/org-button-hover-face
                                'pointer 'hand
@@ -507,73 +529,77 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
       (funcall badge 'cp/org-status-err-face #'nerd-icons-codicon "nf-cod-error" "ERR"
                (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))))))
 
-(defun cp/org--toolbar-string (&optional include-status)
-  "Render clickable LeetCode/CP toolbar string with optional INCLUDE-STATUS badge."
-  (let* ((raw-tty (cp/org--raw-tty-p))
+(defun cp/org--toolbar-string (&optional mode)
+  "Render clickable LeetCode/CP toolbar string according to MODE (`full' or `inline')."
+  (let* ((full-p (or (eq mode t) (eq mode 'full)))
+         (raw-tty (cp/org--raw-tty-p))
          (sol (cp--org-extract-solution))
          (lang (or (car sol) "none"))
          (sep (if raw-tty " " "  "))
          (icon (lambda (fn name face fb) (cp/org--icon fn name face raw-tty fb)))
-         (chips
-          (delq nil
-                (list
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
-                  (if raw-tty "Run F5" "Run [F5]")
-                  "Executar casos de teste (<f5> / <f9> / C-c C-p r)"
-                  #'cp/org-run
-                  'cp/org-button-run-face)
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
-                  (if raw-tty "Copy F6" "Copy [F6]")
-                  "Copiar código completo da solução (<f6> / C-c C-p y)"
-                  (lambda () (cp/org-copy nil))
-                  'cp/org-button-copy-face)
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
-                  (if raw-tty "Sol F7" "Sol [F7]")
-                  "Copiar apenas Solution sem main() (<f7> / C-c C-p Y)"
-                  #'cp/org-copy-solution
-                  'cp/org-button-copy-face)
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
-                  (format (if raw-tty "%s F8" "%s [F8]") lang)
-                  "Trocar linguagem da solução (<f8> / C-c C-p l)"
-                  (lambda () (call-interactively #'cp/org-switch-language)))
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "+")
-                  (if raw-tty "+Case F10" "+Case [F10]")
-                  "Adicionar novo caso de teste (<f10> / C-c C-p +)"
-                  #'cp/org-add-case)
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
-                  (if raw-tty "Reset F4" "Reset [F4]")
-                  "Restaurar template inicial da linguagem (<f4>)"
-                  (lambda () (call-interactively #'cp/org-reset-solution)))
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face "~")
-                  (if raw-tty "Clear F3" "Clear [F3]")
-                  "Limpar seção de saída obtida (<f3> / C-c C-p k)"
-                  #'cp/org-clear-output)
-                 (cp/org--make-chip
-                  (funcall icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face "|")
-                  (if raw-tty "Split F12" "Split [F12]")
-                  "Alternar janela dividida para Saída Obtida (<f12>)"
-                  #'cp/org-toggle-split)
-                 (when include-status
-                   (cp/org--status-chip raw-tty))))))
+         (core-chips
+          (list
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
+            (if raw-tty "Run F5" "Run [F5]")
+            "Executar casos de teste (<f5> / <f9> / C-c C-p r)"
+            #'cp/org-run
+            'cp/org-button-run-face)
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
+            (if raw-tty "Copy F6" "Copy [F6]")
+            "Copiar código completo com imports/main (<f6> / Codeforces)"
+            #'cp/org-copy
+            'cp/org-button-copy-face)
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
+            (if raw-tty "Solution F7" "Solution [F7]")
+            "Copiar apenas class/func Solution sem main() (<f7> / LeetCode)"
+            #'cp/org-copy-solution
+            'cp/org-button-copy-face)))
+         (extra-chips
+          (when full-p
+            (delq nil
+                  (list
+                   (cp/org--make-chip
+                    (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
+                    (format (if raw-tty "%s F8" "%s [F8]") lang)
+                    "Trocar linguagem da solução (<f8> / C-c C-p l)"
+                    #'cp/org-switch-language)
+                   (cp/org--make-chip
+                    (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "")
+                    (if raw-tty "+Case F10" "Case [F10]")
+                    "Adicionar caso de teste (<f10>) | Remover último (S-<f10>)"
+                    #'cp/org-add-case)
+                   (cp/org--make-chip
+                    (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
+                    (if raw-tty "Reset F4" "Reset [F4]")
+                    "Reiniciar notebook completo (<f4>) | Só código (C-u <f4>)"
+                    #'cp/org-reset)
+                   (cp/org--make-chip
+                    (funcall icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face "~")
+                    (if raw-tty "Clear F3" "Clear [F3]")
+                    "Limpar seção de saída obtida (<f3> / C-c C-p k)"
+                    #'cp/org-clear-output)
+                   (cp/org--make-chip
+                    (funcall icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face "|")
+                    (if raw-tty "Split F12" "Split [F12]")
+                    "Alternar janela dividida para Saída Obtida (<f12>)"
+                    #'cp/org-toggle-split)
+                   (cp/org--status-chip raw-tty)))))
+         (chips (append core-chips extra-chips)))
     (mapconcat #'identity chips sep)))
 
 (defun cp/org-ui-refresh ()
   "Refresh virtual toolbar overlays and pinned header-line in current CP buffer."
   (when (bound-and-true-p cp/org-ui-mode)
     (cp/org-ui-clear-overlays)
-    (setq header-line-format (concat " " (cp/org--toolbar-string t)))
+    (setq header-line-format (concat " " (cp/org--toolbar-string 'full)))
     (when-let* ((bounds (cp--org-solution-bounds))
                 (pos (plist-get bounds :begin-pos)))
       (let ((ov (make-overlay pos pos nil t nil)))
         (overlay-put ov 'cp-org-ui t)
-        (overlay-put ov 'before-string (concat (cp/org--toolbar-string nil) "\n"))
+        (overlay-put ov 'before-string (concat (cp/org--toolbar-string 'inline) "\n"))
         (push ov cp/org--ui-overlays)))
     (let ((cases (cp--org-extract-test-cases)))
       (when (> (length cases) 1)
@@ -606,10 +632,19 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
       (kill-new text)
       (when (and (display-graphic-p) (fboundp 'gui-set-selection))
         (ignore-errors (gui-set-selection 'CLIPBOARD text)))
-      (message "CP Org: %s copiado (%d linhas, %d chars)"
-               (if solution-only "Solution" "código")
-               (length (split-string text "\n"))
-               (length text))
+      (message "%s"
+               (cond
+                ((and solution-only (string= text raw))
+                 (format "CP Org: código completo copiado (sem harness/Solution para filtrar, %d linhas)"
+                         (length (split-string text "\n"))))
+                (solution-only
+                 (format "CP Org: Solution copiado sem harness (%d linhas, %d chars)"
+                         (length (split-string text "\n"))
+                         (length text)))
+                (t
+                 (format "CP Org: código completo copiado (%d linhas, %d chars)"
+                         (length (split-string text "\n"))
+                         (length text)))))
       text)))
 
 (defun cp/org-copy-solution ()
@@ -641,6 +676,43 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
     (message "CP Org: linguagem alterada para %s" target-lang)
     target-lang))
 
+(defun cp--org-template-string (lang)
+  "Return canonical fresh Org CP notebook text for normalized LANG."
+  (let* ((target-lang (or (cp--normalize-org-lang (or lang "python"))
+                          "python"))
+         (spec (cdr (assoc target-lang cp/org-languages-alist)))
+         (starter (or (plist-get spec :starter) "")))
+    (format
+     (concat "#+TITLE: Problema\n\n"
+             "* Enunciado\n\n"
+             "* Entrada\n#+NAME: input-1\n#+begin_example\n\n#+end_example\n\n"
+             "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n\n#+end_example\n\n"
+             "* Solução\n#+begin_src %s\n%s\n#+end_src\n\n"
+             "* Saída Obtida\n")
+     target-lang
+     starter)))
+
+(defun cp/org-reset (&optional code-only)
+  "Reset entire CP Org notebook cleanly, preserving current language.
+When CODE-ONLY is non-nil (prefix argument), reset only the `* Solução' block."
+  (interactive "P")
+  (if code-only
+      (call-interactively #'cp/org-reset-solution)
+    (let* ((sol (cp--org-extract-solution))
+           (lang (or (car sol) "python")))
+      (when (or (not (called-interactively-p 'any))
+                (y-or-n-p (format "Reiniciar notebook inteiro (%s)? " lang)))
+        (let ((inhibit-read-only t))
+          (erase-buffer)
+          (insert (cp--org-template-string lang)))
+        (setq cp/org--last-status nil)
+        (goto-char (point-min))
+        (when (re-search-forward "^#\\+begin_src " nil t)
+          (forward-line 1))
+        (cp/org-ui-refresh)
+        (message "CP Org: notebook reiniciado (%s)" lang)
+        lang))))
+
 (defun cp/org-reset-solution ()
   "Reset `* Solução' block to the starter template of its current language."
   (interactive)
@@ -669,6 +741,74 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
   (cp/org-ui-refresh)
   (message "CP Org: saída limpa"))
 
+(defun cp--org-append-block-in-section (heading-re block-text fallback-heading)
+  "Append BLOCK-TEXT cleanly under HEADING-RE section with normalized spacing.
+Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos."
+  (let ((case-fold-search t)
+        (body-pos nil))
+    (goto-char (point-min))
+    (if (re-search-forward heading-re nil t)
+        (let* ((head-end (line-end-position))
+               (next-head (if (re-search-forward "^\\*[ \t]+" nil t)
+                              (match-beginning 0)
+                            (point-max)))
+               (at-eof (= next-head (point-max))))
+          (goto-char next-head)
+          (skip-chars-backward " \t\n")
+          (let* ((content-end (max head-end (point)))
+                 (ins-start content-end))
+            (delete-region content-end next-head)
+            (goto-char content-end)
+            (insert (if (= content-end head-end) "\n" "\n\n")
+                    block-text
+                    (if at-eof "\n" "\n\n"))
+            (save-excursion
+              (when (search-backward "#+begin_example" ins-start t)
+                (forward-line 1)
+                (setq body-pos (point))))))
+      (goto-char (point-max))
+      (skip-chars-backward " \t\n")
+      (let ((ins-start (point)))
+        (delete-region ins-start (point-max))
+        (unless (bobp) (insert "\n\n"))
+        (insert fallback-heading "\n" block-text "\n")
+        (save-excursion
+          (when (search-backward "#+begin_example" ins-start t)
+            (forward-line 1)
+            (setq body-pos (point))))))
+    body-pos))
+
+(defun cp--org-delete-named-block (names)
+  "Delete first block whose `#+NAME:' matches any string in NAMES."
+  (save-excursion
+    (let ((case-fold-search t)
+          (deleted nil))
+      (dolist (name names)
+        (unless deleted
+          (goto-char (point-min))
+          (when (re-search-forward
+                 (format "^[ \t]*#\\+NAME:[ \t]*%s[ \t]*$" (regexp-quote name))
+                 nil t)
+            (let ((beg (match-beginning 0)))
+              (forward-line 1)
+              (when (looking-at "^[ \t]*#\\+begin_\\(example\\|src\\)\\(?:[ \t].*\\)?$")
+                (let ((end-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote (match-string 1)))))
+                  (forward-line 1)
+                  (when (re-search-forward end-re nil t)
+                    (let ((end (min (point-max) (1+ (match-end 0)))))
+                      (delete-region beg end)
+                      (goto-char beg)
+                      (skip-chars-backward " \t\n")
+                      (let ((ws-start (point)))
+                        (skip-chars-forward " \t\n")
+                        (delete-region ws-start (point))
+                        (unless (or (eobp) (= ws-start (point-min)))
+                          (insert (if (looking-at "^[ \t]*#\\+NAME:\\|^\\*[ \t]+")
+                                      "\n\n"
+                                    "\n"))))
+                      (setq deleted t)))))))))
+      deleted)))
+
 (defun cp/org-add-case ()
   "Append a paired `input-N' and `expected-N' test case in current Org buffer."
   (interactive)
@@ -681,40 +821,36 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
     (let* ((next-idx (if (null cases) 1 (max 2 (1+ max-idx))))
            (in-name (format "input-%d" next-idx))
            (exp-name (format "expected-%d" next-idx))
-           (in-block (format "\n#+NAME: %s\n#+begin_example\n\n#+end_example\n" in-name))
-           (exp-block (format "\n#+NAME: %s\n#+begin_example\n\n#+end_example\n" exp-name))
-           (case-fold-search t)
+           (in-block (format "#+NAME: %s\n#+begin_example\n\n#+end_example" in-name))
+           (exp-block (format "#+NAME: %s\n#+begin_example\n\n#+end_example" exp-name))
            (cursor-pos nil))
       (save-excursion
-        (goto-char (point-min))
-        (if (re-search-forward "^\\*[ \t]+Entrada\\b.*$" nil t)
-            (let ((end (if (re-search-forward "^\\*[ \t]+" nil t)
-                           (match-beginning 0)
-                         (point-max))))
-              (goto-char end)
-              (skip-chars-backward " \t\n")
-              (end-of-line)
-              (insert in-block)
-              (setq cursor-pos (- (point) (length "#+end_example\n"))))
-          (goto-char (point-max))
-          (insert "\n* Entrada" in-block)
-          (setq cursor-pos (- (point) (length "#+end_example\n"))))
-        (goto-char (point-min))
-        (if (re-search-forward "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" nil t)
-            (let ((end (if (re-search-forward "^\\*[ \t]+" nil t)
-                           (match-beginning 0)
-                         (point-max))))
-              (goto-char end)
-              (skip-chars-backward " \t\n")
-              (end-of-line)
-              (insert exp-block))
-          (goto-char (point-max))
-          (insert "\n* Saída Esperada" exp-block)))
+        (setq cursor-pos
+              (cp--org-append-block-in-section
+               "^\\*[ \t]+Entrada\\b.*$" in-block "* Entrada"))
+        (cp--org-append-block-in-section
+         "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" exp-block "* Saída Esperada"))
       (when (and (called-interactively-p 'any) cursor-pos)
         (goto-char cursor-pos))
       (cp/org-ui-refresh)
       (message "CP Org: caso %d adicionado (%s / %s)" next-idx in-name exp-name)
       (cons in-name exp-name))))
+
+(defun cp/org-remove-case ()
+  "Remove the last test case pair when more than one case exists."
+  (interactive)
+  (let ((cases (cp--org-extract-test-cases)))
+    (when (<= (length cases) 1)
+      (user-error "Mantendo pelo menos 1 caso de teste no notebook"))
+    (let* ((last-id (plist-get (car (last cases)) :id))
+           (in-names (list (concat "input-" last-id) (concat "input_" last-id)))
+           (exp-names (list (concat "expected-" last-id) (concat "expected_" last-id))))
+      (cp--org-delete-named-block in-names)
+      (cp--org-delete-named-block exp-names)
+      (setq cp/org--last-status nil)
+      (cp/org-ui-refresh)
+      (message "CP Org: caso %s removido" last-id)
+      last-id)))
 
 (defun cp/org-toggle-split ()
   "Toggle split window focused on `* Saída Obtida' for the current Org buffer."
@@ -725,7 +861,10 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
         (let ((other (car (delq (selected-window) wins))))
           (when (window-live-p other)
             (delete-window other)))
-      (let ((out-win (split-window-below)))
+      (let* ((h (window-height))
+             (out-win (if (>= h 14)
+                          (split-window-below (floor (* 0.68 h)))
+                        (split-window-below))))
         (with-selected-window out-win
           (goto-char (point-min))
           (when (let ((case-fold-search t))
@@ -742,7 +881,8 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
    ((string= path "copy-solution") (cp/org-copy t))
    ((string= path "lang") (call-interactively #'cp/org-switch-language))
    ((string= path "add-case") (cp/org-add-case))
-   ((string= path "reset") (call-interactively #'cp/org-reset-solution))
+   ((string= path "remove-case") (cp/org-remove-case))
+   ((string= path "reset") (call-interactively #'cp/org-reset))
    ((string= path "clear") (cp/org-clear-output))
    ((string= path "split") (cp/org-toggle-split))
    (t (user-error "Ação cp: desconhecida: %s" path))))
@@ -764,18 +904,20 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
 (defvar cp/org-ui-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "<f3>")  #'cp/org-clear-output)
-    (define-key map (kbd "<f4>")  #'cp/org-reset-solution)
+    (define-key map (kbd "<f4>")  #'cp/org-reset)
     (define-key map (kbd "<f5>")  #'cp/org-run)
     (define-key map (kbd "<f6>")  #'cp/org-copy)
     (define-key map (kbd "<f7>")  #'cp/org-copy-solution)
     (define-key map (kbd "<f8>")  #'cp/org-switch-language)
     (define-key map (kbd "<f10>") #'cp/org-add-case)
+    (define-key map (kbd "S-<f10>") #'cp/org-remove-case)
     (define-key map (kbd "<f12>") #'cp/org-toggle-split)
     (define-key map (kbd "C-c C-p r") #'cp/org-run)
     (define-key map (kbd "C-c C-p y") #'cp/org-copy)
     (define-key map (kbd "C-c C-p Y") #'cp/org-copy-solution)
     (define-key map (kbd "C-c C-p l") #'cp/org-switch-language)
     (define-key map (kbd "C-c C-p +") #'cp/org-add-case)
+    (define-key map (kbd "C-c C-p -") #'cp/org-remove-case)
     (define-key map (kbd "C-c C-p k") #'cp/org-clear-output)
     map)
   "Keymap active when `cp/org-ui-mode' is enabled.")
@@ -820,8 +962,6 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                           nil t nil nil "python")))
   (let* ((target-lang (or (cp--normalize-org-lang (or lang "python"))
                           "python"))
-         (spec (cdr (assoc target-lang cp/org-languages-alist)))
-         (starter (or (plist-get spec :starter) ""))
          (buf (get-buffer-create "*cp-org*")))
     (with-current-buffer buf
       (when (and (not (derived-mode-p 'org-mode))
@@ -832,16 +972,7 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                      (called-interactively-p 'any)
                      (y-or-n-p "Buffer *cp-org* já possui conteúdo. Substituir template? ")))
         (erase-buffer)
-        (insert
-         (format
-          (concat "#+TITLE: Problema\n\n"
-                  "* Enunciado\n\n"
-                  "* Entrada\n#+NAME: input\n#+begin_example\n\n#+end_example\n\n"
-                  "* Saída Esperada\n#+NAME: expected\n#+begin_example\n\n#+end_example\n\n"
-                  "* Solução\n#+begin_src %s\n%s\n#+end_src\n\n"
-                  "* Saída Obtida\n")
-          target-lang
-          starter))
+        (insert (cp--org-template-string target-lang))
         (setq cp/org--last-status nil))
       (cp/org-ui-mode 1)
       (goto-char (point-min))
