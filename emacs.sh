@@ -50,11 +50,13 @@ _emacs_upmodes() {
 }
 
 _emacs_test() {
-	echo "🧪 [Emacs] Validando inicialização batch..."
+	echo "🧪 [Emacs] Validando lint estático e suíte ERT offline..."
 	if command -v emacs > "/dev/null" 2>&1; then
-		emacs -Q --batch -l "${_EMACS_ROOT}/early-init.el" -l "${_EMACS_ROOT}/init.el" --eval '(message "Emacs batch OK")' > "/dev/null" 2>&1 && echo "  ✅ Emacs: batch OK"
+		EMACS_OFFLINE_TEST=1 emacs -Q --batch -l "${_EMACS_ROOT}/test/lint-elisp.el" || return 1
+		EMACS_OFFLINE_TEST=1 emacs -Q --batch -l "${_EMACS_ROOT}/test/run-all.el" || return 1
+		echo "  ✅ Emacs: lint & suíte ERT OK"
 	else
-		echo "ℹ️  emacs não encontrado no PATH; ignorando teste batch."
+		echo "ℹ️  emacs não encontrado no PATH; ignorando testes."
 	fi
 }
 

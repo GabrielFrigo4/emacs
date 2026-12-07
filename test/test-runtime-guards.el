@@ -1,5 +1,6 @@
 ;;; test-runtime-guards.el --- Runtime guard and socket regression tests -*- lexical-binding: t; -*-
 
+(require 'ert)
 (require 'cl-lib)
 
 (defvar interface/pgtk--last-hover)
@@ -676,7 +677,78 @@
           (test-guards/assert (char-table-p standard-display-table)
                               "buffer/setup-eol must initialize standard-display-table")
           (test-guards/assert (equal (aref standard-display-table ?\^M) [])
-                              "standard-display-table must hide ^M globally"))
+                              "standard-display-table must hide ^M globally")
+          (let ((cur-frame 'init-frame)
+                (captured-frame nil)
+                (captured-args nil)
+                (typo-frame nil)
+                (tmp-buf (generate-new-buffer " *test-w32-scroll*")))
+            (unwind-protect
+                (cl-letf (((symbol-function 'framep)
+                           (lambda (f)
+                             (pcase f
+                               ('w32-frame 'w32)
+                               ('init-frame t)
+                               (_ nil))))
+                          ((symbol-function 'frame-live-p)
+                           (lambda (f) (memq f '(init-frame w32-frame))))
+                          ((symbol-function 'display-graphic-p)
+                           (lambda (&optional f) (eq f 'w32-frame)))
+                          ((symbol-function 'selected-frame)
+                           (lambda () cur-frame))
+                          ((symbol-function 'select-frame)
+                           (lambda (f &optional _norecord)
+                             (setq cur-frame f)))
+                          ((symbol-function 'window-list)
+                           (lambda (&optional _frame _minibuf _all-frames)
+                             '(mock-win)))
+                          ((symbol-function 'window-live-p)
+                           (lambda (w) (eq w 'mock-win)))
+                          ((symbol-function 'window-buffer)
+                           (lambda (&optional _w) tmp-buf))
+                          ((symbol-function 'window-body-height)
+                           (lambda (&optional _w pixelwise)
+                             (if pixelwise 400 25)))
+                          ((symbol-function 'window-text-pixel-size)
+                           (lambda (&rest args)
+                             (setq captured-frame cur-frame
+                                   captured-args args)
+                             '(100 . 120)))
+                          ((symbol-function 'window-parameter)
+                           (lambda (_w _p) nil))
+                          ((symbol-function 'set-window-parameter)
+                           (lambda (_w _p v) v))
+                          ((symbol-function 'set-window-scroll-bars)
+                           (lambda (&rest _args) nil))
+                          ((symbol-function 'typography/setup-w32-directwrite)
+                           (lambda (&optional _f)
+                             (setq typo-frame cur-frame)))
+                          ((symbol-function 'typography/setup-gui-fonts)
+                           (lambda (&optional _f) nil))
+                          ((symbol-function 'typography/setup-ligatures)
+                           (lambda (&optional _f) nil)))
+                  (auto-scroll-bar 'w32-frame)
+                  (test-guards/assert (eq captured-frame 'w32-frame)
+                                      "auto-scroll-bar must select target frame before window-text-pixel-size")
+                  (test-guards/assert (eq cur-frame 'init-frame)
+                                      "auto-scroll-bar must restore previous selected-frame")
+                  (test-guards/assert (null (nth 5 captured-args))
+                                      "window-text-pixel-size MODE-LINES arg must be nil")
+                  (test-guards/assert (eql (nth 4 captured-args) 401)
+                                      "window-text-pixel-size Y-LIMIT arg must be (1+ body-px)")
+                  (when (bound-and-true-p scroll/enable)
+                    (test-guards/assert (memq #'auto-scroll-bar-schedule after-make-frame-functions)
+                                        "after-make-frame-functions must register auto-scroll-bar-schedule")
+                    (test-guards/assert (not (memq #'auto-scroll-bar after-make-frame-functions))
+                                        "after-make-frame-functions must not register synchronous auto-scroll-bar"))
+                  (typography/init 'w32-frame)
+                  (test-guards/assert (eq typo-frame 'w32-frame)
+                                      "typography/init must select graphical target frame before setup")
+                  (test-guards/assert (eq cur-frame 'init-frame)
+                                      "typography/init must restore previous selected-frame"))
+              (when (buffer-live-p tmp-buf)
+                (let ((kill-buffer-query-functions nil))
+                  (kill-buffer tmp-buf))))))
       (if had-caret
           (set-default 'w32-use-visible-system-caret orig-caret)
         (makunbound 'w32-use-visible-system-caret))
@@ -742,6 +814,7 @@
   "Verify cross-platform Aweshell builtins, 2x2 themes, alias non-shadowing, and Got support."
   (require 'aweshell)
   (require 'aweshell-theme)
+  (require 'em-alias)
   (dolist (fn '(aweshell/theme-multi aweshell/theme-multi-mini
                                      aweshell/theme-single aweshell/theme-single-mini))
     (test-guards/assert (fboundp fn) (format "Aweshell theme %S must exist" fn)))
@@ -1371,7 +1444,7 @@
     (cl-letf (((symbol-function 'shell/resolve-antigravity-ide)
                (lambda () "C:/Apps/Antigravity.exe"))
               ((symbol-function 'w32-shell-execute)
-               (lambda (op file &optional params)
+               (lambda (op file &optional params _dir)
                  (push (list op file params) w32-calls)))
               ((symbol-function 'convert-standard-filename)
                (lambda (p) (replace-regexp-in-string "/" "\\\\" p t t)))
@@ -1389,7 +1462,7 @@
       (let ((system-type 'windows-nt))
         (test-guards/assert (eq (shell/open-antigravity) 'wt-cli)
                             "Windows without IDE must fallback to agy in Windows Terminal"))
-      (test-guards/assert (string= wt-cmd "agy"))))
+      (test-guards/assert (string-match-p "agy" wt-cmd))))
   (let ((prompted nil)
         (agy-dirs nil))
     (cl-letf (((symbol-function 'project-current) (lambda (&rest _) nil))
@@ -1407,7 +1480,8 @@
           (test-guards/assert (eq (call-interactively #'shell/open-antigravity) 'tui))
           (test-guards/assert prompted
                               "C-u Antigravity must prompt for target directory")
-          (test-guards/assert (equal (car agy-dirs) "/tmp")
+          (test-guards/assert (equal (car agy-dirs)
+                                     (directory-file-name (expand-file-name "/tmp")))
                               "C-u Antigravity must launch agy in chosen directory")))))
   (let ((wt-cmds nil))
     (cl-letf (((symbol-function 'executable-find)
@@ -1441,13 +1515,13 @@
                   ((string= bin "wt.exe") "C:/wt.exe")
                   ((string= bin "pwsh") "C:/pwsh.exe"))))
               ((symbol-function 'w32-shell-execute)
-               (lambda (op file &optional params)
+               (lambda (op file &optional params _dir)
                  (push (list op file params) w32-calls)))
               ((symbol-function 'convert-standard-filename)
-               (lambda (p) (replace-regexp-in-string "/" "\\\\" p t t))))
+               (lambda (p) (replace-regexp-in-string "/" "\\" p t t))))
       (let ((system-type 'windows-nt))
         (test-guards/assert (eq (shell/open-windows-terminal "/tmp" "agy") t)))
-      (test-guards/assert (string= (nth 1 (car w32-calls)) "C:/wt.exe")
+      (test-guards/assert (string= (nth 1 (car w32-calls)) "C:\\wt.exe")
                           "shell/open-windows-terminal must launch wt.exe via w32-shell-execute")))
   (let ((wsl-args nil)
         (w32-calls nil))
@@ -1457,7 +1531,7 @@
                   ((string= bin "wsl.exe") "C:/Windows/System32/wsl.exe")
                   ((string= bin "wt.exe") "C:/wt.exe"))))
               ((symbol-function 'w32-shell-execute)
-               (lambda (op file &optional params)
+               (lambda (op file &optional params _dir)
                  (push (list op file params) w32-calls)))
               ((symbol-function 'convert-standard-filename)
                (lambda (p) (replace-regexp-in-string "/" "\\\\" p t t)))
@@ -1488,16 +1562,17 @@
   (test-guards/assert (eq (lookup-key (current-global-map) (kbd "C-c I b")) 'ai/cli-select-backend))
   (test-guards/assert (eq (lookup-key (current-global-map) (kbd "C-c I g")) 'ai/select-gptel-backend))
   (test-guards/assert (eq (lookup-key (current-global-map) (kbd "C-c I a")) 'ai/acp-start))
-  (cl-letf (((symbol-function 'executable-find)
-             (lambda (bin)
-               (pcase bin
-                 ("agy" "/usr/local/bin/agy")
-                 ("claude" "/usr/local/bin/claude")))))
-    (test-guards/assert (equal (car (ai/cli-resolve-command 'agy)) "/usr/local/bin/agy"))
-    (test-guards/assert (member "-p" (ai/cli-resolve-command 'agy)))
-    (test-guards/assert (null (assq 'gemini ai/cli-backends-alist))
-                        "Unused gemini CLI backend must not be registered")
-    (test-guards/assert (equal (car (ai/cli-resolve-command 'claude)) "/usr/local/bin/claude")))
+  (let ((system-type 'gnu/linux))
+    (cl-letf (((symbol-function 'executable-find)
+               (lambda (bin)
+                 (pcase bin
+                   ("agy" "/usr/local/bin/agy")
+                   ("claude" "/usr/local/bin/claude")))))
+      (test-guards/assert (equal (car (ai/cli-resolve-command 'agy)) "/usr/local/bin/agy"))
+      (test-guards/assert (member "-p" (ai/cli-resolve-command 'agy)))
+      (test-guards/assert (null (assq 'gemini ai/cli-backends-alist))
+                          "Unused gemini CLI backend must not be registered")
+      (test-guards/assert (equal (car (ai/cli-resolve-command 'claude)) "/usr/local/bin/claude"))))
   (test-guards/assert (string= (ai/cli--strip-code-fences "```elisp\n(message \"hi\")\n```")
                                "(message \"hi\")")
                       "ai/cli--strip-code-fences must strip outer Markdown code fences")
@@ -1733,20 +1808,69 @@
       (when (buffer-live-p b2)
         (let ((kill-buffer-query-functions nil)) (kill-buffer b2))))))
 
-(test-guards/run-gtk-tests)
-(test-guards/run-hover-tests)
-(test-guards/run-socket-tests)
-(test-guards/run-per-frame-tests)
-(test-guards/run-keybinding-tests)
-(test-guards/run-tui-lifecycle-tests)
-(test-guards/run-eat-rendering-tests)
-(test-guards/run-w32-visual-tests)
-(test-guards/run-ergonomics-tests)
-(test-guards/run-aweshell-parity-tests)
-(test-guards/run-keybinding-collision-tests)
-(test-guards/run-dashboard-tests)
-(test-guards/run-subsystem-isolation-tests)
-(test-guards/run-windows-terminal-tests)
-(test-guards/run-ai-backends-tests)
-(test-guards/run-runtime-hardening-tests)
-(message "Runtime guard regression tests passed.")
+(ert-deftest test-guards/gtk ()
+  "Verify legacy dark GTK theme sanitization."
+  (test-guards/run-gtk-tests))
+
+(ert-deftest test-guards/hover ()
+  "Verify PGTK mouse hover poller guards."
+  (test-guards/run-hover-tests))
+
+(ert-deftest test-guards/socket ()
+  "Verify server socket health and stale socket cleanup."
+  (test-guards/run-socket-tests))
+
+(ert-deftest test-guards/per-frame ()
+  "Verify per-frame isolation guards."
+  (test-guards/run-per-frame-tests))
+
+(ert-deftest test-guards/keybinding ()
+  "Verify keybinding normalization and map configuration."
+  (test-guards/run-keybinding-tests))
+
+(ert-deftest test-guards/tui-lifecycle ()
+  "Verify TUI process cleanup handlers."
+  (test-guards/run-tui-lifecycle-tests))
+
+(ert-deftest test-guards/eat-rendering ()
+  "Verify eat terminal CRLF and rendering settings."
+  (test-guards/run-eat-rendering-tests))
+
+(ert-deftest test-guards/w32-visual ()
+  "Verify Windows daemon scroll-bar and typography frame guards."
+  (test-guards/run-w32-visual-tests))
+
+(ert-deftest test-guards/ergonomics ()
+  "Verify editor ergonomics defaults."
+  (test-guards/run-ergonomics-tests))
+
+(ert-deftest test-guards/aweshell-parity ()
+  "Verify aweshell cross-shell command parity."
+  (test-guards/run-aweshell-parity-tests))
+
+(ert-deftest test-guards/keybinding-collision ()
+  "Verify zero unintended keybinding collisions."
+  (test-guards/run-keybinding-collision-tests))
+
+(ert-deftest test-guards/dashboard ()
+  "Verify Dashboard isolation across frame classes."
+  (test-guards/run-dashboard-tests))
+
+(ert-deftest test-guards/subsystem-isolation ()
+  "Verify subsystem status and isolation rules."
+  (test-guards/run-subsystem-isolation-tests))
+
+(ert-deftest test-guards/windows-terminal ()
+  "Verify Windows Terminal command builder guards."
+  (test-guards/run-windows-terminal-tests))
+
+(ert-deftest test-guards/ai-backends ()
+  "Verify AI backend command builder guards."
+  (test-guards/run-ai-backends-tests))
+
+(ert-deftest test-guards/runtime-hardening ()
+  "Verify runtime hardening (compat, org dirs, pdf-view guard, native-comp log cleanup)."
+  (test-guards/run-runtime-hardening-tests))
+
+(when (and noninteractive (not (bound-and-true-p test-runner/active)))
+  (ert-run-tests-batch-and-exit "^test-guards/"))

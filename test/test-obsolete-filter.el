@@ -3,6 +3,7 @@
 ;;; Test: Obsolete Warning Filter Verification
 ;;; ----------------------------------------------------------------
 
+(require 'ert)
 (require 'bytecomp)
 (require 'macroexp)
 (require 'warnings)
@@ -20,8 +21,6 @@
     (push (apply #'format-message (car args) (cdr args)) test/captured-messages))
   (apply orig-fn args))
 
-(advice-add 'message :around #'test/capture-message)
-
 (unless (get 'when-let 'byte-obsolete-info)
   (make-obsolete 'when-let "use `when-let*' or `and-let*' instead." "31.1"))
 
@@ -31,7 +30,9 @@
 
 (defun test/run-obsolete-filter-suite ()
   "Execute verification tests for selective obsolescence warning filtering."
-  (let* ((temp-dir (make-temp-file "emacs-test-filter-" t))
+  (advice-add 'message :around #'test/capture-message)
+  (unwind-protect
+      (let* ((temp-dir (make-temp-file "emacs-test-filter-" t))
          (mock-dir (expand-file-name "var/lib/elpaca/builds/mock" temp-dir))
          (user-dir (expand-file-name "etc/editor" temp-dir))
          (mock-file (expand-file-name "mock.el" mock-dir))
@@ -130,6 +131,12 @@
               (when-let* ((wbuf (get-buffer "*Warnings*")))
                 (let ((kill-buffer-query-functions nil))
                   (kill-buffer wbuf))))))
-      (delete-directory temp-dir t))))
+      (delete-directory temp-dir t)))
+    (advice-remove 'message #'test/capture-message)))
 
-(test/run-obsolete-filter-suite)
+(ert-deftest test-obsolete-filter/suite ()
+  "Verify selective obsolescence, site-start.d, and native-compiler warning filtering."
+  (test/run-obsolete-filter-suite))
+
+(when (and noninteractive (not (bound-and-true-p test-runner/active)))
+  (ert-run-tests-batch-and-exit "^test-obsolete-filter/"))

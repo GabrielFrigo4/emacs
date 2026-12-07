@@ -1,15 +1,30 @@
 ;;; test-cp-org.el --- LeetCode Org notebook and multi-language runner tests -*- lexical-binding: t; -*-
 
+(require 'ert)
 (require 'cl-lib)
+(require 'org)
 
 (defvar cp/org-languages-alist)
+(defvar cp/org--ui-overlays)
+(defvar cp/org--last-status)
+(defvar cp/org-ui-mode)
 
 (declare-function cp--normalize-org-lang "etc/tools/cp")
 (declare-function cp--normalize-output "etc/tools/cp")
 (declare-function cp--org-extract-named-block "etc/tools/cp")
+(declare-function cp--org-extract-test-cases "etc/tools/cp")
 (declare-function cp--org-extract-solution "etc/tools/cp")
+(declare-function cp--org-solution-bounds "etc/tools/cp")
+(declare-function cp--org-strip-harness "etc/tools/cp")
 (declare-function cp/org "etc/tools/cp")
 (declare-function cp/org-run "etc/tools/cp")
+(declare-function cp/org-copy "etc/tools/cp")
+(declare-function cp/org-switch-language "etc/tools/cp")
+(declare-function cp/org-reset-solution "etc/tools/cp")
+(declare-function cp/org-clear-output "etc/tools/cp")
+(declare-function cp/org-add-case "etc/tools/cp")
+(declare-function cp/org-toggle-split "etc/tools/cp")
+(declare-function cp/org-ui-mode "etc/tools/cp")
 (declare-function cp/resolve-templates-dirs "etc/tools/cp")
 
 (defun test-cp/assert (cond-form &optional message)
@@ -17,75 +32,174 @@
   (unless cond-form
     (error "CP assertion failed%s" (if message (format ": %s" message) ""))))
 
-(defun test-cp/run ()
-  "Run comprehensive Org LeetCode and multi-language runner tests."
+(ert-deftest test-cp-org/language-normalization ()
+  "Verify alias normalization and `leetcode' alias binding."
   (dolist (pair '(("py" . "python") ("python3" . "python") ("c++" . "cpp")
                   ("cc" . "cpp") ("cxx" . "cpp") ("c" . "c") ("java" . "java")
                   ("rs" . "rust") ("go" . "go") ("golang" . "go")
                   ("hs" . "haskell") ("js" . "javascript") ("ts" . "typescript")
                   ("lua" . "lua")))
-    (test-cp/assert (string= (cp--normalize-org-lang (car pair)) (cdr pair))
-                    (format "Alias %s must normalize to %s" (car pair) (cdr pair))))
-  (test-cp/assert (null (cp--normalize-org-lang "brainfuck")))
-  (test-cp/assert (eq (indirect-function 'leetcode) (indirect-function 'cp/org)))
-  (test-cp/assert (string= (cp--normalize-output "1 2  \r\n3\t\r\n\n") "1 2\n3"))
+    (should (string= (cp--normalize-org-lang (car pair)) (cdr pair))))
+  (should-not (cp--normalize-org-lang "brainfuck"))
+  (should (eq (indirect-function 'leetcode) (indirect-function 'cp/org)))
+  (should (string= (cp--normalize-output "1 2  \r\n3\t\r\n\n") "1 2\n3")))
+
+(ert-deftest test-cp-org/block-extraction-and-harness-strip ()
+  "Verify named block extraction, multi-case discovery, and harness stripping."
   (with-temp-buffer
     (insert "#+TITLE: Sample\n* Entrada\n#+NAME: input\n#+begin_example\n10 20\n#+end_example\n"
             "* Saída Esperada\n#+NAME: expected\n#+begin_example\n30\n#+end_example\n"
             "* Solução\n#+begin_src rust\nfn main() {}\n#+end_src\n")
-    (test-cp/assert (string= (cp--org-extract-named-block "input") "10 20"))
-    (test-cp/assert (string= (cp--org-extract-named-block "expected") "30"))
-    (let ((sol (cp--org-extract-solution)))
-      (test-cp/assert (string= (car sol) "rust"))
-      (test-cp/assert (string-match-p "fn main" (cdr sol)))))
-  (when (or (executable-find "python3") (executable-find "python"))
-    (unwind-protect
-        (progn
-          (cl-letf ((global-display-line-numbers-mode nil))
-            (cp/org "python"))
-          (with-current-buffer "*cp-org*"
+    (should (string= (cp--org-extract-named-block "input") "10 20"))
+    (should (string= (cp--org-extract-named-block "expected") "30"))
+    (let ((sol (cp--org-extract-solution))
+          (bounds (cp--org-solution-bounds)))
+      (should (string= (car sol) "rust"))
+      (should (string-match-p "fn main" (cdr sol)))
+      (should (string= (plist-get bounds :lang) "rust"))))
+  (let ((cpp-clean (cp--org-strip-harness
+                    "cpp"
+                    "#include <iostream>\nclass Solution {\npublic:\n    int add(int a, int b) { return a + b; }\n};\nint main() {\n    Solution s;\n    return 0;\n}")))
+    (should (string-match-p "class Solution" cpp-clean))
+    (should-not (string-match-p "int main" cpp-clean))
+    (should-not (string-match-p "#include" cpp-clean)))
+  (let ((py-clean (cp--org-strip-harness
+                   "python"
+                   "class Solution:\n    def solve(self):\n        return 1\n\nif __name__ == '__main__':\n    print(1)\n")))
+    (should (string-match-p "class Solution" py-clean))
+    (should-not (string-match-p "__main__" py-clean)))
+  (let ((java-clean (cp--org-strip-harness
+                     "java"
+                     "import java.util.*;\nclass Solution {\n    public int f() { return 1; }\n}\npublic class Main {\n    public static void main(String[] args) {}\n}")))
+    (should (string-match-p "class Solution" java-clean))
+    (should-not (string-match-p "class Main" java-clean)))
+  (let ((go-clean (cp--org-strip-harness
+                   "go"
+                   "package main\nfunc twoSum() {}\nfunc main() {\n    twoSum()\n}\n")))
+    (should (string-match-p "func twoSum" go-clean))
+    (should-not (string-match-p "package main" go-clean))
+    (should-not (string-match-p "func main" go-clean))))
+
+(ert-deftest test-cp-org/python-run-ac-wa-re ()
+  "Verify Python AC, WA, and RE verdicts in `*cp-org*'."
+  (skip-unless (or (executable-find "python3") (executable-find "python")))
+  (unwind-protect
+      (progn
+        (cl-letf ((global-display-line-numbers-mode nil))
+          (cp/org "python"))
+        (with-current-buffer "*cp-org*"
+          (erase-buffer)
+          (insert "#+TITLE: Sum\n* Entrada\n#+NAME: input\n#+begin_example\n7 8\n#+end_example\n"
+                  "* Saída Esperada\n#+NAME: expected\n#+begin_example\n15\n#+end_example\n"
+                  "* Solução\n#+begin_src python\nimport sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n#+end_src\n")
+          (let ((ac (cp/org-run)))
+            (should (eq (plist-get ac :status) 'ac))
+            (should (string= (plist-get ac :lang) "python"))
+            (should (string-match-p "AC (Accepted)" (buffer-string))))
+          (goto-char (point-min))
+          (search-forward "print(a + b)")
+          (replace-match "print(a - b)")
+          (let ((wa (cp/org-run)))
+            (should (eq (plist-get wa :status) 'wa))
+            (should (string-match-p "Esperado:" (buffer-string))))
+          (goto-char (point-min))
+          (search-forward "print(a - b)")
+          (replace-match "raise ValueError('bad')")
+          (let ((re (cp/org-run)))
+            (should (eq (plist-get re :status) 're)))))
+    (when-let* ((cb (get-buffer "*cp-org*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer cb)))))
+
+(ert-deftest test-cp-org/cpp-run-ac-ce ()
+  "Verify C++ AC and CE verdicts in `*cp-org*'."
+  (skip-unless (or (executable-find "g++") (executable-find "clang++")))
+  (unwind-protect
+      (progn
+        (cl-letf ((global-display-line-numbers-mode nil))
+          (cp/org "cpp"))
+        (with-current-buffer "*cp-org*"
+          (erase-buffer)
+          (insert "#+TITLE: Cpp\n* Entrada\n#+NAME: input\n#+begin_example\n4 9\n#+end_example\n"
+                  "* Saída Esperada\n#+NAME: expected\n#+begin_example\n13\n#+end_example\n"
+                  "* Solução\n#+begin_src cpp\n#include <iostream>\nint main(){int a,b;if(std::cin>>a>>b)std::cout<<(a+b)<<\"\\n\";}\n#+end_src\n")
+          (let ((ac (cp/org-run)))
+            (should (eq (plist-get ac :status) 'ac)))
+          (goto-char (point-min))
+          (search-forward "std::cout<<(a+b)")
+          (replace-match "broken_syntax(")
+          (let ((ce (cp/org-run)))
+            (should (eq (plist-get ce :status) 'ce)))))
+    (when-let* ((cb (get-buffer "*cp-org*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer cb)))))
+
+(ert-deftest test-cp-org/ui-mode-and-actions ()
+  "Verify virtual overlay toolbar, `header-line-format', copy, add-case, lang, reset, clear, and `cp:' links."
+  (skip-unless (or (executable-find "python3") (executable-find "python")))
+  (unwind-protect
+      (progn
+        (cl-letf ((global-display-line-numbers-mode nil)
+                  ((symbol-function 'switch-to-buffer) #'ignore))
+          (cp/org "python"))
+        (with-current-buffer "*cp-org*"
+          (should cp/org-ui-mode)
+          (should header-line-format)
+          (should (cl-some (lambda (ov) (overlay-get ov 'cp-org-ui))
+                           (overlays-in (point-min) (point-max))))
+          (should (org-link-get-parameter "cp" :follow))
+          (let ((interprogram-cut-function #'ignore)
+                (interprogram-paste-function nil)
+                (kill-ring nil))
             (erase-buffer)
-            (insert "#+TITLE: Sum\n* Entrada\n#+NAME: input\n#+begin_example\n7 8\n#+end_example\n"
-                    "* Saída Esperada\n#+NAME: expected\n#+begin_example\n15\n#+end_example\n"
-                    "* Solução\n#+begin_src python\nimport sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n#+end_src\n")
-            (let ((ac (cp/org-run)))
-              (test-cp/assert (eq (plist-get ac :status) 'ac))
-              (test-cp/assert (string= (plist-get ac :lang) "python"))
-              (test-cp/assert (string-match-p "AC (Accepted)" (buffer-string))))
+            (insert "#+TITLE: Multi\n* Entrada\n#+NAME: input-1\n#+begin_example\n2 3\n#+end_example\n"
+                    "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n5\n#+end_example\n"
+                    "* Solução\n#+begin_src python\nimport sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n#+end_src\n"
+                    "* Saída Obtida\n")
+            (cp/org-add-case)
+            (should (= (length (cp--org-extract-test-cases)) 2))
+            (goto-char (point-min))
+            (search-forward "#+NAME: input-2\n#+begin_example\n")
+            (insert "10 20")
+            (goto-char (point-min))
+            (search-forward "#+NAME: expected-2\n#+begin_example\n")
+            (insert "30")
+            (let ((res-all (cp/org-run)))
+              (should (eq (plist-get res-all :status) 'ac))
+              (should (= (plist-get res-all :passed) 2))
+              (should (= (plist-get res-all :total) 2)))
             (goto-char (point-min))
             (search-forward "print(a + b)")
-            (replace-match "print(a - b)")
-            (let ((wa (cp/org-run)))
-              (test-cp/assert (eq (plist-get wa :status) 'wa))
-              (test-cp/assert (string-match-p "Esperado:" (buffer-string))))
-            (goto-char (point-min))
-            (search-forward "print(a - b)")
-            (replace-match "raise ValueError('bad')")
-            (let ((re (cp/org-run)))
-              (test-cp/assert (eq (plist-get re :status) 're)))))
-      (when-let* ((cb (get-buffer "*cp-org*")))
-        (let ((kill-buffer-query-functions nil))
-          (kill-buffer cb)))))
-  (when (or (executable-find "g++") (executable-find "clang++"))
-    (unwind-protect
-        (progn
-          (cl-letf ((global-display-line-numbers-mode nil))
-            (cp/org "cpp"))
-          (with-current-buffer "*cp-org*"
-            (erase-buffer)
-            (insert "#+TITLE: Cpp\n* Entrada\n#+NAME: input\n#+begin_example\n4 9\n#+end_example\n"
-                    "* Saída Esperada\n#+NAME: expected\n#+begin_example\n13\n#+end_example\n"
-                    "* Solução\n#+begin_src cpp\n#include <iostream>\nint main(){int a,b;if(std::cin>>a>>b)std::cout<<(a+b)<<\"\\n\";}\n#+end_src\n")
-            (let ((ac (cp/org-run)))
-              (test-cp/assert (eq (plist-get ac :status) 'ac)))
-            (goto-char (point-min))
-            (search-forward "std::cout<<(a+b)")
-            (replace-match "broken_syntax(")
-            (let ((ce (cp/org-run)))
-              (test-cp/assert (eq (plist-get ce :status) 'ce)))))
-      (when-let* ((cb (get-buffer "*cp-org*")))
-        (let ((kill-buffer-query-functions nil))
-          (kill-buffer cb)))))
+            (replace-match "print(a * b)")
+            (let ((res-wa (cp/org-run)))
+              (should (eq (plist-get res-wa :status) 'wa)))
+            (let ((copied (cp/org-copy nil)))
+              (should (string-match-p "print" copied))
+              (should (string= (current-kill 0) copied)))
+            (let ((stripped (cp--org-strip-harness
+                             "python"
+                             "class Solution:\n    def x(self): return 1\nif __name__ == '__main__':\n    pass\n")))
+              (should (string-match-p "class Solution" stripped))
+              (should-not (string-match-p "__main__" stripped)))
+            (cp/org-clear-output)
+            (should (string-match-p "\\* Saída Obtida" (buffer-string)))
+            (cp/org-switch-language "cpp")
+            (should (string= (car (cp--org-extract-solution)) "cpp"))
+            (goto-char (plist-get (cp--org-solution-bounds) :code-beg))
+            (insert "// modified\n")
+            (cp/org-reset-solution)
+            (should-not (string-match-p "// modified" (cdr (cp--org-extract-solution))))
+            (cp/org-ui-mode -1)
+            (should-not cp/org-ui-mode)
+            (should-not header-line-format)
+            (should-not (cl-some (lambda (ov) (overlay-get ov 'cp-org-ui))
+                                 (overlays-in (point-min) (point-max)))))))
+    (when-let* ((cb (get-buffer "*cp-org*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer cb)))))
+
+(ert-deftest test-cp-org/preserve-existing-and-negative ()
+  "Verify overwrite decline preservation and missing block error handling."
   (unwind-protect
       (progn
         (with-current-buffer (get-buffer-create "*cp-org*")
@@ -97,11 +211,17 @@
                   (global-display-line-numbers-mode nil))
           (cp/org "python"))
         (with-current-buffer "*cp-org*"
-          (test-cp/assert (string= (buffer-string) "EXISTING_SOLUTION")
-                          "cp/org must preserve existing content when overwrite is declined")))
+          (should (string= (buffer-string) "EXISTING_SOLUTION"))))
     (when-let* ((cb (get-buffer "*cp-org*")))
       (let ((kill-buffer-query-functions nil))
         (kill-buffer cb))))
+  (with-temp-buffer
+    (insert "#+TITLE: Empty\n* Entrada\n")
+    (should-error (cp/org-run))
+    (should-error (cp/org-copy))))
+
+(ert-deftest test-cp-org/templates-dir-resolution ()
+  "Verify CP template directory discovery via WORKSPACE_DIR."
   (let* ((tmp (make-temp-file "emacs-cp-dirs-" t))
          (ws-m (expand-file-name "Training/Marathon" tmp)))
     (unwind-protect
@@ -110,9 +230,13 @@
           (let ((process-environment (cl-list* (format "WORKSPACE_DIR=%s" tmp)
                                                "CP_TEMPLATES_DIR="
                                                process-environment)))
-            (test-cp/assert (member (directory-file-name ws-m)
-                                    (mapcar #'directory-file-name (cp/resolve-templates-dirs))))))
+            (should (member (directory-file-name ws-m)
+                            (mapcar #'directory-file-name (cp/resolve-templates-dirs))))))
       (ignore-errors (delete-directory tmp t)))))
 
-(test-cp/run)
-(message "LeetCode/CP Org suite passed.")
+(defun test-cp/run ()
+  "Legacy entry point delegating to ERT suite for `cp-org'."
+  (ert-run-tests-batch "^test-cp-org/"))
+
+(when (and noninteractive (not (bound-and-true-p test-runner/active)))
+  (ert-run-tests-batch-and-exit "^test-cp-org/"))

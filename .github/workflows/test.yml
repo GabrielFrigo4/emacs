@@ -12,10 +12,11 @@ concurrency:
 
 env:
     FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+    EMACS_OFFLINE_TEST: "1"
 
 jobs:
-    validate:
-        name: 🔍 Emacs Configuration Validation
+    linux:
+        name: 🐧 Linux (Ubuntu) Matrix
         runs-on: ubuntu-latest
         steps:
             - name: Checkout Code
@@ -28,5 +29,140 @@ jobs:
               with:
                   version: 30.1
 
-            - name: Run Emacs Test Suite (make test)
-              run: make test
+            - name: Run Offline Lint, ERT Suite & Daemon Smoke
+              run: |
+                  make test
+                  make test-daemon
+
+    macos:
+        name: 🍎 macOS (Darwin) Matrix
+        runs-on: macos-latest
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v7
+              with:
+                  submodules: recursive
+
+            - name: Install GNU Emacs 30+
+              uses: purcell/setup-emacs@master
+              with:
+                  version: 30.1
+
+            - name: Run Offline Lint, ERT Suite & Daemon Smoke
+              run: |
+                  make test
+                  make test-daemon
+
+    windows:
+        name: 🪟 Windows (MSYS2 UCRT64) Matrix
+        runs-on: windows-latest
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v7
+              with:
+                  submodules: recursive
+
+            - name: Setup MSYS2 & Emacs
+              uses: msys2/setup-msys2@v2
+              with:
+                  msystem: UCRT64
+                  update: true
+                  install: mingw-w64-ucrt-x86_64-emacs mingw-w64-ucrt-x86_64-python git make
+
+            - name: Run Offline Lint & ERT Suite
+              shell: msys2 {0}
+              run: |
+                  EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
+                  EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
+
+            - name: Run Windows --fg-daemon Live Smoke Test
+              shell: pwsh
+              run: |
+                  $ErrorActionPreference = "Stop"
+                  Remove-Item Env:TERM -ErrorAction SilentlyContinue
+                  $env:EMACS_OFFLINE_TEST = "1"
+                  $emacs = "C:\msys64\ucrt64\bin\emacs.exe"
+                  $client = "C:\msys64\ucrt64\bin\emacsclient.exe"
+                  $proc = Start-Process -FilePath $emacs -ArgumentList @("-Q", "--fg-daemon=ci-w32", "-l", "early-init.el", "-l", "init.el") -WindowStyle Hidden -PassThru
+                  try {
+                      $ready = $false
+                      for ($i = 0; $i -lt 60; $i++) {
+                          Start-Sleep -Milliseconds 250
+                          $res = & $client -s "ci-w32" --eval "(if emacs/init-has-errors 'ERR 'OK)" 2>$null
+                          if ($LASTEXITCODE -eq 0 -and "$res".Trim() -eq "OK") { $ready = $true; break }
+                      }
+                      if (-not $ready) { throw "Windows --fg-daemon smoke failed to become ready" }
+                      & $client -s "ci-w32" --eval "(kill-emacs)" 2>$null
+                  } finally {
+                      if ($proc -and -not $proc.HasExited) { $proc.Kill() }
+                      Remove-Item Env:EMACS_OFFLINE_TEST -ErrorAction SilentlyContinue
+                  }
+
+    freebsd:
+        name: 😈 FreeBSD (15.x) Matrix
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v7
+              with:
+                  submodules: recursive
+
+            - name: Refresh APT Package Index
+              run: sudo apt update
+
+            - name: Run Offline Emacs Validation in FreeBSD
+              uses: vmactions/freebsd-vm@v1
+              with:
+                  release: "15"
+                  usesh: true
+                  envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
+                  run: |
+                      pkg install -y emacs-nox python3 gmake
+                      EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
+                      EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
+
+    openbsd:
+        name: 🐡 OpenBSD (7.x) Matrix
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v7
+              with:
+                  submodules: recursive
+
+            - name: Refresh APT Package Index
+              run: sudo apt update
+
+            - name: Run Offline Emacs Validation in OpenBSD
+              uses: vmactions/openbsd-vm@v1
+              with:
+                  usesh: true
+                  envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
+                  run: |
+                      pkg_add -I emacs-no_x11 python3
+                      EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
+                      EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
+
+    netbsd:
+        name: 🚩 NetBSD (11.x) Matrix
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v7
+              with:
+                  submodules: recursive
+
+            - name: Refresh APT Package Index
+              run: sudo apt update
+
+            - name: Run Offline Emacs Validation in NetBSD
+              uses: vmactions/netbsd-vm@v1
+              with:
+                  usesh: true
+                  envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
+                  run: |
+                      export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
+                      pkgin -y update || true
+                      pkgin -y install emacs-nox || pkgin -y install emacs || true
+                      EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
+                      EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el

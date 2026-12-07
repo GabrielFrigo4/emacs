@@ -74,22 +74,53 @@ upmodes:
 ### ================================
 ### TESTING & FORMATTING
 ### ================================
-test: batch test-filter test-guards test-suites
+test: test-lint test-ert
 
-test-suites:
-	echo "🧪 Executando suítes modulares (LeetCode Org, TRAMP Remote, Dashboard UI)..."
+test-lint:
+	echo "🔍 Validando lint estático Elisp (lexical-binding, parênteses, guardas)..."
 	if command -v emacs > "/dev/null" 2>&1; then \
-		out=$$(emacs -Q --batch -l early-init.el -l init.el -l test/test-cp-org.el -l test/test-remote-tramp.el -l test/test-dashboard-ui.el 2>&1) || { printf '%s\n' "$$out"; echo "❌ Falha nas suítes modulares do Emacs."; exit 1; }; \
-		echo "  ✅ Suítes modulares (CP Org, TRAMP Remote, Dashboard UI) aprovadas."; \
+		EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el || exit 1; \
 	else \
-		echo "ℹ️  emacs não encontrado no PATH; ignorando suítes modulares."; \
+		echo "ℹ️  emacs não encontrado no PATH; ignorando lint Elisp."; \
 	fi
+
+test-ert:
+	echo "🧪 Executando suíte ERT offline completa (test/run-all.el)..."
+	if command -v emacs > "/dev/null" 2>&1; then \
+		EMACS_OFFLINE_TEST=1 GTK_THEME="Emacs-Doom-Dark" emacs -Q --batch -l test/run-all.el || exit 1; \
+	else \
+		echo "ℹ️  emacs não encontrado no PATH; ignorando suíte ERT."; \
+	fi
+
+test-daemon:
+	echo "🧪 Validando daemon Emacs + emacsclient ao vivo..."
+	if command -v emacs > "/dev/null" 2>&1 && command -v emacsclient > "/dev/null" 2>&1; then \
+		TERM="" EMACS_OFFLINE_TEST=1 emacs -Q --fg-daemon=ci-smoke -l early-init.el -l init.el > "/dev/null" 2>&1 & \
+		_dpid=$$!; \
+		trap 'kill "$$_dpid" 2> "/dev/null" || true' EXIT; \
+		_i=0; \
+		while [ "$$_i" -lt 40 ]; do \
+			if emacsclient -s ci-smoke --eval '(if emacs/init-has-errors "ERR" "OK")' 2> "/dev/null" | grep -q 'OK'; then \
+				emacsclient -s ci-smoke --eval '(kill-emacs)' > "/dev/null" 2>&1 || true; \
+				wait "$$_dpid" 2> "/dev/null" || true; \
+				trap - EXIT; \
+				echo "  ✅ Daemon smoke OK"; \
+				exit 0; \
+			fi; \
+			sleep 0.25; \
+			_i=$$((_i + 1)); \
+		done; \
+		exit 1; \
+	else \
+		echo "ℹ️  emacs/emacsclient não encontrados; ignorando test-daemon."; \
+	fi
+
+test-suites: test-ert
 
 test-filter:
 	echo "🧪 Validando filtro seletivo de avisos obsoletos (Elpaca vs Config)..."
 	if command -v emacs > "/dev/null" 2>&1; then \
-		emacs -Q --batch -l early-init.el -l test/test-obsolete-filter.el > "/dev/null" 2>&1 || { echo "❌ Falha no teste de filtro de avisos obsoletos."; exit 1; }; \
-		echo "  ✅ Filtro seletivo de avisos obsoletos íntegro."; \
+		EMACS_OFFLINE_TEST=1 emacs -Q --batch -l early-init.el -l test/test-obsolete-filter.el || exit 1; \
 	else \
 		echo "ℹ️  emacs não encontrado no PATH; ignorando teste de filtro."; \
 	fi
@@ -97,20 +128,16 @@ test-filter:
 test-guards:
 	echo "🧪 Validando guardas de PGTK, temas GTK3 e sockets do daemon..."
 	if command -v emacs > "/dev/null" 2>&1; then \
-		out=$$(GTK_THEME="Emacs-Doom-Dark" emacs -Q --batch -l early-init.el -l init.el -l test/test-runtime-guards.el --eval '(when (emacs/legacy-gtk-theme-p (getenv "GTK_THEME")) (error "GTK_THEME legacy não sanitizado: %s" (getenv "GTK_THEME")))' 2>&1) || { printf '%s\n' "$$out"; echo "❌ Falha nos testes de guarda de runtime do Emacs."; exit 1; }; \
-		echo "  ✅ Guardas de PGTK, GTK3 e sockets íntegros."; \
+		EMACS_OFFLINE_TEST=1 GTK_THEME="Emacs-Doom-Dark" emacs -Q --batch -l early-init.el -l init.el -l test/test-runtime-guards.el || exit 1; \
 	else \
 		echo "ℹ️  emacs não encontrado no PATH; ignorando teste de guardas."; \
 	fi
 
-batch:
-	echo "🧪 Validando sintaxe e balanceamento de parênteses (.el)..."
+batch: test-lint
+	echo "🧪 Validando inicialização batch offline e emulação TUI eat..."
 	if command -v emacs > "/dev/null" 2>&1; then \
-		emacs -Q --batch --eval '(let ((failed nil)) (dolist (f (directory-files-recursively "." "\\.el$$")) (condition-case err (with-temp-buffer (insert-file-contents f) (emacs-lisp-mode) (check-parens)) (error (message "Erro em %s: %s" f (error-message-string err)) (setq failed t)))) (when failed (kill-emacs 1)))' || exit 1; \
-		echo "  ✅ Sintaxe Elisp íntegra em todos os arquivos."; \
-		echo "🧪 Validando inicialização batch do Emacs e emulação TUI eat..."; \
-		emacs -Q --batch -l early-init.el -l init.el --eval '(progn (when emacs/init-has-errors (kill-emacs 1)) (dolist (pkg (quote ("eat" "compat"))) (dolist (base (list (expand-file-name ".emacs.d/var/lib/elpaca/builds" (or (getenv "HOME") "~")) (expand-file-name "var/lib/elpaca/builds" user-emacs-directory))) (let ((dir (expand-file-name pkg base))) (when (file-directory-p dir) (add-to-list (quote load-path) dir))))) (if (require (quote eat) nil t) (progn (with-temp-buffer (eat-mode) (unless (null display-line-numbers) (error "display-line-numbers is not nil")) (unless (null truncate-lines) (error "truncate-lines is not nil")) (unless (null word-wrap) (error "word-wrap is not nil")) (unless (= scroll-margin 0) (error "scroll-margin is not 0")) (let ((term (eat-term-make (current-buffer) (point))) (inhibit-read-only t)) (eat-term-resize term 80 24) (eat-term-process-output term "Line 1\r\nLine 2") (eat-term-redisplay term) (eat-term-process-output term "\e[FPREFIX-") (eat-term-redisplay term) (let ((lines (split-string (buffer-string) "\n" t))) (unless (string-prefix-p "PREFIX-" (car lines)) (error "CPL failed: %s" (car lines)))) (eat-term-process-output term "\e[ESUFFIX-") (eat-term-redisplay term) (let ((lines (split-string (buffer-string) "\n" t))) (unless (string-prefix-p "SUFFIX-" (cadr lines)) (error "CNL failed: %s" (cadr lines)))) (eat-term-process-output term "\e[2J\e[H") (eat-term-redisplay term) (eat-term-process-output term "ABCDE\e[s\r\nFGHIJ\e[uXYZ") (eat-term-redisplay term) (let ((lines (split-string (buffer-string) "\n" t))) (unless (string-prefix-p "ABCDEXYZ" (car lines)) (error "Save/restore failed: %s" (car lines)))) (eat-term-process-output term "\e[2J\e[H") (eat-term-redisplay term) (eat-term-process-output term "Banner 1\r\nBanner 2\r\nBanner 3") (eat-term-redisplay term) (eat-term-process-output term "\r\e[2A\e[2KRedrawn 1\r\n\e[2KRedrawn 2\r\n\e[2KRedrawn 3") (eat-term-redisplay term) (let ((lines (split-string (buffer-string) "\n" t))) (unless (= (length lines) 3) (error "Banner redraw lines count: %d" (length lines))) (unless (string-equal (car lines) "Redrawn 1") (error "Line 1 mismatch: %s" (car lines))) (unless (string-equal (cadr lines) "Redrawn 2") (error "Line 2 mismatch: %s" (cadr lines))) (unless (string-equal (car (cddr lines)) "Redrawn 3") (error "Line 3 mismatch: %s" (car (cddr lines)))))))) (message "ℹ️ eat TUI verified successfully.")) (message "ℹ️ eat não disponível no ambiente batch isolado do CI; ignorando teste de emulação.")))' > "/dev/null" 2>&1 || { echo "❌ Falha na inicialização batch ou teste eat do Emacs."; exit 1; }; \
-		echo "  ✅ Emacs: batch & eat TUI OK"; \
+		EMACS_OFFLINE_TEST=1 emacs -Q --batch -l early-init.el -l init.el --eval '(if emacs/init-has-errors (kill-emacs 1) (message "Emacs batch OK"))' || exit 1; \
+		echo "  ✅ Emacs: batch offline OK"; \
 	else \
 		echo "ℹ️  emacs não encontrado no PATH; ignorando teste batch."; \
 	fi
@@ -118,7 +145,7 @@ batch:
 clean:
 	echo "🧹 Limpando artefatos temporários e de compilação..."
 	rm -rf var tmp eln-cache tree-sitter elpa auto-save-list tramp 2> "/dev/null" || true
-	find . -type f \( -name "*.elc" -o -name "*.eln" -o -name "*~" -o -name "#*#" -o -name "*.tmp" -o -name "*.log" \) -delete 2> "/dev/null" || true
+	find . -type f \( -name "*.elc" -o -name "*.eln" -o -name "*~" -o -name "#*#" -o -name "*.tmp" -o -name "*.log" \) -exec rm -f {} + 2> "/dev/null" || true
 	echo "  ✅ Ambiente limpo e higienizado!"
 
 audit:

@@ -1,5 +1,6 @@
 ;;; test-dashboard-ui.el --- Dashboard icons, spacing, Manual and XDG Org tests -*- lexical-binding: t; -*-
 
+(require 'ert)
 (require 'cl-lib)
 
 (defvar typography/symbol-fonts)
@@ -127,5 +128,9 @@
         (test-ui/assert ensured "Agenda button must ensure org suite directories before dispatch")
         (test-ui/assert (string= agenda-arg "d") "Agenda button must open custom command \"d\"")))))
 
-(test-ui/run)
-(message "Dashboard UI, Manual and Local Org suite passed.")
+(ert-deftest test-dashboard-ui/suite ()
+  "Verify Dashboard icon alignment, manual resolution cascade, and XDG Org suite."
+  (test-ui/run))
+
+(when (and noninteractive (not (bound-and-true-p test-runner/active)))
+  (ert-run-tests-batch-and-exit "^test-dashboard-ui/"))

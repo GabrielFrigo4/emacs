@@ -1,5 +1,6 @@
 ;;; test-remote-tramp.el --- TRAMP Remote Vault, Bhyve LX and WSL tests -*- lexical-binding: t; -*-
 
+(require 'ert)
 (require 'cl-lib)
 (require 'tramp)
 
@@ -140,5 +141,9 @@
                 (test-remote/assert (assoc "[WSL] Fedora" targets))))))
       (ignore-errors (delete-directory tmp-root t)))))
 
-(test-remote/run)
-(message "TRAMP Remote suite passed.")
+(ert-deftest test-remote-tramp/suite ()
+  "Verify Vault env parsing, SSH 0600 permissions, TRAMP registration, and WSL targets."
+  (test-remote/run))
+
+(when (and noninteractive (not (bound-and-true-p test-runner/active)))
+  (ert-run-tests-batch-and-exit "^test-remote-tramp/"))
