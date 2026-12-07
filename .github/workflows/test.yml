@@ -139,7 +139,8 @@ jobs:
                   usesh: true
                   envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
                   run: |
-                      pkg_add -I emacs-no_x11 python3
+                      pkg_add -I emacs--no_x11
+                      pkg_add -I python%3 || true
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
 
@@ -162,7 +163,9 @@ jobs:
                   envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
                   run: |
                       export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
-                      pkgin -y update || true
-                      pkgin -y install emacs-nox || pkgin -y install emacs || true
+                      _arch="$(uname -m)"
+                      _rel="$(uname -r | cut -d. -f1,2)"
+                      export PKG_PATH="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All"
+                      pkg_add emacs-nox11 || pkg_add emacs30-nox11 || pkg_add emacs29-nox11 || pkg_add emacs
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
