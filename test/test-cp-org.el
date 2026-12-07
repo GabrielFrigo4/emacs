@@ -14,6 +14,8 @@
 (defvar contest-src-edit-mode)
 (defvar contest-src-edit-mode-map)
 (defvar contest/timeout-seconds)
+(defvar contest/default-language)
+(defvar contest/auto-template)
 (defvar org-src-tab-acts-natively)
 (defvar org-edit-src-content-indentation)
 (defvar org-src-window-setup)
@@ -413,6 +415,112 @@
             (should (member (directory-file-name ws-m)
                             (mapcar #'directory-file-name (cp/resolve-templates-dirs))))))
       (ignore-errors (delete-directory tmp t)))))
+
+(ert-deftest test-cp-org/file-activation-and-auto-template ()
+  "Verify short extensions, `#+CONTEST: t', empty file scaffold, and no heuristic."
+  (dolist (sample '("a.contest.org" "a.cp.org" "a.contest" "a.cp"))
+    (let ((matched nil))
+      (dolist (pair auto-mode-alist)
+        (when (and (null matched)
+                   (stringp (car pair))
+                   (string-match-p (car pair) sample))
+          (setq matched (cdr pair))))
+      (should (eq matched 'contest-mode))))
+  (let* ((tmp-dir (make-temp-file "emacs-contest-files-" t))
+         (cp-file (expand-file-name "two-sum.cp" tmp-dir))
+         (org-contest (expand-file-name "explicit.org" tmp-dir))
+         (org-plain (expand-file-name "regular-notes.org" tmp-dir))
+         (cp-buf nil)
+         (org-c-buf nil)
+         (org-p-buf nil))
+    (unwind-protect
+        (cl-letf ((global-display-line-numbers-mode nil))
+          (setq cp-buf (find-file-noselect cp-file))
+          (with-current-buffer cp-buf
+            (should (derived-mode-p 'contest-mode))
+            (should-not (buffer-modified-p))
+            (should (string-match-p "^#\\+TITLE: two-sum$" (buffer-string)))
+            (should (string-match-p "^#\\+CONTEST: t$" (buffer-string)))
+            (should (string= (car (cp--org-extract-solution)) "python")))
+          (with-temp-file org-contest
+            (insert "#+TITLE: CF 1920A\n#+CONTEST: t\n\n* Solução\n#+begin_src python\nprint(1)\n#+end_src\n"))
+          (setq org-c-buf (find-file-noselect org-contest))
+          (with-current-buffer org-c-buf
+            (should (derived-mode-p 'contest-mode)))
+          (with-temp-file org-plain
+            (insert "#+TITLE: Notas\n* Solução\n#+NAME: input-1\n#+begin_example\n1\n#+end_example\n"))
+          (setq org-p-buf (find-file-noselect org-plain))
+          (with-current-buffer org-p-buf
+            (should (derived-mode-p 'org-mode))
+            (should-not (derived-mode-p 'contest-mode))
+            (should-not cp/org-ui-mode)))
+      (dolist (b (list cp-buf org-c-buf org-p-buf))
+        (when (and b (buffer-live-p b))
+          (let ((kill-buffer-query-functions nil))
+            (kill-buffer b))))
+      (ignore-errors (delete-directory tmp-dir t)))))
+
+(ert-deftest test-cp-org/edge-cases-and-canonical-order ()
+  "Verify empty-buffer safety and canonical section order on auto-heal."
+  (with-temp-buffer
+    (contest-mode)
+    (should (zerop (buffer-size)))
+    (contest-clear-output)
+    (should (zerop (buffer-size)))
+    (contest-switch-language "python")
+    (should (string= (car (cp--org-extract-solution)) "python"))
+    (should (string-match-p "^#\\+CONTEST: t$" (buffer-string))))
+  (with-temp-buffer
+    (contest-mode)
+    (insert "* Enunciado\n\n* Saída Obtida\n")
+    (contest-add-case)
+    (contest-switch-language "cpp")
+    (let ((text (buffer-string))
+          (p-enun nil)
+          (p-ent nil)
+          (p-exp nil)
+          (p-sol nil)
+          (p-out nil))
+      (setq p-enun (string-match "^\\* Enunciado$" text)
+            p-ent  (string-match "^\\* Entrada$" text)
+            p-exp  (string-match "^\\* Saída Esperada$" text)
+            p-sol  (string-match "^\\* Solução$" text)
+            p-out  (string-match "^\\* Saída Obtida$" text))
+      (should (and p-enun p-ent p-exp p-sol p-out))
+      (should (< p-enun p-ent p-exp p-sol p-out))
+      (should-not (string-match-p "\n\n\n" text)))))
+
+(ert-deftest test-cp-org/stderr-debug-isolation ()
+  "Verify stderr debug output never pollutes AC/WA judge and `-DLOCAL' works."
+  (skip-unless (or (executable-find "python3") (executable-find "python")))
+  (unwind-protect
+      (progn
+        (cl-letf ((global-display-line-numbers-mode nil))
+          (contest "python"))
+        (with-current-buffer "*contest*"
+          (erase-buffer)
+          (insert "#+TITLE: Stderr\n#+CONTEST: t\n* Entrada\n#+NAME: input-1\n#+begin_example\n42\n#+end_example\n\n"
+                  "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n42\n#+end_example\n\n"
+                  "* Solução\n#+begin_src python\nimport sys\nv = sys.stdin.read().strip()\nprint(f'dbg: x={v}', file=sys.stderr)\nprint(v)\n#+end_src\n\n"
+                  "* Saída Obtida\n")
+          (let ((res (contest-run)))
+            (should (eq (plist-get res :status) 'ac))
+            (should (string-match-p "dbg: x=42" (plist-get res :stderr)))
+            (should (string-match-p "Debug (stderr):" (buffer-string)))))
+        (when (or (executable-find "g++") (executable-find "clang++"))
+          (with-current-buffer "*contest*"
+            (erase-buffer)
+            (insert "#+TITLE: CppDbg\n#+CONTEST: t\n* Entrada\n#+NAME: input-1\n#+begin_example\n1\n#+end_example\n\n"
+                    "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n99\n#+end_example\n\n"
+                    "* Solução\n#+begin_src cpp\n#include <iostream>\nint main(){\n#ifdef LOCAL\n    std::cerr << \"dbg_cpp\\n\";\n#endif\n    std::cout << 99 << \"\\n\";\n}\n#+end_src\n\n"
+                    "* Saída Obtida\n")
+            (let ((res (contest-run)))
+              (should (eq (plist-get res :status) 'ac))
+              (should (string-match-p "dbg_cpp" (plist-get res :stderr)))
+              (should (string-match-p "Debug (stderr):" (buffer-string)))))))
+    (when-let* ((cb (get-buffer "*contest*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer cb)))))
 
 (defun test-cp/run ()
   "Legacy entry point delegating to ERT suite for `cp-org'."

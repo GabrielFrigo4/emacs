@@ -14,6 +14,16 @@
   :type 'number
   :group 'tools)
 
+(defcustom contest/default-language "python"
+  "Default language used when scaffolding an empty `contest-mode' file."
+  :type 'string
+  :group 'tools)
+
+(defcustom contest/auto-template t
+  "When non-nil, auto-populate empty newly visited `contest-mode' files."
+  :type 'boolean
+  :group 'tools)
+
 (defvaralias 'cp/timeout-seconds 'contest/timeout-seconds)
 
 (defcustom cp/cpp-compiler nil
@@ -38,7 +48,7 @@
      :ext ".cpp"
      :bins ("g++" "clang++")
      :mode compiled
-     :flags ("-std=c++23" "-O2" "-Wall" "-Wextra")
+     :flags ("-std=c++23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
      :unix-flags ("-fsanitize=address,undefined")
      :starter "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}")
     ("c"
@@ -46,7 +56,7 @@
      :ext ".c"
      :bins ("gcc" "clang")
      :mode compiled
-     :flags ("-std=c23" "-O2" "-Wall" "-Wextra")
+     :flags ("-std=c23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
      :unix-flags ("-fsanitize=address,undefined")
      :starter "#include <stdio.h>\n\nint main(void) {\n    return 0;\n}")
     ("java"
@@ -156,15 +166,23 @@
                       (concat input-data "\n")
                     (or input-data "")))
          (out-buf (generate-new-buffer " *contest-runner-out*"))
+         (err-buf (generate-new-buffer " *contest-runner-err*"))
          (t0 (float-time))
          (timed-out nil)
          (exit-code 0)
          (elapsed-ms 0.0)
+         (err-proc nil)
          (proc nil))
     (unwind-protect
         (progn
+          (setq err-proc (make-pipe-process :name "contest-runner-stderr"
+                                            :buffer err-buf
+                                            :coding 'utf-8
+                                            :sentinel #'ignore
+                                            :noquery t))
           (setq proc (make-process :name "contest-runner"
                                    :buffer out-buf
+                                   :stderr err-proc
                                    :command (cons cmd args)
                                    :connection-type 'pipe
                                    :coding 'utf-8
@@ -178,23 +196,35 @@
           (while (and proc
                       (process-live-p proc)
                       (< (- (float-time) t0) timeout))
-            (accept-process-output proc 0.02))
+            (accept-process-output proc 0.02)
+            (when (and err-proc (process-live-p err-proc))
+              (accept-process-output err-proc 0.005)))
           (setq elapsed-ms (* 1000.0 (- (float-time) t0)))
           (when (and proc (process-live-p proc))
             (setq timed-out t)
             (ignore-errors (delete-process proc))
             (accept-process-output nil 0.02))
           (when (and proc (not timed-out))
-            (accept-process-output proc 0.01)
-            (setq exit-code (process-exit-status proc)))
+            (accept-process-output proc 0.005)
+            (setq exit-code (process-exit-status proc))
+            (let ((err-deadline (+ (float-time) 0.05)))
+              (while (and err-proc
+                          (process-live-p err-proc)
+                          (< (float-time) err-deadline))
+                (accept-process-output err-proc 0.005))))
           (list :timed-out timed-out
                 :exit-code (if timed-out -1 exit-code)
                 :elapsed-ms elapsed-ms
-                :output (with-current-buffer out-buf (buffer-string))))
+                :output (with-current-buffer out-buf (buffer-string))
+                :stderr (with-current-buffer err-buf (buffer-string))))
       (when (and proc (process-live-p proc))
         (ignore-errors (delete-process proc)))
+      (when (and err-proc (process-live-p err-proc))
+        (ignore-errors (delete-process err-proc)))
       (when (buffer-live-p out-buf)
-        (kill-buffer out-buf)))))
+        (kill-buffer out-buf))
+      (when (buffer-live-p err-buf)
+        (kill-buffer err-buf)))))
 
 (defun cp--run-command-with-input (cmd args input-file output-buf)
   "Execute CMD with ARGS feeding INPUT-FILE into OUTPUT-BUF and return elapsed ms."
@@ -438,9 +468,10 @@
             clean "^[ \t]*public[ \t]+static[ \t]+void[ \t]+main[ \t]*([^)]*)[ \t\n]*{")))
         (_ src)))))
 
-(defun cp--org-update-output-section (status elapsed-ms actual expected &optional body-override)
-  "Update or insert `* Saída Obtida' in current Org buffer cleanly.
-Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY-OVERRIDE."
+(defun cp--org-update-output-section (status elapsed-ms actual expected &optional body-override stderr-str)
+  "Update or insert `* Saída Obtida' in current Contest buffer cleanly.
+Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff,
+BODY-OVERRIDE, or STDERR-STR debug stream."
   (let* ((label (pcase status
                   ('ac "AC (Accepted)")
                   ('wa "WA (Wrong Answer)")
@@ -448,6 +479,7 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                   ('re "RE (Runtime Error)")
                   ('tle "TLE (Time Limit Exceeded)")
                   (_ "OK (Executed)")))
+         (trimmed-err (string-trim-right (or stderr-str "") "\n"))
          (body (or body-override
                    (concat
                     (format "* Saída Obtida\nStatus: %s | Tempo: %.2f ms\n\n" label elapsed-ms)
@@ -457,6 +489,11 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                     (if (eq status 'wa)
                         (concat "\nEsperado:\n#+begin_example\n"
                                 (string-trim-right (or expected "") "\n")
+                                "\n#+end_example\n")
+                      "")
+                    (if (not (string-empty-p trimmed-err))
+                        (concat "\nDebug (stderr):\n#+begin_example\n"
+                                trimmed-err
                                 "\n#+end_example\n")
                       "")))))
     (save-excursion
@@ -500,6 +537,7 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
             (st (plist-get res :status))
             (ms (plist-get res :elapsed-ms))
             (act (string-trim-right (or (plist-get res :actual) "") "\n"))
+            (err-s (string-trim-right (or (plist-get res :stderr) "") "\n"))
             (exp (plist-get res :expected)))
         (push (format "** Caso %s: %s (%.2f ms)\n#+begin_example\n%s\n#+end_example\n"
                       id (upcase (symbol-name st)) ms act)
@@ -507,6 +545,9 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
         (when (and (eq st 'wa) exp)
           (push (format "Esperado:\n#+begin_example\n%s\n#+end_example\n"
                         (string-trim-right exp "\n"))
+                chunks))
+        (unless (string-empty-p err-s)
+          (push (format "Debug (stderr):\n#+begin_example\n%s\n#+end_example\n" err-s)
                 chunks))))
     (apply #'concat (nreverse chunks))))
 
@@ -735,8 +776,73 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
   (interactive)
   (cp/org-copy t))
 
+(defun contest--title-from-filename (file)
+  "Derive clean problem title from FILE name, falling back to \"Problema\"."
+  (if (and file (not (string-empty-p file)))
+      (let* ((base (file-name-nondirectory file))
+             (clean (replace-regexp-in-string
+                     "\\.\\(?:contest\\|cp\\)\\(?:\\.org\\)?\\'"
+                     "" base t)))
+        (if (string-empty-p clean)
+            "Problema"
+          (if (string= clean base)
+              (let ((stem (file-name-sans-extension base)))
+                (if (string-empty-p stem) "Problema" stem))
+            clean)))
+    "Problema"))
+
+(defun cp--org-template-string (lang &optional title)
+  "Return canonical Contest notebook text for LANG with optional TITLE."
+  (let* ((target-lang (or (cp--normalize-org-lang (or lang "python"))
+                          "python"))
+         (spec (cdr (assoc target-lang cp/org-languages-alist)))
+         (starter (or (plist-get spec :starter) ""))
+         (clean-title (if (and title (not (string-empty-p title)))
+                          title
+                        "Problema")))
+    (format
+     (concat "#+TITLE: %s\n"
+             "#+CONTEST: t\n\n"
+             "* Enunciado\n\n"
+             "* Entrada\n#+NAME: input-1\n#+begin_example\n\n#+end_example\n\n"
+             "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n\n#+end_example\n\n"
+             "* Solução\n#+begin_src %s\n%s\n#+end_src\n\n"
+             "* Saída Obtida\n")
+     clean-title
+     target-lang
+     starter)))
+
+(defun cp--org-insert-section-in-order (heading-line block-text &optional following-res)
+  "Insert HEADING-LINE + BLOCK-TEXT before the earliest heading in FOLLOWING-RES."
+  (let ((case-fold-search t)
+        (earliest-pos nil))
+    (dolist (re following-res)
+      (goto-char (point-min))
+      (when (re-search-forward re nil t)
+        (let ((pos (match-beginning 0)))
+          (when (or (null earliest-pos) (< pos earliest-pos))
+            (setq earliest-pos pos)))))
+    (if earliest-pos
+        (progn
+          (goto-char earliest-pos)
+          (skip-chars-backward " \t\n")
+          (let ((content-end (point)))
+            (delete-region content-end earliest-pos)
+            (goto-char content-end)
+            (unless (bobp) (insert "\n\n"))
+            (let ((sec-start (point)))
+              (insert heading-line "\n" block-text "\n\n")
+              sec-start)))
+      (goto-char (point-max))
+      (skip-chars-backward " \t\n")
+      (delete-region (point) (point-max))
+      (unless (bobp) (insert "\n\n"))
+      (let ((sec-start (point)))
+        (insert heading-line "\n" block-text "\n")
+        sec-start))))
+
 (defun cp/org-switch-language (&optional lang)
-  "Switch the `* Solução' source block to LANG preserving problem and cases."
+  "Switch the `* Solução' source block to LANG, auto-healing missing sections."
   (interactive
    (list (completing-read "Trocar linguagem: "
                           (mapcar #'car cp/org-languages-alist)
@@ -748,51 +854,50 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
               (user-error "Linguagem '%s' não registrada em cp/org-languages-alist" lang)))
          (starter (or (plist-get spec :starter) ""))
          (bounds (cp--org-solution-bounds)))
-    (unless bounds
-      (user-error "Nenhum bloco #+begin_src encontrado em * Solução"))
-    (save-excursion
-      (goto-char (plist-get bounds :begin-pos))
-      (delete-region (plist-get bounds :begin-pos) (plist-get bounds :end-pos))
-      (insert (format "#+begin_src %s\n%s\n#+end_src" target-lang starter)))
+    (cond
+     (bounds
+      (save-excursion
+        (goto-char (plist-get bounds :begin-pos))
+        (delete-region (plist-get bounds :begin-pos) (plist-get bounds :end-pos))
+        (insert (format "#+begin_src %s\n%s\n#+end_src" target-lang starter))))
+     ((string-empty-p (string-trim (buffer-string)))
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (cp--org-template-string target-lang
+                                         (contest--title-from-filename buffer-file-name))))
+      (goto-char (point-min))
+      (when (re-search-forward "^#\\+begin_src " nil t)
+        (forward-line 1)))
+     (t
+      (save-excursion
+        (cp--org-insert-section-in-order
+         "* Solução"
+         (format "#+begin_src %s\n%s\n#+end_src" target-lang starter)
+         '("^\\*[ \t]+Sa[ií]da Obtida\\b")))))
     (setq cp/org--last-status nil)
-    (cp/org-ui-refresh)
-    (message "CP Org: linguagem alterada para %s" target-lang)
+    (contest-ui-refresh)
+    (message "Contest: linguagem alterada para %s" target-lang)
     target-lang))
 
-(defun cp--org-template-string (lang)
-  "Return canonical fresh Org CP notebook text for normalized LANG."
-  (let* ((target-lang (or (cp--normalize-org-lang (or lang "python"))
-                          "python"))
-         (spec (cdr (assoc target-lang cp/org-languages-alist)))
-         (starter (or (plist-get spec :starter) "")))
-    (format
-     (concat "#+TITLE: Problema\n\n"
-             "* Enunciado\n\n"
-             "* Entrada\n#+NAME: input-1\n#+begin_example\n\n#+end_example\n\n"
-             "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n\n#+end_example\n\n"
-             "* Solução\n#+begin_src %s\n%s\n#+end_src\n\n"
-             "* Saída Obtida\n")
-     target-lang
-     starter)))
-
 (defun cp/org-reset (&optional code-only)
-  "Reset entire CP Org notebook cleanly, preserving current language.
+  "Reset entire Contest notebook cleanly, preserving language and title.
 When CODE-ONLY is non-nil (prefix argument), reset only the `* Solução' block."
   (interactive "P")
   (if code-only
       (call-interactively #'cp/org-reset-solution)
     (let* ((sol (cp--org-extract-solution))
-           (lang (or (car sol) "python")))
+           (lang (or (car sol) contest/default-language "python")))
       (when (or (not (called-interactively-p 'any))
                 (y-or-n-p (format "Reiniciar notebook inteiro (%s)? " lang)))
         (let ((inhibit-read-only t))
           (erase-buffer)
-          (insert (cp--org-template-string lang)))
+          (insert (cp--org-template-string lang
+                                           (contest--title-from-filename buffer-file-name))))
         (setq cp/org--last-status nil)
         (goto-char (point-min))
         (when (re-search-forward "^#\\+begin_src " nil t)
           (forward-line 1))
-        (cp/org-ui-refresh)
+        (contest-ui-refresh)
         (message "CP Org: notebook reiniciado (%s)" lang)
         lang))))
 
@@ -812,21 +917,32 @@ When CODE-ONLY is non-nil (prefix argument), reset only the `* Solução' block.
         (delete-region (plist-get bounds :code-beg) (plist-get bounds :code-end))
         (insert starter "\n"))
       (setq cp/org--last-status nil)
-      (cp/org-ui-refresh)
+      (contest-ui-refresh)
       (message "CP Org: solução %s restaurada" lang)
       lang)))
 
 (defun cp/org-clear-output ()
-  "Clear `* Saída Obtida' contents and reset cached judge badge."
+  "Clear `* Saída Obtida' contents when present and reset cached judge badge."
   (interactive)
-  (cp--org-update-output-section 'ok 0.0 "" nil "* Saída Obtida\n")
-  (setq cp/org--last-status nil)
-  (cp/org-ui-refresh)
-  (message "CP Org: saída limpa"))
+  (let ((has-output-section
+         (save-excursion
+           (goto-char (point-min))
+           (let ((case-fold-search t))
+             (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b" nil t)))))
+    (if has-output-section
+        (progn
+          (cp--org-update-output-section 'ok 0.0 "" nil "* Saída Obtida\n")
+          (setq cp/org--last-status nil)
+          (contest-ui-refresh)
+          (message "CP Org: saída limpa"))
+      (setq cp/org--last-status nil)
+      (contest-ui-refresh)
+      (message "Contest: nenhuma seção * Saída Obtida para limpar"))))
 
-(defun cp--org-append-block-in-section (heading-re block-text fallback-heading)
+(defun cp--org-append-block-in-section (heading-re block-text fallback-heading &optional following-res)
   "Append BLOCK-TEXT cleanly under HEADING-RE section with normalized spacing.
-Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos."
+Inserts FALLBACK-HEADING before FOLLOWING-RES in canonical order when missing.
+Returns example body position."
   (let ((case-fold-search t)
         (body-pos nil))
     (goto-char (point-min))
@@ -849,14 +965,11 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
               (when (search-backward "#+begin_example" ins-start t)
                 (forward-line 1)
                 (setq body-pos (point))))))
-      (goto-char (point-max))
-      (skip-chars-backward " \t\n")
-      (let ((ins-start (point)))
-        (delete-region ins-start (point-max))
-        (unless (bobp) (insert "\n\n"))
-        (insert fallback-heading "\n" block-text "\n")
+      (let ((sec-start (cp--org-insert-section-in-order
+                        fallback-heading block-text following-res)))
         (save-excursion
-          (when (search-backward "#+begin_example" ins-start t)
+          (goto-char sec-start)
+          (when (search-forward "#+begin_example" nil t)
             (forward-line 1)
             (setq body-pos (point))))))
     body-pos))
@@ -910,9 +1023,14 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
       (save-excursion
         (setq cursor-pos
               (cp--org-append-block-in-section
-               "^\\*[ \t]+Entrada\\b.*$" in-block "* Entrada"))
+               "^\\*[ \t]+Entrada\\b.*$" in-block "* Entrada"
+               '("^\\*[ \t]+Sa[ií]da Esperada\\b"
+                 "^\\*[ \t]+Solu[cç][aã]o\\b"
+                 "^\\*[ \t]+Sa[ií]da Obtida\\b")))
         (cp--org-append-block-in-section
-         "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" exp-block "* Saída Esperada"))
+         "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" exp-block "* Saída Esperada"
+         '("^\\*[ \t]+Solu[cç][aã]o\\b"
+           "^\\*[ \t]+Sa[ií]da Obtida\\b")))
       (when (and (called-interactively-p 'any) cursor-pos)
         (goto-char cursor-pos))
       (cp/org-ui-refresh)
@@ -1057,9 +1175,30 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
   (setq-local cp/org--saved-header-line-p (local-variable-p 'header-line-format))
   (setq-local cp/org--saved-header-line header-line-format)
   (add-hook 'change-major-mode-hook #'contest--cleanup-ui nil t)
+  (when (and contest/auto-template
+             buffer-file-name
+             (zerop (buffer-size))
+             (not buffer-read-only))
+    (insert (cp--org-template-string contest/default-language
+                                     (contest--title-from-filename buffer-file-name)))
+    (set-buffer-modified-p nil)
+    (goto-char (point-min))
+    (when (re-search-forward "^#\\+begin_src " nil t)
+      (forward-line 1)))
   (contest-ui-refresh))
 
-(add-to-list 'auto-mode-alist '("\\.contest\\.org\\'" . contest-mode))
+(dolist (pattern '("\\.contest\\.org\\'" "\\.cp\\.org\\'" "\\.contest\\'" "\\.cp\\'"))
+  (add-to-list 'auto-mode-alist (cons pattern #'contest-mode)))
+
+(defun contest--magic-buffer-p ()
+  "Return non-nil when current buffer header declares `#+CONTEST: t'."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((case-fold-search t)
+          (limit (save-excursion (forward-line 8) (point))))
+      (re-search-forward "^[ \t]*#\\+\\(?:CONTEST\\|CP_MODE\\):[ \t]*t\\b" limit t))))
+
+(add-to-list 'magic-mode-alist '(contest--magic-buffer-p . contest-mode))
 
 (defun contest-src--parent-buffer ()
   "Return live parent Contest buffer for the active `org-src' edit buffer."
@@ -1197,23 +1336,6 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
         (contest-ui-refresh))
     (contest--cleanup-ui)))
 
-(defun cp/org-maybe-enable-ui ()
-  "Enable `cp/org-ui-mode' when a plain `org-mode' buffer is a CP notebook."
-  (when (and (derived-mode-p 'org-mode)
-             (not (derived-mode-p 'contest-mode))
-             (not cp/org-ui-mode)
-             (save-excursion
-               (goto-char (point-min))
-               (let ((case-fold-search t))
-                 (or (re-search-forward "^#\\+CP_MODE:[ \t]*t\\b" nil t)
-                     (and (re-search-forward "^\\*+[ \t]+Solu[cç][aã]o\\b" nil t)
-                          (progn
-                            (goto-char (point-min))
-                            (re-search-forward "^[ \t]*#\\+NAME:[ \t]*input\\b" nil t)))))))
-    (cp/org-ui-mode 1)))
-
-(add-hook 'org-mode-hook #'cp/org-maybe-enable-ui)
-
 (defun contest (&optional lang)
   "Open multi-language Contest notebook prompting for LANG interactively."
   (interactive
@@ -1257,6 +1379,7 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
          (exit-code (plist-get run-res :exit-code))
          (elapsed-ms (plist-get run-res :elapsed-ms))
          (actual (or (plist-get run-res :output) ""))
+         (stderr-out (or (plist-get run-res :stderr) ""))
          (status 'ok))
     (cond
      (timed-out (setq status 'tle))
@@ -1269,14 +1392,14 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
                 'ac
               'wa))))
     (list :id id :status status :elapsed-ms elapsed-ms :exit-code exit-code
-          :actual actual :expected expected-raw)))
+          :actual actual :stderr stderr-out :expected expected-raw)))
 
 (defun contest-run (&optional case-id)
   "Execute solution src block in current Contest buffer for CASE-ID or all cases."
   (interactive)
   (let ((sol (cp--org-extract-solution)))
     (unless sol
-      (user-error "Nenhum bloco #+begin_src encontrado em * Solução"))
+      (user-error "Nenhum bloco #+begin_src encontrado em * Solução (use <f5> ou <f10>)"))
     (let* ((lang (car sol))
            (entry (assoc lang cp/org-languages-alist))
            (spec (cdr entry))
@@ -1338,10 +1461,12 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
                          (cl-reduce #'+ results :key (lambda (r) (plist-get r :elapsed-ms)) :initial-value 0.0)))
              (first-res (car results))
              (actual (if compile-failed compile-out (plist-get first-res :actual)))
+             (first-stderr (unless compile-failed (plist-get first-res :stderr)))
              (expected-raw (when first-res (plist-get first-res :expected)))
              (exit-code (if compile-failed compile-exit (plist-get first-res :exit-code))))
         (if (and (= total 1) (not compile-failed))
-            (cp--org-update-output-section overall-status total-ms actual expected-raw)
+            (cp--org-update-output-section
+             overall-status total-ms actual expected-raw nil first-stderr)
           (if compile-failed
               (cp--org-update-output-section 'ce 0.0 compile-out nil)
             (cp--org-update-output-section
@@ -1355,7 +1480,7 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
         (message "Contest (%s): %s (%.2f ms)" lang (upcase (symbol-name overall-status)) total-ms)
         (list :status overall-status :lang lang :elapsed-ms total-ms :exit-code exit-code
               :passed passed :total total
-              :actual actual :expected expected-raw :cases results)))))
+              :actual actual :stderr first-stderr :expected expected-raw :cases results)))))
 
 (defalias 'cp/org-run #'contest-run)
 
