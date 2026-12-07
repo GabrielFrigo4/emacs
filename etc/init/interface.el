@@ -361,14 +361,14 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
           (list
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_multiple_outline" 'font-lock-type-face raw-tty)
-            "Projects" "Alternar Projeto"
+            "Projects" "[C-x p p] Alternar Projeto"
             (lambda (&rest _)
               (when (fboundp 'project-switch-project)
                 (call-interactively #'project-switch-project)))
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-console" 'font-lock-string-face raw-tty)
-            "Aweshell" "Abrir Aweshell"
+            "Aweshell" "[C-c C-a] Abrir Aweshell"
             (lambda (&rest _)
               (require 'aweshell nil t)
               (if (fboundp 'aweshell/toggle)
@@ -377,7 +377,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-monitor" 'font-lock-keyword-face raw-tty)
-            "Terminal" "Abrir Terminal"
+            "Terminal" "[C-c E] Abrir Terminal"
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-terminal) (call-interactively #'shell/open-terminal))
@@ -385,7 +385,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
-            "Antigravity" "Abrir Antigravity (C-u: escolher pasta)"
+            "Antigravity" "[M-x agy] Abrir Antigravity (C-u: escolher pasta)"
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
@@ -395,7 +395,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
           (when (and (eq system-type 'windows-nt) (executable-find "wsl.exe"))
             (interface/dashboard-make-button
              (interface/dashboard-icon 'nerd-icons-flicon "nf-linux-tux" 'font-lock-constant-face raw-tty)
-             "WSL" "Abrir WSL no Windows Terminal"
+             "WSL" "[M-x shell/open-wsl] Abrir WSL no Windows Terminal"
              (lambda (&rest _)
                (when (fboundp 'shell/open-wsl)
                  (call-interactively #'shell/open-wsl)))
@@ -405,7 +405,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                 (list
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-earth" 'font-lock-type-face raw-tty)
-                  "Aweww" "Navegador Web Interno"
+                  "Aweww" "[M-x aweww] Navegador Web Interno"
                   (lambda (&rest _)
                     (when (fboundp 'aweww)
                       (call-interactively #'aweww)))
@@ -413,21 +413,21 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                  (when (bound-and-true-p notes/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-notebook_outline" 'font-lock-function-name-face raw-tty)
-                    "Notes" "Abrir Notas (Org-mode)"
+                    "Notes" "[C-c o N] Abrir Notas (Org-mode)"
                     (lambda (&rest _)
                       (when (fboundp 'notes/open)
                         (call-interactively #'notes/open)))
                     'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_page_variant_outline" 'font-lock-string-face raw-tty)
-                  "Reader" "Abrir Livro (PDF/EPUB/DJVU)"
+                  "Reader" "[C-c o R] Abrir Livro (PDF/EPUB/DJVU)"
                   (lambda (&rest _)
                     (when (fboundp 'apps/open-reader)
                       (call-interactively #'apps/open-reader)))
                   'interface/dashboard-button-face raw-tty)
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_outline" 'font-lock-doc-face raw-tty)
-                  "Manual" "Manual Local (Man / WoMan / Info)"
+                  "Manual" "[C-c o M] Manual Local (Man / WoMan / Info)"
                   (lambda (&rest _)
                     (cond
                      ((fboundp 'mandoc/open-manual) (call-interactively #'mandoc/open-manual))
@@ -439,7 +439,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                  (when (bound-and-true-p cp/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-code_braces" 'font-lock-warning-face raw-tty)
-                    "Contest" "Caderno de Contest Multi-linguagem (C-c C-p o)"
+                    "Contest" "[C-c C-p o] Caderno de Contest Multi-linguagem"
                     (lambda (&rest _)
                       (cond
                        ((fboundp 'contest) (call-interactively #'contest))
@@ -447,7 +447,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                     'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-server_network" 'font-lock-builtin-face raw-tty)
-                  "Remote" "Cloud VPS, Local VMs & WSL via TRAMP (C-c o c)"
+                  "Remote" "[C-c o c] Cloud VPS, Local VMs & WSL via TRAMP"
                   (lambda (&rest _)
                     (when (fboundp 'remote/connect)
                       (call-interactively #'remote/connect)))
@@ -456,7 +456,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                  (when (bound-and-true-p org-suite/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
-                    "Agenda" "Painel do Dia"
+                    "Agenda" "[C-c a d] Painel do Dia (Org Agenda)"
                     (lambda (&rest _)
                       (require 'org nil t)
                       (when (fboundp 'org/ensure-suite-dirs)
@@ -468,21 +468,21 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             (list
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-view_grid_outline" 'font-lock-function-name-face raw-tty)
-              "Apps" "Lançador de Aplicativos"
+              "Apps" "[Super+a] Lançador de Aplicativos"
               (lambda (&rest _)
                 (when (fboundp 'emacs/os-app-launcher)
                   (emacs/os-app-launcher)))
               'interface/dashboard-button-face raw-tty)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
-              "Browser" "Navegador Externo"
+              "Browser" "[C-c o b] Navegador Web Externo"
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-browser)
                   (emacs/open-browser)))
               'interface/dashboard-button-face raw-tty)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
-              "Files" "Gerenciador de Arquivos"
+              "Files" "[C-c o d] Gerenciador de Arquivos"
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-file-manager)
                   (emacs/open-file-manager)))
@@ -503,7 +503,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                    (action (or (nth 3 btn) #'ignore))
                    (face (or (nth 4 btn) 'dashboard-navigator))
                    (prefix (or (nth 5 btn) (propertize "[" 'face face)))
-                   (suffix (or (nth 6 btn) (propertize "]" 'face face))))
+                   (suffix (or (nth 6 btn) (propertize "]" 'face face)))
+                   (btn-start (point)))
               (widget-create 'item
                              :tag (concat
                                    (when icon
@@ -524,10 +525,14 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                              :help-echo help
                              :action action
                              :button-face 'dashboard-items-face
-                             :mouse-face 'highlight
+                             :mouse-face 'interface/dashboard-button-hover-face
                              :button-prefix prefix
                              :button-suffix suffix
                              :format "%[%t%]")
+              (add-text-properties btn-start (point)
+                                   (list 'help-echo help
+                                         'pointer 'hand
+                                         'mouse-face 'interface/dashboard-button-hover-face))
               (when (cdr btn-tail)
                 (insert " ")))
             (setq btn-tail (cdr btn-tail)))
@@ -707,8 +712,15 @@ CLOSING-FRAME is excluded from the live window check."
 
 (defalias 'dashboard-open 'interface/show-dashboard)
 
+(defun interface/dashboard-setup-echo-help ()
+  "Enable idle minibuffer tooltip display for Dashboard widgets."
+  (setq-local help-at-pt-display-when-idle t)
+  (when (fboundp 'help-at-pt-set-timer)
+    (help-at-pt-set-timer)))
+
 (use-package dashboard
   :ensure (:type git :host github :repo "emacsmirror/dashboard" :branch "master")
+  :hook (dashboard-mode . interface/dashboard-setup-echo-help)
   :config
   (unless (interface/has-file-arg-p)
     (setq initial-buffer-choice #'interface/dashboard-buffer-for-frame))

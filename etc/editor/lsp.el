@@ -62,6 +62,17 @@ Configures formatting and import organization before saving."
   :defer t
   :commands (dape dape-breakpoint-toggle))
 
+(use-package realgud
+  :ensure (:type git :host github :repo "emacsmirror/realgud" :branch "master")
+  :defer t
+  :commands (realgud:gdb realgud:pdb realgud:trepan realgud:node-inspect))
+
+(use-package realgud-lldb
+  :ensure (:type git :host github :repo "realgud/realgud-lldb" :branch "main")
+  :after realgud
+  :defer t
+  :commands (realgud--lldb))
+
 (use-package lsp-ui
   :ensure (:type git :host github :repo "emacsmirror/lsp-ui" :branch "master")
   :commands lsp-ui-mode)

@@ -6,6 +6,15 @@
 (autoload 'org-edit-special "org-src" nil t)
 (autoload 'org-edit-src-save "org-src" nil t)
 (autoload 'org-edit-src-exit "org-src" nil t)
+(autoload 'dape "dape" nil t)
+(autoload 'gdb "gdb-mi" nil t)
+(autoload 'pdb "gud" nil t)
+(autoload 'jdb "gud" nil t)
+(autoload 'realgud:gdb "realgud" nil t)
+(autoload 'realgud:pdb "realgud" nil t)
+(autoload 'realgud:node-inspect "realgud" nil t)
+(autoload 'realgud--lldb "realgud-lldb" nil t)
+(autoload 'make-comint-in-buffer "comint")
 (declare-function org-src-source-buffer "org-src" ())
 (declare-function org-link-set-parameters "ol" (type &rest parameters))
 
@@ -22,6 +31,15 @@
 (defcustom contest/auto-template t
   "When non-nil, auto-populate empty newly visited `contest-mode' files."
   :type 'boolean
+  :group 'tools)
+
+(defcustom contest/debug-backend 'auto
+  "Preferred runtime debugger backend (`auto', `dape', `realgud', `gud', `terminal')."
+  :type '(choice (const :tag "Auto-detect cascade" auto)
+                 (const :tag "Dape (DAP)" dape)
+                 (const :tag "Realgud" realgud)
+                 (const :tag "Emacs GUD" gud)
+                 (const :tag "Terminal REPL" terminal))
   :group 'tools)
 
 (defvaralias 'cp/timeout-seconds 'contest/timeout-seconds)
@@ -42,6 +60,7 @@
      :ext ".py"
      :bins ("python3" "python")
      :mode runner
+     :debug-starter "import os, sys\n\ndef dbg(*args):\n    if os.getenv('LOCAL'):\n        print('[dbg]', *args, file=sys.stderr)"
      :starter "import sys\n\ndef solve():\n    data = sys.stdin.read().strip()\n    if not data:\n        return\n\nsolve()")
     ("cpp"
      :aliases ("c++" "cc" "cxx")
@@ -49,7 +68,9 @@
      :bins ("g++" "clang++")
      :mode compiled
      :flags ("-std=c++23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
+     :debug-flags ("-std=c++23" "-g" "-O0" "-Wall" "-Wextra" "-DLOCAL")
      :unix-flags ("-fsanitize=address,undefined")
+     :debug-starter "#include <iostream>\n#ifdef LOCAL\n#define dbg(x) std::cerr << \"[dbg] \" << #x << \" = \" << (x) << '\\n'\n#else\n#define dbg(x)\n#endif"
      :starter "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}")
     ("c"
      :aliases ()
@@ -57,20 +78,25 @@
      :bins ("gcc" "clang")
      :mode compiled
      :flags ("-std=c23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
+     :debug-flags ("-std=c23" "-g" "-O0" "-Wall" "-Wextra" "-DLOCAL")
      :unix-flags ("-fsanitize=address,undefined")
+     :debug-starter "#include <stdio.h>\n#ifdef LOCAL\n#define dbg_int(x) fprintf(stderr, \"[dbg] %s = %d\\n\", #x, (int)(x))\n#else\n#define dbg_int(x)\n#endif"
      :starter "#include <stdio.h>\n\nint main(void) {\n    return 0;\n}")
     ("java"
      :aliases ()
      :ext ".java"
      :bins ("java")
      :mode runner
+     :debug-starter "// Set LOCAL=1 automatically on run\nfinal class Dbg { static void log(Object x) { if (System.getenv(\"LOCAL\") != null) System.err.println(\"[dbg] \" + x); } }"
      :starter "import java.util.*;\n\npublic class Solution {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}")
     ("rust"
      :aliases ("rs")
      :ext ".rs"
      :bins ("rustc")
      :mode compiled
-     :flags ("-O")
+     :flags ("-O" "--cfg" "local")
+     :debug-flags ("-g" "--cfg" "local")
+     :debug-starter "#[cfg(local)]\nmacro_rules! ldbg { ($val:expr) => { eprintln!(\"[dbg] {} = {:?}\", stringify!($val), &$val); }; }\n#[cfg(not(local))]\nmacro_rules! ldbg { ($val:expr) => {}; }"
      :starter "use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    let _ = io::stdin().read_to_string(&mut input);\n}")
     ("go"
      :aliases ("golang")
@@ -78,30 +104,35 @@
      :bins ("go")
      :mode runner
      :runner-args ("run")
+     :debug-starter "import (\n    \"fmt\"\n    \"os\"\n)\n\nfunc dbg(args ...any) {\n    if os.Getenv(\"LOCAL\") != \"\" {\n        fmt.Fprintln(os.Stderr, append([]any{\"[dbg]\"}, args...)...)\n    }\n}"
      :starter "package main\n\nimport \"fmt\"\n\nfunc main() {\n    _ = fmt.Sprint()\n}")
     ("haskell"
      :aliases ("hs")
      :ext ".hs"
      :bins ("runghc")
      :mode runner
+     :debug-starter "import Debug.Trace (trace)"
      :starter "main :: IO ()\nmain = do\n    contents <- getContents\n    putStr contents")
     ("javascript"
      :aliases ("js")
      :ext ".js"
      :bins ("bun" "node")
      :mode runner
+     :debug-starter "const dbg = (...args) => { if (process.env.LOCAL) console.error('[dbg]', ...args); };"
      :starter "const fs = require('fs');\nconst input = fs.readFileSync(0, 'utf8').trim();")
     ("typescript"
      :aliases ("ts")
      :ext ".ts"
      :bins ("bun" "tsx")
      :mode runner
+     :debug-starter "const dbg = (...args: unknown[]) => { if (process.env.LOCAL) console.error('[dbg]', ...args); };"
      :starter "import * as fs from 'fs';\nconst input = fs.readFileSync(0, 'utf8').trim();")
     ("lua"
      :aliases ()
      :ext ".lua"
      :bins ("luajit" "lua")
      :mode runner
+     :debug-starter "local function dbg(...) if os.getenv('LOCAL') then io.stderr:write('[dbg] ', table.concat({...}, ' '), '\\n') end end"
      :starter "local input = io.read('*a')"))
   "Declarative specification of supported languages for `contest' and `contest-run'.")
 
@@ -160,7 +191,10 @@
   (let* ((timeout (or timeout-seconds contest/timeout-seconds 3.0))
          (coding-system-for-read 'utf-8)
          (coding-system-for-write 'utf-8-unix)
-         (process-environment (append '("PYTHONUTF8=1" "PYTHONIOENCODING=utf-8")
+         (process-environment (append '("PYTHONUTF8=1"
+                                        "PYTHONIOENCODING=utf-8"
+                                        "LOCAL=1"
+                                        "CONTEST_LOCAL=1")
                                       process-environment))
          (payload (if (and input-data (not (string-suffix-p "\n" input-data)))
                       (concat input-data "\n")
@@ -316,6 +350,13 @@
   "Face for WA/CE/RE/TLE status badge in Contest buffers."
   :group 'tools)
 
+(defface cp/org-divider-face
+  '((((class color) (min-colors 256))
+     (:foreground "#5a5a5a"))
+    (t (:foreground "brightblack")))
+  "Subtle vertical divider face for Contest toolbar groups."
+  :group 'tools)
+
 (defvar-local cp/org--last-status nil
   "Plist storing the latest `cp/org-run' result for the current buffer.")
 
@@ -327,6 +368,21 @@
 
 (defvar-local cp/org--saved-header-line-p nil
   "Non-nil when `cp/org--saved-header-line' captured a buffer-local value.")
+
+(defvar-local contest--debug-inject-enabled t
+  "When non-nil, inject optional `* Debug' helper code on local runs.")
+
+(defvar-local contest--timer-elapsed 0.0
+  "Accumulated Contest timer seconds while paused.")
+
+(defvar-local contest--timer-started-at nil
+  "Float timestamp when active Contest timer interval started.")
+
+(defvar-local contest--timer-running nil
+  "Non-nil while the buffer Contest timer is running.")
+
+(defvar-local contest--timer-obj nil
+  "Active Emacs timer object updating the Contest timer display.")
 
 (defvar cp/org-ui-mode nil
   "Buffer-local minor mode enabling virtual Run/Copy toolbars in Org CP buffers.")
@@ -383,37 +439,121 @@
                         cases)))))))
       (nreverse cases))))
 
-(defun cp--org-solution-bounds ()
-  "Return plist with solution block metadata and buffer positions, or nil."
+(defun cp--org-extract-solutions ()
+  "Extract ordered list of solution `#+begin_src' blocks in current buffer."
   (save-excursion
-    (goto-char (point-min))
     (let ((case-fold-search t)
-          (block-re "^[ \t]*#\\+begin_src[ \t]+\\([^ \t\n]+\\).*$"))
-      (when (re-search-forward "^\\*+[ \t]+Solu[cç][aã]o\\b" nil t)
-        (forward-line 1))
-      (when (or (re-search-forward block-re nil t)
-                (progn
-                  (goto-char (point-min))
-                  (re-search-forward block-re nil t)))
+          (block-re "^[ \t]*#\\+begin_src[ \t]+\\([^ \t\n]+\\).*$")
+          (sec-beg (point-min))
+          (sec-end (point-max))
+          (sols nil)
+          (idx 0))
+      (goto-char (point-min))
+      (when (re-search-forward "^\\*+[ \t]+Solu[cç][aã]o\\b.*$" nil t)
+        (setq sec-beg (min (point-max) (1+ (line-end-position))))
+        (setq sec-end (if (re-search-forward "^\\*[ \t]+" nil t)
+                          (match-beginning 0)
+                        (point-max))))
+      (goto-char sec-beg)
+      (while (re-search-forward block-re sec-end t)
         (let* ((begin-pos (match-beginning 0))
                (raw-lang (match-string 1))
                (canon (or (cp--normalize-org-lang raw-lang)
                           (downcase raw-lang)))
+               (name nil)
+               (name-pos nil)
                (code-beg (progn (forward-line 1) (point))))
-          (when (re-search-forward "^[ \t]*#\\+end_src[ \t]*$" nil t)
-            (list :lang canon
-                  :raw-lang raw-lang
-                  :begin-pos begin-pos
-                  :code-beg code-beg
-                  :code-end (match-beginning 0)
-                  :end-pos (match-end 0)
-                  :code (buffer-substring-no-properties code-beg (match-beginning 0)))))))))
+          (save-excursion
+            (goto-char begin-pos)
+            (when (zerop (forward-line -1))
+              (when (looking-at "^[ \t]*#\\+NAME:[ \t]*\\([^ \t\n]+\\)[ \t]*$")
+                (setq name (match-string 1)
+                      name-pos (match-beginning 0)))))
+          (when (re-search-forward "^[ \t]*#\\+end_src[ \t]*$" sec-end t)
+            (setq idx (1+ idx))
+            (let* ((end-pos (match-end 0))
+                   (code-end (match-beginning 0))
+                   (raw-id (when name
+                             (replace-regexp-in-string "\\`sol[-_]?" "" name t)))
+                   (id (if (and raw-id (not (string-empty-p raw-id)))
+                           raw-id
+                         (number-to-string idx))))
+              (push (list :id id
+                          :index idx
+                          :lang canon
+                          :raw-lang raw-lang
+                          :name name
+                          :name-pos name-pos
+                          :begin-pos begin-pos
+                          :code-beg code-beg
+                          :code-end code-end
+                          :end-pos end-pos
+                          :code (buffer-substring-no-properties code-beg code-end))
+                    sols)))))
+      (nreverse sols))))
 
-(defun cp--org-extract-solution ()
-  "Return (LANG . CODE) from the solution src block in current Org buffer."
-  (when-let* ((bounds (cp--org-solution-bounds)))
+(defun cp--org-solution-bounds (&optional sol-id)
+  "Return solution plist for SOL-ID, solution at point, or the first solution."
+  (let ((sols (cp--org-extract-solutions))
+        (pt (point)))
+    (cond
+     (sol-id
+      (seq-find (lambda (s)
+                  (or (string= (plist-get s :id) sol-id)
+                      (equal (plist-get s :name) sol-id)))
+                sols))
+     ((seq-find (lambda (s)
+                  (let ((lo (or (plist-get s :name-pos) (plist-get s :begin-pos)))
+                        (hi (plist-get s :end-pos)))
+                    (and (>= pt lo) (<= pt hi))))
+                sols))
+     (t (car sols)))))
+
+(defun cp--org-extract-solution (&optional sol-id)
+  "Return (LANG . CODE) for SOL-ID, solution at point, or first solution."
+  (when-let* ((bounds (cp--org-solution-bounds sol-id)))
     (cons (plist-get bounds :lang)
           (plist-get bounds :code))))
+
+(defun cp--org-extract-debug-block (&optional target-lang)
+  "Extract optional `* Debug' `#+begin_src' block matching TARGET-LANG."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((case-fold-search t)
+          (block-re "^[ \t]*#\\+begin_src\\(?:[ \t]+\\([^ \t\n]+\\)\\)?.*$"))
+      (when (re-search-forward "^\\*+[ \t]+Debug\\b.*$" nil t)
+        (let ((sec-end (save-excursion
+                         (if (re-search-forward "^\\*[ \t]+" nil t)
+                             (match-beginning 0)
+                           (point-max)))))
+          (forward-line 1)
+          (when (re-search-forward block-re sec-end t)
+            (let* ((raw-lang (match-string 1))
+                   (canon (when raw-lang
+                            (or (cp--normalize-org-lang raw-lang)
+                                (downcase raw-lang))))
+                   (code-beg (progn (forward-line 1) (point))))
+              (when (and (or (null canon)
+                             (null target-lang)
+                             (string= canon target-lang))
+                         (re-search-forward "^[ \t]*#\\+end_src[ \t]*$" sec-end t))
+                (string-trim-right
+                 (buffer-substring-no-properties code-beg (match-beginning 0))
+                 "\n")))))))))
+
+(defun cp--org-combine-with-debug (lang code debug-code)
+  "Combine CODE for LANG with optional DEBUG-CODE for local execution only."
+  (if (or (null debug-code) (string-empty-p (string-trim debug-code)))
+      code
+    (if (and (string= lang "go")
+             (string-match "\\`\\(?:[ \t]*\n\\)*[ \t]*package[ \t]+[^\n]+\n?" code))
+        (let ((pkg-end (match-end 0)))
+          (concat (substring code 0 pkg-end)
+                  "\n"
+                  debug-code
+                  "\n\n"
+                  (substring code pkg-end)))
+      (concat debug-code "\n\n" code))))
 
 (defun cp--org-strip-balanced-block (code header-re)
   "Remove block starting with HEADER-RE and balanced braces from CODE."
@@ -468,6 +608,21 @@
             clean "^[ \t]*public[ \t]+static[ \t]+void[ \t]+main[ \t]*([^)]*)[ \t\n]*{")))
         (_ src)))))
 
+(defun cp--org-wa-diff-summary (actual expected)
+  "Return 1-line summary of the first mismatch between ACTUAL and EXPECTED."
+  (let* ((a-lines (split-string (cp--normalize-output actual) "\n"))
+         (e-lines (split-string (cp--normalize-output expected) "\n"))
+         (n (max (length a-lines) (length e-lines)))
+         (i 0)
+         (diff nil))
+    (while (and (< i n) (not diff))
+      (let ((al (or (nth i a-lines) "<EOF>"))
+            (el (or (nth i e-lines) "<EOF>")))
+        (unless (string= al el)
+          (setq diff (format "Linha %d: obtido %S vs esperado %S" (1+ i) al el))))
+      (setq i (1+ i)))
+    diff))
+
 (defun cp--org-update-output-section (status elapsed-ms actual expected &optional body-override stderr-str)
   "Update or insert `* Saída Obtida' in current Contest buffer cleanly.
 Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff,
@@ -480,6 +635,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                   ('tle "TLE (Time Limit Exceeded)")
                   (_ "OK (Executed)")))
          (trimmed-err (string-trim-right (or stderr-str "") "\n"))
+         (wa-diff (when (eq status 'wa)
+                    (cp--org-wa-diff-summary actual expected)))
          (body (or body-override
                    (concat
                     (format "* Saída Obtida\nStatus: %s | Tempo: %.2f ms\n\n" label elapsed-ms)
@@ -489,7 +646,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                     (if (eq status 'wa)
                         (concat "\nEsperado:\n#+begin_example\n"
                                 (string-trim-right (or expected "") "\n")
-                                "\n#+end_example\n")
+                                "\n#+end_example\n"
+                                (if wa-diff (concat "\nDiff: " wa-diff "\n") ""))
                       "")
                     (if (not (string-empty-p trimmed-err))
                         (concat "\nDebug (stderr):\n#+begin_example\n"
@@ -545,7 +703,9 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
         (when (and (eq st 'wa) exp)
           (push (format "Esperado:\n#+begin_example\n%s\n#+end_example\n"
                         (string-trim-right exp "\n"))
-                chunks))
+                chunks)
+          (when-let* ((wa-diff (cp--org-wa-diff-summary act exp)))
+            (push (format "Diff: %s\n" wa-diff) chunks)))
         (unless (string-empty-p err-s)
           (push (format "Debug (stderr):\n#+begin_example\n%s\n#+end_example\n" err-s)
                 chunks))))
@@ -640,107 +800,263 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (funcall badge 'cp/org-status-err-face #'nerd-icons-codicon "nf-cod-error" "ERR"
                (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))))))
 
-(defun cp/org--toolbar-string (&optional mode)
-  "Render clickable Contest toolbar string according to MODE (`full' or `inline')."
-  (let* ((full-p (or (eq mode t) (eq mode 'full)))
-         (raw-tty (cp/org--raw-tty-p))
+(defun contest--timer-current-seconds ()
+  "Return current elapsed seconds for the buffer Contest timer."
+  (+ (or contest--timer-elapsed 0.0)
+     (if (and contest--timer-running contest--timer-started-at)
+         (max 0.0 (- (float-time) contest--timer-started-at))
+       0.0)))
+
+(defun contest--timer-formatted ()
+  "Return human-readable `MM:SS' or `H:MM:SS' Contest timer string."
+  (let* ((secs (floor (contest--timer-current-seconds)))
+         (hrs (/ secs 3600))
+         (mins (/ (mod secs 3600) 60))
+         (rem (mod secs 60)))
+    (if (> hrs 0)
+        (format "%d:%02d:%02d" hrs mins rem)
+      (format "%02d:%02d" mins rem))))
+
+(defun contest--timer-stop-object ()
+  "Cancel live Contest timer object in current buffer without losing elapsed time."
+  (when (timerp contest--timer-obj)
+    (cancel-timer contest--timer-obj))
+  (setq contest--timer-obj nil))
+
+(defun contest--timer-tick (buf)
+  "Refresh Contest header-line timer readout in live BUF."
+  (if (not (buffer-live-p buf))
+      nil
+    (with-current-buffer buf
+      (when (and contest--timer-running
+                 (or (derived-mode-p 'contest-mode)
+                     (bound-and-true-p cp/org-ui-mode)))
+        (setq header-line-format (concat " " (cp/org--toolbar-string 'full)))
+        (force-mode-line-update)))))
+
+(defun contest-timer-reset ()
+  "Stop Contest timer and reset elapsed time to zero."
+  (interactive)
+  (contest--timer-stop-object)
+  (setq contest--timer-running nil
+        contest--timer-started-at nil
+        contest--timer-elapsed 0.0)
+  (contest-ui-refresh)
+  (message "Contest: cronômetro zerado"))
+
+(defun contest-timer-toggle (&optional reset)
+  "Toggle Contest timer play/pause; reset to 00:00 when RESET is non-nil."
+  (interactive "P")
+  (if reset
+      (contest-timer-reset)
+    (if contest--timer-running
+        (progn
+          (setq contest--timer-elapsed (contest--timer-current-seconds)
+                contest--timer-started-at nil
+                contest--timer-running nil)
+          (contest--timer-stop-object)
+          (contest-ui-refresh)
+          (message "Contest: cronômetro pausado (%s)" (contest--timer-formatted)))
+      (contest--timer-stop-object)
+      (setq contest--timer-started-at (float-time)
+            contest--timer-running t
+            contest--timer-obj (run-with-timer 1.0 1.0 #'contest--timer-tick (current-buffer)))
+      (contest-ui-refresh)
+      (message "Contest: cronômetro iniciado"))))
+
+(defun cp/org--toolbar-string (&optional _mode)
+  "Render compact Option A top header-line toolbar for Contest buffers."
+  (let* ((raw-tty (cp/org--raw-tty-p))
          (sol (cp--org-extract-solution))
          (lang (or (car sol) "none"))
-         (sep (if raw-tty " " "  "))
+         (sp (if raw-tty " " " "))
+         (sep (if raw-tty " | "
+                (concat "  " (propertize "│" 'face 'cp/org-divider-face) "  ")))
          (icon (lambda (fn name face fb) (cp/org--icon fn name face raw-tty fb)))
-         (core-chips
-          (list
+         (timer-chip
+          (cp/org--make-chip
+           (funcall icon #'nerd-icons-codicon
+                    (if contest--timer-running "nf-cod-debug_pause" "nf-cod-watch")
+                    (if contest--timer-running 'cp/org-button-run-face 'cp/org-button-face)
+                    "T")
+           (contest--timer-formatted)
+           "[C-c C-p t] Iniciar/pausar cronômetro | Zerar (C-u C-c C-p t)"
+           #'contest-timer-toggle
+           (if contest--timer-running 'cp/org-button-run-face 'cp/org-button-face)))
+         (run-group
+          (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
             "Run"
-            "[F2] Executar casos de teste (C-c C-p r)"
+            "[F2] Executar solução (C-u <f2>: sem * Debug)"
             #'contest-run
             'cp/org-button-run-face)
+           sp
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face "D")
+            "Debug"
+            "[F3] Depurar em runtime com breakpoints (C-u: escolher motor)"
+            #'contest-debug)))
+         (copy-group
+          (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
             "Copy"
-            "[F3] Copiar código completo com imports/main (Codeforces/AtCoder)"
+            "[F4] Copiar código completo com imports/main (Codeforces/AtCoder)"
             #'contest-copy
             'cp/org-button-copy-face)
+           sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
             "Solution"
-            "[F4] Copiar apenas class/func Solution sem main() (LeetCode)"
+            "[F5] Copiar apenas class/func Solution sem main() (LeetCode)"
             #'contest-copy-solution
             'cp/org-button-copy-face)))
-         (extra-chips
-          (when full-p
-            (delq nil
-                  (list
-                   (cp/org--make-chip
-                    (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
-                    lang
-                    "[F5] Trocar linguagem da solução (C-c C-p l)"
-                    #'contest-switch-language)
-                   (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-edit" 'cp/org-button-face "E")
-                    "Code"
-                    "[F6] Editar solução no modo nativo (LSP/Tree-sitter; C-c ')"
-                    #'contest-edit-code)
-                   (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "+")
-                    (if raw-tty "+Case" "Case")
-                    "[F7] Adicionar caso de teste (C-c C-p +)"
-                    #'contest-add-case)
-                   (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face "-")
-                    (if raw-tty "-Case" "Case")
-                    "[F8] Remover último caso de teste (C-c C-p -)"
-                    #'contest-remove-case)
-                   (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face "~")
-                    "Clear"
-                    "[F9] Limpar seção de saída obtida (C-c C-p k)"
-                    #'contest-clear-output)
-                   (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
-                    "Reset"
-                    "[F10] Reiniciar notebook completo | Só código (C-u <f10>)"
-                    #'contest-reset)
-                   (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face "|")
-                    "Split"
-                    "[F11] Alternar janela dividida para Saída Obtida"
-                    #'contest-toggle-split)
-                   (cp/org--status-chip raw-tty)))))
-         (chips (append core-chips extra-chips)))
-    (mapconcat #'identity chips sep)))
+         (lang-group
+          (cp/org--make-chip
+           (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
+           lang
+           "[F6] Trocar linguagem da solução (C-c C-p l)"
+           #'contest-switch-language))
+         (state-group
+          (concat timer-chip sp (cp/org--status-chip raw-tty))))
+    (mapconcat #'identity (list run-group copy-group lang-group state-group) sep)))
+
+(defun contest--make-heading-overlay (pos chips raw-tty)
+  "Attach contextual CHIPS via `after-string' overlay at POS honoring RAW-TTY."
+  (when (and pos (integerp pos) (<= pos (point-max)))
+    (let* ((sep (if raw-tty " " " "))
+           (body (mapconcat #'identity (delq nil chips) sep))
+           (ov (make-overlay pos pos nil t nil)))
+      (overlay-put ov 'cp-org-ui t)
+      (overlay-put ov 'after-string (concat (if raw-tty "  " "   ") body))
+      (push ov cp/org--ui-overlays)
+      ov)))
 
 (defun contest-ui-refresh ()
-  "Refresh virtual toolbar overlays and pinned header-line in Contest buffer."
+  "Refresh compact header-line toolbar and contextual heading overlays."
   (when (or (derived-mode-p 'contest-mode)
             (bound-and-true-p cp/org-ui-mode))
     (cp/org-ui-clear-overlays)
     (setq header-line-format (concat " " (cp/org--toolbar-string 'full)))
-    (when-let* ((bounds (cp--org-solution-bounds))
-                (pos (plist-get bounds :begin-pos)))
-      (let ((ov (make-overlay pos pos nil t nil)))
-        (overlay-put ov 'cp-org-ui t)
-        (overlay-put ov 'before-string (concat (cp/org--toolbar-string 'inline) "\n"))
-        (push ov cp/org--ui-overlays)))
-    (let ((cases (cp--org-extract-test-cases)))
+    (let ((raw-tty (cp/org--raw-tty-p))
+          (sols (cp--org-extract-solutions))
+          (cases (cp--org-extract-test-cases))
+          (case-fold-search t))
+      (save-excursion
+        (goto-char (point-min))
+        (when (re-search-forward "^\\*[ \t]+Entrada\\b.*$" nil t)
+          (contest--make-heading-overlay
+           (line-end-position)
+           (list
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face raw-tty "+")
+             (if raw-tty "+Case" "Case")
+             "[F8] Adicionar caso de teste (C-c C-p +)"
+             #'contest-add-case)
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face raw-tty "-")
+             (if raw-tty "-Case" "Case")
+             "[F9] Remover último caso de teste (C-c C-p -)"
+             #'contest-remove-case))
+           raw-tty))
+        (goto-char (point-min))
+        (when (re-search-forward "^\\*[ \t]+Solu[cç][aã]o\\b.*$" nil t)
+          (contest--make-heading-overlay
+           (line-end-position)
+           (list
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-edit" 'cp/org-button-face raw-tty "E")
+             "Code"
+             "[F7] Editar solução no modo nativo (LSP/Tree-sitter; C-c ')"
+             #'contest-edit-code)
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face raw-tty "+")
+             "Sol"
+             "[C-c C-p s] Adicionar alternativa de solução neste arquivo"
+             #'contest-add-solution)
+            (when (>= (length sols) 2)
+              (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face raw-tty "-")
+               "Sol"
+               "[C-c C-p S] Remover última alternativa de solução"
+               #'contest-remove-solution))
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face raw-tty "!")
+             "Reset"
+             "[F11] Reiniciar notebook completo | Só código (C-u <f11>)"
+             #'contest-reset))
+           raw-tty))
+        (goto-char (point-min))
+        (when (re-search-forward "^\\*[ \t]+Debug\\b.*$" nil t)
+          (let* ((on-p contest--debug-inject-enabled)
+                 (face (if on-p 'cp/org-status-ac-face 'cp/org-button-face))
+                 (ic (if on-p "nf-cod-pass_filled" "nf-cod-circle"))
+                 (fb (if on-p "ON" "OFF")))
+            (contest--make-heading-overlay
+             (line-end-position)
+             (list
+              (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon ic face raw-tty fb)
+               (if on-p "On" "Off")
+               "[C-c C-p D] Alternar injeção do bloco * Debug nas execuções locais"
+               #'contest-toggle-debug-inject
+               face))
+             raw-tty)))
+        (goto-char (point-min))
+        (when (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b.*$" nil t)
+          (contest--make-heading-overlay
+           (line-end-position)
+           (list
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face raw-tty "~")
+             "Clear"
+             "[F10] Limpar seção de saída obtida (C-c C-p k)"
+             #'contest-clear-output)
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face raw-tty "|")
+             "Split"
+             "[F12] Alternar janela dividida para Saída Obtida"
+             #'contest-toggle-split))
+           raw-tty)))
       (when (> (length cases) 1)
-        (let ((raw-tty (cp/org--raw-tty-p)))
-          (dolist (c cases)
-            (let* ((id (plist-get c :id))
-                   (pos (plist-get c :pos))
-                   (ov (make-overlay pos pos nil t nil))
-                   (chip (cp/org--make-chip
-                          (cp/org--icon #'nerd-icons-codicon "nf-cod-play"
-                                        'cp/org-button-run-face raw-tty ">")
-                          (format "Run #%s" id)
-                          (format "Executar apenas caso %s" id)
-                          (let ((cid id))
-                            (lambda () (contest-run cid)))
-                          'cp/org-button-run-face)))
-              (overlay-put ov 'cp-org-ui t)
-              (overlay-put ov 'before-string (concat chip " "))
-              (push ov cp/org--ui-overlays))))))))
+        (dolist (c cases)
+          (let* ((id (plist-get c :id))
+                 (pos (plist-get c :pos))
+                 (eol (save-excursion (goto-char pos) (line-end-position)))
+                 (cid id))
+            (contest--make-heading-overlay
+             eol
+             (list
+              (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face raw-tty ">")
+               (format "Run #%s" id)
+               (format "Executar apenas caso %s" id)
+               (lambda () (contest-run cid))
+               'cp/org-button-run-face))
+             raw-tty))))
+      (when (> (length sols) 1)
+        (dolist (s sols)
+          (let* ((sid (plist-get s :id))
+                 (bpos (plist-get s :begin-pos))
+                 (eol (save-excursion (goto-char bpos) (line-end-position)))
+                 (target-id sid))
+            (contest--make-heading-overlay
+             eol
+             (list
+              (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face raw-tty ">")
+               (format "Run #%s" sid)
+               (format "Executar solução %s" sid)
+               (lambda () (contest-run nil target-id))
+               'cp/org-button-run-face)
+              (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face raw-tty "D")
+               (format "Debug #%s" sid)
+               (format "Depurar solução %s em runtime" sid)
+               (lambda () (contest-debug nil target-id))
+               'cp/org-button-face))
+             raw-tty)))))))
 
 (defalias 'cp/org-ui-refresh #'contest-ui-refresh)
 
@@ -873,11 +1189,135 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
         (cp--org-insert-section-in-order
          "* Solução"
          (format "#+begin_src %s\n%s\n#+end_src" target-lang starter)
-         '("^\\*[ \t]+Sa[ií]da Obtida\\b")))))
+         '("^\\*[ \t]+Debug\\b" "^\\*[ \t]+Sa[ií]da Obtida\\b")))))
     (setq cp/org--last-status nil)
     (contest-ui-refresh)
     (message "Contest: linguagem alterada para %s" target-lang)
     target-lang))
+
+(defun contest-add-solution (&optional lang)
+  "Append an alternative `sol-N' solution block in `* Solução' for LANG."
+  (interactive
+   (list (completing-read "Linguagem da solução extra: "
+                          (mapcar #'car cp/org-languages-alist)
+                          nil t nil nil
+                          (or (car (cp--org-extract-solution))
+                              contest/default-language
+                              "python"))))
+  (let* ((fallback-lang (or (car (cp--org-extract-solution))
+                            contest/default-language
+                            "python"))
+         (target-lang (or (cp--normalize-org-lang (or lang fallback-lang))
+                          "python"))
+         (spec (cdr (assoc target-lang cp/org-languages-alist)))
+         (_ (unless spec
+              (user-error "Linguagem '%s' não registrada em cp/org-languages-alist" lang)))
+         (starter (or (plist-get spec :starter) ""))
+         (sols (cp--org-extract-solutions))
+         (max-idx (max 1 (length sols))))
+    (dolist (s sols)
+      (let ((id (plist-get s :id)))
+        (when (string-match "\\`[0-9]+\\'" id)
+          (setq max-idx (max max-idx (string-to-number id))))))
+    (let* ((next-idx (if (null sols) 1 (1+ max-idx)))
+           (sol-name (format "sol-%d" next-idx))
+           (block (format "#+NAME: %s\n#+begin_src %s\n%s\n#+end_src"
+                          sol-name target-lang starter))
+           (cursor-pos nil))
+      (save-excursion
+        (goto-char (point-min))
+        (if (let ((case-fold-search t))
+              (re-search-forward "^\\*[ \t]+Solu[cç][aã]o\\b.*$" nil t))
+            (let* ((head-end (line-end-position))
+                   (next-head (let ((case-fold-search t))
+                                (if (re-search-forward "^\\*[ \t]+" nil t)
+                                    (match-beginning 0)
+                                  (point-max))))
+                   (at-eof (= next-head (point-max))))
+              (goto-char next-head)
+              (skip-chars-backward " \t\n")
+              (let ((content-end (max head-end (point))))
+                (delete-region content-end next-head)
+                (goto-char content-end)
+                (insert (if (= content-end head-end) "\n" "\n\n")
+                        block
+                        (if at-eof "\n" "\n\n"))
+                (when (search-backward "#+begin_src" content-end t)
+                  (forward-line 1)
+                  (setq cursor-pos (point)))))
+          (let ((sec-start (cp--org-insert-section-in-order
+                            "* Solução" block
+                            '("^\\*[ \t]+Debug\\b" "^\\*[ \t]+Sa[ií]da Obtida\\b"))))
+            (goto-char sec-start)
+            (when (search-forward "#+begin_src" nil t)
+              (forward-line 1)
+              (setq cursor-pos (point))))))
+      (when (and (called-interactively-p 'any) cursor-pos)
+        (goto-char cursor-pos))
+      (setq cp/org--last-status nil)
+      (contest-ui-refresh)
+      (message "Contest: solução %s (%s) adicionada" sol-name target-lang)
+      sol-name)))
+
+(defun contest-remove-solution ()
+  "Remove the last solution block when 2 or more solutions exist."
+  (interactive)
+  (let ((sols (cp--org-extract-solutions)))
+    (when (<= (length sols) 1)
+      (user-error "Mantendo pelo menos 1 solução no notebook"))
+    (let* ((last-sol (car (last sols)))
+           (last-id (plist-get last-sol :id))
+           (beg (or (plist-get last-sol :name-pos)
+                    (plist-get last-sol :begin-pos)))
+           (end (min (point-max) (1+ (plist-get last-sol :end-pos)))))
+      (save-excursion
+        (delete-region beg end)
+        (goto-char beg)
+        (skip-chars-backward " \t\n")
+        (let ((ws-start (point)))
+          (skip-chars-forward " \t\n")
+          (delete-region ws-start (point))
+          (unless (or (eobp) (= ws-start (point-min)))
+            (insert (if (looking-at "[ \t]*#\\+NAME:\\|[ \t]*#\\+begin_src\\|\\*[ \t]+")
+                        "\n\n"
+                      "\n")))))
+      (setq cp/org--last-status nil)
+      (contest-ui-refresh)
+      (message "Contest: solução #%s removida" last-id)
+      last-id)))
+
+(defun contest-toggle-debug-inject ()
+  "Create or toggle the optional `* Debug' code injection section."
+  (interactive)
+  (let ((has-debug
+         (save-excursion
+           (goto-char (point-min))
+           (let ((case-fold-search t))
+             (re-search-forward "^\\*+[ \t]+Debug\\b" nil t)))))
+    (if has-debug
+        (progn
+          (setq contest--debug-inject-enabled (not contest--debug-inject-enabled))
+          (contest-ui-refresh)
+          (message "Contest: bloco * Debug %s"
+                   (if contest--debug-inject-enabled "ativado (On)" "desativado (Off)")))
+      (let* ((lang (or (car (cp--org-extract-solution))
+                       contest/default-language
+                       "python"))
+             (spec (cdr (assoc lang cp/org-languages-alist)))
+             (dbg-starter (or (plist-get spec :debug-starter) ""))
+             (block (format "#+begin_src %s\n%s\n#+end_src" lang dbg-starter))
+             (pos nil))
+        (save-excursion
+          (setq pos (cp--org-insert-section-in-order
+                     "* Debug" block '("^\\*[ \t]+Sa[ií]da Obtida\\b"))))
+        (setq contest--debug-inject-enabled t)
+        (when (and (called-interactively-p 'any) pos)
+          (goto-char pos)
+          (when (search-forward "#+begin_src" nil t)
+            (forward-line 1)))
+        (contest-ui-refresh)
+        (message "Contest: seção * Debug criada (%s)" lang)))
+    contest--debug-inject-enabled))
 
 (defun cp/org-reset (&optional code-only)
   "Reset entire Contest notebook cleanly, preserving language and title.
@@ -1026,10 +1466,12 @@ Returns example body position."
                "^\\*[ \t]+Entrada\\b.*$" in-block "* Entrada"
                '("^\\*[ \t]+Sa[ií]da Esperada\\b"
                  "^\\*[ \t]+Solu[cç][aã]o\\b"
+                 "^\\*[ \t]+Debug\\b"
                  "^\\*[ \t]+Sa[ií]da Obtida\\b")))
         (cp--org-append-block-in-section
          "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" exp-block "* Saída Esperada"
          '("^\\*[ \t]+Solu[cç][aã]o\\b"
+           "^\\*[ \t]+Debug\\b"
            "^\\*[ \t]+Sa[ií]da Obtida\\b")))
       (when (and (called-interactively-p 'any) cursor-pos)
         (goto-char cursor-pos))
@@ -1078,12 +1520,18 @@ Returns example body position."
   (cond
    ((string= path "run") (contest-run))
    ((string-prefix-p "run:" path) (contest-run (substring path 4)))
+   ((string= path "debug") (contest-debug))
+   ((string-prefix-p "debug:" path) (contest-debug (substring path 6)))
    ((string= path "copy") (contest-copy nil))
    ((string= path "copy-solution") (contest-copy t))
    ((string= path "lang") (call-interactively #'contest-switch-language))
    ((string= path "edit") (contest-edit-code))
    ((string= path "add-case") (contest-add-case))
    ((string= path "remove-case") (contest-remove-case))
+   ((string= path "add-sol") (call-interactively #'contest-add-solution))
+   ((string= path "remove-sol") (contest-remove-solution))
+   ((string= path "toggle-debug") (contest-toggle-debug-inject))
+   ((string= path "timer") (contest-timer-toggle))
    ((string= path "reset") (call-interactively #'contest-reset))
    ((string= path "clear") (contest-clear-output))
    ((string= path "split") (contest-toggle-split))
@@ -1104,7 +1552,7 @@ Returns example body position."
    :export (lambda (_path _desc _backend) "")))
 
 (defun contest-edit-code ()
-  "Open `* Solução' block in its native language major mode (LSP/Tree-sitter)."
+  "Open active `* Solução' block in its native language mode (LSP/Tree-sitter)."
   (interactive)
   (let ((bounds (cp--org-solution-bounds)))
     (unless bounds
@@ -1127,23 +1575,30 @@ Returns example body position."
 (defun contest--apply-keybindings (map)
   "Populate Contest notebook keybindings in keymap MAP."
   (define-key map (kbd "<f2>")  #'contest-run)
-  (define-key map (kbd "<f3>")  #'contest-copy)
-  (define-key map (kbd "<f4>")  #'contest-copy-solution)
-  (define-key map (kbd "<f5>")  #'contest-switch-language)
-  (define-key map (kbd "<f6>")  #'contest-edit-code)
-  (define-key map (kbd "<f7>")  #'contest-add-case)
-  (define-key map (kbd "<f8>")  #'contest-remove-case)
-  (define-key map (kbd "<f9>")  #'contest-clear-output)
-  (define-key map (kbd "<f10>") #'contest-reset)
-  (define-key map (kbd "<f11>") #'contest-toggle-split)
+  (define-key map (kbd "<f3>")  #'contest-debug)
+  (define-key map (kbd "<f4>")  #'contest-copy)
+  (define-key map (kbd "<f5>")  #'contest-copy-solution)
+  (define-key map (kbd "<f6>")  #'contest-switch-language)
+  (define-key map (kbd "<f7>")  #'contest-edit-code)
+  (define-key map (kbd "<f8>")  #'contest-add-case)
+  (define-key map (kbd "<f9>")  #'contest-remove-case)
+  (define-key map (kbd "<f10>") #'contest-clear-output)
+  (define-key map (kbd "<f11>") #'contest-reset)
+  (define-key map (kbd "<f12>") #'contest-toggle-split)
   (define-key map (kbd "C-c C-p r") #'contest-run)
+  (define-key map (kbd "C-c C-p d") #'contest-debug)
+  (define-key map (kbd "C-c C-p D") #'contest-toggle-debug-inject)
   (define-key map (kbd "C-c C-p y") #'contest-copy)
   (define-key map (kbd "C-c C-p Y") #'contest-copy-solution)
   (define-key map (kbd "C-c C-p l") #'contest-switch-language)
   (define-key map (kbd "C-c C-p e") #'contest-edit-code)
   (define-key map (kbd "C-c C-p +") #'contest-add-case)
   (define-key map (kbd "C-c C-p -") #'contest-remove-case)
+  (define-key map (kbd "C-c C-p s") #'contest-add-solution)
+  (define-key map (kbd "C-c C-p S") #'contest-remove-solution)
   (define-key map (kbd "C-c C-p k") #'contest-clear-output)
+  (define-key map (kbd "C-c C-p t") #'contest-timer-toggle)
+  (define-key map (kbd "C-c C-p T") #'contest-timer-reset)
   map)
 
 (defvar contest-mode-map
@@ -1155,7 +1610,9 @@ Returns example body position."
   "Keymap active when `cp/org-ui-mode' is enabled.")
 
 (defun contest--cleanup-ui ()
-  "Clear Contest toolbar overlays and restore previous `header-line-format'."
+  "Clear Contest toolbar overlays, stop timers, and restore `header-line-format'."
+  (contest--timer-stop-object)
+  (setq contest--timer-running nil)
   (cp/org-ui-clear-overlays)
   (if cp/org--saved-header-line-p
       (setq header-line-format cp/org--saved-header-line)
@@ -1175,6 +1632,7 @@ Returns example body position."
   (setq-local cp/org--saved-header-line-p (local-variable-p 'header-line-format))
   (setq-local cp/org--saved-header-line header-line-format)
   (add-hook 'change-major-mode-hook #'contest--cleanup-ui nil t)
+  (add-hook 'kill-buffer-hook #'contest--timer-stop-object nil t)
   (when (and contest/auto-template
              buffer-file-name
              (zerop (buffer-size))
@@ -1229,21 +1687,26 @@ Returns example body position."
               #'contest-src-run
               'cp/org-button-run-face)
              (cp/org--make-chip
+              (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face "D")
+              "Debug"
+              "[F3] Salvar e depurar em runtime"
+              #'contest-src-debug)
+             (cp/org--make-chip
               (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
               "Copy"
-              "[F3] Salvar e copiar código completo"
+              "[F4] Salvar e copiar código completo"
               #'contest-src-copy
               'cp/org-button-copy-face)
              (cp/org--make-chip
               (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
               "Solution"
-              "[F4] Salvar e copiar apenas Solution"
+              "[F5] Salvar e copiar apenas Solution"
               #'contest-src-copy-solution
               'cp/org-button-copy-face)
              (cp/org--make-chip
               (funcall icon #'nerd-icons-codicon "nf-cod-check" 'cp/org-button-face "v")
               "Done"
-              "[F6] Salvar e voltar ao caderno Contest (C-c ')"
+              "[F7] Salvar e voltar ao caderno Contest (C-c ')"
               #'org-edit-src-exit)
              (let ((cp/org--last-status status))
                (cp/org--status-chip raw-tty)))))
@@ -1267,6 +1730,16 @@ Returns example body position."
              (contest-run case-id))
       (contest-src--refresh-header))))
 
+(defun contest-src-debug (&optional case-id)
+  "Sync current edit buffer to parent Contest notebook and launch debugger for CASE-ID."
+  (interactive)
+  (let ((parent (contest-src--parent-buffer)))
+    (unless parent
+      (user-error "Buffer atual não está associado a um caderno Contest"))
+    (contest-src--sync-to-parent parent)
+    (with-current-buffer parent
+      (contest-debug case-id))))
+
 (defun contest-src-copy (&optional solution-only)
   "Sync edit buffer to parent Contest notebook and copy code to clipboard."
   (interactive "P")
@@ -1285,10 +1758,12 @@ Returns example body position."
 (defvar contest-src-edit-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "<f2>") #'contest-src-run)
-    (define-key map (kbd "<f3>") #'contest-src-copy)
-    (define-key map (kbd "<f4>") #'contest-src-copy-solution)
-    (define-key map (kbd "<f6>") #'org-edit-src-exit)
+    (define-key map (kbd "<f3>") #'contest-src-debug)
+    (define-key map (kbd "<f4>") #'contest-src-copy)
+    (define-key map (kbd "<f5>") #'contest-src-copy-solution)
+    (define-key map (kbd "<f7>") #'org-edit-src-exit)
     (define-key map (kbd "C-c C-p r") #'contest-src-run)
+    (define-key map (kbd "C-c C-p d") #'contest-src-debug)
     map)
   "Keymap active in `contest-src-edit-mode' native solution edit buffers.")
 
@@ -1394,13 +1869,14 @@ Returns example body position."
     (list :id id :status status :elapsed-ms elapsed-ms :exit-code exit-code
           :actual actual :stderr stderr-out :expected expected-raw)))
 
-(defun contest-run (&optional case-id)
-  "Execute solution src block in current Contest buffer for CASE-ID or all cases."
-  (interactive)
-  (let ((sol (cp--org-extract-solution)))
-    (unless sol
-      (user-error "Nenhum bloco #+begin_src encontrado em * Solução (use <f5> ou <f10>)"))
-    (let* ((lang (car sol))
+(defun contest-run (&optional case-id sol-id no-debug)
+  "Execute active solution block for CASE-ID (all when nil) and SOL-ID.
+When NO-DEBUG is non-nil (interactive prefix argument), skip `* Debug'."
+  (interactive (list nil nil current-prefix-arg))
+  (let ((bounds (cp--org-solution-bounds sol-id)))
+    (unless bounds
+      (user-error "Nenhum bloco #+begin_src encontrado em * Solução (use <f6> ou <f11>)"))
+    (let* ((lang (plist-get bounds :lang))
            (entry (assoc lang cp/org-languages-alist))
            (spec (cdr entry))
            (_ (unless entry
@@ -1408,7 +1884,10 @@ Returns example body position."
            (bin (cp--resolve-language-binary entry))
            (_ (unless bin
                 (user-error "Toolchain de '%s' não encontrado no PATH" lang)))
-           (code (cdr sol))
+           (raw-code (plist-get bounds :code))
+           (dbg-code (when (and (not no-debug) contest--debug-inject-enabled)
+                       (cp--org-extract-debug-block lang)))
+           (code (cp--org-combine-with-debug lang raw-code dbg-code))
            (all-cases (or (cp--org-extract-test-cases)
                           (list (list :id "default" :input "" :expected nil))))
            (cases (if case-id
@@ -1479,10 +1958,258 @@ Returns example body position."
         (contest-ui-refresh)
         (message "Contest (%s): %s (%.2f ms)" lang (upcase (symbol-name overall-status)) total-ms)
         (list :status overall-status :lang lang :elapsed-ms total-ms :exit-code exit-code
-              :passed passed :total total
+              :passed passed :total total :sol-id (plist-get bounds :id)
               :actual actual :stderr first-stderr :expected expected-raw :cases results)))))
 
 (defalias 'cp/org-run #'contest-run)
+
+(defvar contest--debugpy-cache nil
+  "Cached alist mapping Python binaries to non-nil when `debugpy' is installed.")
+
+(defun contest--python-has-debugpy-p (bin)
+  "Return non-nil when Python binary BIN can import `debugpy'."
+  (let ((cached (assoc bin contest--debugpy-cache)))
+    (if cached
+        (cdr cached)
+      (let ((ok (and bin
+                     (zerop (call-process bin nil nil nil "-c" "import debugpy")))))
+        (push (cons bin ok) contest--debugpy-cache)
+        ok))))
+
+(defun contest--lua-stepper-script ()
+  "Return compact pure-Lua interactive stepper script compatible with 5.1/5.4/LuaJIT."
+  (concat
+   "local script = arg[1]\n"
+   "local infile = arg[2]\n"
+   "if infile and infile ~= '' then io.input(infile) end\n"
+   "local bps = {}\n"
+   "local mode = 'step'\n"
+   "local function show_locals(lvl)\n"
+   "  local i = 1\n"
+   "  while true do\n"
+   "    local k, v = debug.getlocal(lvl, i)\n"
+   "    if not k then break end\n"
+   "    if k:sub(1, 1) ~= '(' then io.stderr:write(string.format('  %s = %s\\n', k, tostring(v))) end\n"
+   "    i = i + 1\n"
+   "  end\n"
+   "end\n"
+   "local function hook(event, line)\n"
+   "  local info = debug.getinfo(2, 'S')\n"
+   "  if not info or not info.short_src or not info.short_src:find('solution.lua', 1, true) then return end\n"
+   "  if mode == 'continue' and not bps[line] then return end\n"
+   "  io.stderr:write(string.format('lua-dbg:%d> ', line))\n"
+   "  io.stderr:flush()\n"
+   "  while true do\n"
+   "    local cmd = io.read('*l')\n"
+   "    if not cmd or cmd == 'n' or cmd == 's' or cmd == '' then mode = 'step'; return end\n"
+   "    if cmd == 'c' then mode = 'continue'; return end\n"
+   "    if cmd == 'q' then os.exit(0) end\n"
+   "    if cmd == 'bt' then io.stderr:write(debug.traceback('', 2) .. '\\n') end\n"
+   "    local bnum = cmd:match('^b%s+(%d+)')\n"
+   "    if bnum then bps[tonumber(bnum)] = true; io.stderr:write('bp line ' .. bnum .. '\\n') end\n"
+   "    if cmd == 'p' then show_locals(3) end\n"
+   "    io.stderr:write(string.format('lua-dbg:%d> ', line))\n"
+   "    io.stderr:flush()\n"
+   "  end\n"
+   "end\n"
+   "local fn, err = loadfile(script)\n"
+   "if not fn then io.stderr:write(tostring(err) .. '\\n'); os.exit(1) end\n"
+   "debug.sethook(hook, 'l')\n"
+   "fn()\n"))
+
+(defun contest--resolve-debugger (lang &optional preferred)
+  "Resolve debugger engine, tool, and binary for LANG with optional PREFERRED backend."
+  (let* ((pref (or preferred contest/debug-backend 'auto))
+         (try-engines (if (eq pref 'auto) '(dape realgud gud terminal) (list pref)))
+         (entry (assoc lang cp/org-languages-alist))
+         (bin (when entry (cp--resolve-language-binary entry))))
+    (catch 'resolved
+      (dolist (eng try-engines)
+        (pcase lang
+          ((or "c" "cpp" "rust")
+           (let ((lldb-dap (executable-find "lldb-dap"))
+                 (lldb (executable-find "lldb"))
+                 (gdb (executable-find "gdb")))
+             (cond
+              ((and (eq eng 'dape) (fboundp 'dape) lldb-dap)
+               (throw 'resolved (list :engine 'dape :tool "lldb-dap" :bin lldb-dap)))
+              ((and (eq eng 'dape) (fboundp 'dape) gdb)
+               (throw 'resolved (list :engine 'dape :tool "gdb" :bin gdb)))
+              ((and (eq eng 'realgud) (fboundp 'realgud--lldb) lldb)
+               (throw 'resolved (list :engine 'realgud :tool "lldb" :bin lldb)))
+              ((and (eq eng 'realgud) (fboundp 'realgud:gdb) gdb)
+               (throw 'resolved (list :engine 'realgud :tool "gdb" :bin gdb)))
+              ((and (eq eng 'gud) gdb)
+               (throw 'resolved (list :engine 'gud :tool "gdb" :bin gdb)))
+              ((and (eq eng 'terminal) (or lldb gdb))
+               (throw 'resolved (list :engine 'terminal
+                                      :tool (if lldb "lldb" "gdb")
+                                      :bin (or lldb gdb)))))))
+          ("python"
+           (when bin
+             (cond
+              ((and (eq eng 'dape) (fboundp 'dape) (contest--python-has-debugpy-p bin))
+               (throw 'resolved (list :engine 'dape :tool "debugpy" :bin bin)))
+              ((and (eq eng 'realgud) (fboundp 'realgud:pdb))
+               (throw 'resolved (list :engine 'realgud :tool "pdb" :bin bin)))
+              ((memq eng '(gud terminal))
+               (throw 'resolved (list :engine 'gud :tool "pdb" :bin bin))))))
+          ("go"
+           (let ((dlv (executable-find "dlv")))
+             (cond
+              ((and (eq eng 'dape) (fboundp 'dape) dlv)
+               (throw 'resolved (list :engine 'dape :tool "dlv" :bin dlv)))
+              ((and (memq eng '(terminal realgud gud)) dlv)
+               (throw 'resolved (list :engine 'terminal :tool "dlv" :bin dlv))))))
+          ("java"
+           (let ((jdb-bin (executable-find "jdb")))
+             (when (and jdb-bin (memq eng '(gud terminal)))
+               (throw 'resolved (list :engine 'gud :tool "jdb" :bin jdb-bin)))))
+          ((or "javascript" "typescript")
+           (let ((node (or (executable-find "node") bin)))
+             (cond
+              ((and (eq eng 'realgud) (fboundp 'realgud:node-inspect) node)
+               (throw 'resolved (list :engine 'realgud :tool "node-inspect" :bin node)))
+              ((and (eq eng 'terminal) node)
+               (throw 'resolved (list :engine 'terminal :tool "node-inspect" :bin node))))))
+          ("haskell"
+           (let ((ghci (executable-find "ghci")))
+             (when (and ghci (eq eng 'terminal))
+               (throw 'resolved (list :engine 'terminal :tool "ghci" :bin ghci)))))
+          ("lua"
+           (when (and bin (eq eng 'terminal))
+             (throw 'resolved (list :engine 'terminal :tool "lua-stepper" :bin bin))))))
+      nil)))
+
+(defun contest--debug-prepare-artifacts (&optional case-id sol-id)
+  "Write solution, optional `* Debug', `in.txt', and debug binary under temp dir."
+  (let ((bounds (cp--org-solution-bounds sol-id)))
+    (unless bounds
+      (user-error "Nenhum bloco #+begin_src encontrado em * Solução"))
+    (let* ((lang (plist-get bounds :lang))
+           (entry (assoc lang cp/org-languages-alist))
+           (spec (cdr entry))
+           (_ (unless entry
+                (user-error "Linguagem '%s' não registrada em cp/org-languages-alist" lang)))
+           (bin (cp--resolve-language-binary entry))
+           (_ (unless bin
+                (user-error "Toolchain de '%s' não encontrado no PATH" lang)))
+           (dir (file-name-as-directory
+                 (expand-file-name "contest-debug" temporary-file-directory)))
+           (ext (plist-get spec :ext))
+           (src (expand-file-name (concat (if (string= lang "java") "Solution" "solution") ext) dir))
+           (in-file (expand-file-name "in.txt" dir))
+           (exe (when (eq (plist-get spec :mode) 'compiled)
+                  (expand-file-name (if (eq system-type 'windows-nt) "solution.exe" "solution.out") dir)))
+           (lua-stepper (when (string= lang "lua")
+                          (expand-file-name "contest-lua-dbg.lua" dir)))
+           (raw-code (plist-get bounds :code))
+           (dbg-code (when contest--debug-inject-enabled
+                       (cp--org-extract-debug-block lang)))
+           (code (cp--org-combine-with-debug lang raw-code dbg-code))
+           (cases (or (cp--org-extract-test-cases)
+                      (list (list :id "1" :input "" :expected nil))))
+           (case-spec (or (and case-id
+                               (seq-find (lambda (c) (string= (plist-get c :id) case-id)) cases))
+                          (car cases)))
+           (input-data (or (plist-get case-spec :input) "")))
+      (unless (file-directory-p dir)
+        (make-directory dir t))
+      (let ((coding-system-for-write 'utf-8-unix))
+        (with-temp-file src (insert code))
+        (with-temp-file in-file
+          (insert input-data)
+          (unless (string-suffix-p "\n" input-data)
+            (insert "\n")))
+        (when lua-stepper
+          (with-temp-file lua-stepper (insert (contest--lua-stepper-script)))))
+      (when (eq (plist-get spec :mode) 'compiled)
+        (with-temp-buffer
+          (let* ((coding-system-for-read 'utf-8)
+                 (flags (append (or (plist-get spec :debug-flags)
+                                    (plist-get spec :flags))
+                                (list src "-o" exe)))
+                 (exit (apply #'call-process bin nil (current-buffer) nil flags)))
+            (unless (zerop exit)
+              (user-error "Erro ao compilar para debug:\n%s" (buffer-string))))))
+      (when (string= lang "java")
+        (when-let* ((javac (executable-find "javac")))
+          (with-temp-buffer
+            (let ((exit (call-process javac nil (current-buffer) nil "-g" src)))
+              (unless (zerop exit)
+                (user-error "Erro ao compilar Java para debug:\n%s" (buffer-string)))))))
+      (list :dir dir :lang lang :bin bin :src src :exe exe
+            :input-file in-file :lua-stepper lua-stepper))))
+
+(defun contest-debug (&optional case-id sol-id backend)
+  "Launch runtime debugger for active solution with CASE-ID input.
+With interactive prefix argument, choose BACKEND explicitly."
+  (interactive
+   (list nil nil
+         (when current-prefix-arg
+           (intern (completing-read "Debugger backend: "
+                                    '("auto" "dape" "realgud" "gud" "terminal")
+                                    nil t nil nil "auto")))))
+  (let* ((arts (contest--debug-prepare-artifacts case-id sol-id))
+         (lang (plist-get arts :lang))
+         (dir (plist-get arts :dir))
+         (src (plist-get arts :src))
+         (exe (plist-get arts :exe))
+         (in-file (plist-get arts :input-file))
+         (lua-stepper (plist-get arts :lua-stepper))
+         (resolved (contest--resolve-debugger lang backend)))
+    (unless resolved
+      (user-error "Nenhum debugger disponível no PATH para %s" lang))
+    (let ((engine (plist-get resolved :engine))
+          (tool (plist-get resolved :tool))
+          (bin (plist-get resolved :bin))
+          (default-directory dir)
+          (process-environment (append '("LOCAL=1" "CONTEST_LOCAL=1") process-environment)))
+      (find-file-other-window src)
+      (pcase engine
+        ('dape
+         (pcase lang
+           ((or "c" "cpp" "rust")
+            (if (string= tool "lldb-dap")
+                (dape (list :type 'lldb :request "launch" :command bin
+                            :program exe :cwd dir :args '[]
+                            :stdio (vector in-file nil nil)))
+              (dape (list :type 'gdb :request "launch" :command bin
+                          :command-args '("-i=dap")
+                          :program exe :cwd dir))))
+           ("python"
+            (dape (list :type 'debugpy :request "launch" :program src :cwd dir
+                        :console "integratedTerminal")))
+           ("go"
+            (dape (list :type 'dlv :request "launch" :program src :cwd dir)))))
+        ('realgud
+         (cond
+          ((string= tool "lldb") (realgud--lldb (format "%s %s" bin exe)))
+          ((string= tool "gdb") (realgud:gdb (format "%s -i=mi %s" bin exe)))
+          ((string= tool "pdb") (realgud:pdb (format "%s -m pdb %s" bin src)))
+          ((string= tool "node-inspect") (realgud:node-inspect (format "%s inspect %s" bin src)))))
+        ('gud
+         (cond
+          ((string= tool "gdb") (gdb (format "%s -i=mi %s" bin exe)))
+          ((string= tool "pdb") (pdb (format "%s -m pdb %s" bin src)))
+          ((string= tool "jdb") (jdb (format "%s -classpath %s Solution" bin dir)))))
+        ('terminal
+         (let ((buf (pcase tool
+                      ("lua-stepper"
+                       (make-comint-in-buffer "contest-debug" nil bin nil lua-stepper src in-file))
+                      ("ghci"
+                       (make-comint-in-buffer "contest-debug" nil bin nil src))
+                      ("dlv"
+                       (make-comint-in-buffer "contest-debug" nil bin nil "debug" src))
+                      ("lldb"
+                       (make-comint-in-buffer "contest-debug" nil bin nil exe))
+                      ("gdb"
+                       (make-comint-in-buffer "contest-debug" nil bin nil exe))
+                      (_
+                       (make-comint-in-buffer "contest-debug" nil bin nil "inspect" src)))))
+           (pop-to-buffer buf))))
+      (message "Contest Debug (%s via %s/%s)" lang engine tool)
+      resolved)))
 
 (defun cp/compile-and-run ()
   "Run Contest notebook, active `org-src' edit buffer, or standalone source file."
@@ -1601,12 +2328,18 @@ Returns example body position."
   (global-set-key (kbd "<f9>") #'cp/compile-and-run)
   (global-set-key (kbd "C-c C-p o") #'contest)
   (global-set-key (kbd "C-c C-p r") #'cp/compile-and-run)
+  (global-set-key (kbd "C-c C-p d") #'contest-debug)
+  (global-set-key (kbd "C-c C-p D") #'contest-toggle-debug-inject)
   (global-set-key (kbd "C-c C-p y") #'contest-copy)
   (global-set-key (kbd "C-c C-p l") #'contest-switch-language)
   (global-set-key (kbd "C-c C-p e") #'contest-edit-code)
   (global-set-key (kbd "C-c C-p +") #'contest-add-case)
   (global-set-key (kbd "C-c C-p -") #'contest-remove-case)
+  (global-set-key (kbd "C-c C-p s") #'contest-add-solution)
+  (global-set-key (kbd "C-c C-p S") #'contest-remove-solution)
   (global-set-key (kbd "C-c C-p k") #'contest-clear-output)
+  (global-set-key (kbd "C-c C-p t") #'contest-timer-toggle)
+  (global-set-key (kbd "C-c C-p T") #'contest-timer-reset)
   (global-set-key (kbd "C-c C-p w") #'cp/workspace)
   (global-set-key (kbd "C-c C-p n") #'cp/new-problem)
   (global-set-key (kbd "C-c C-p i") #'cp/insert-snippet))
