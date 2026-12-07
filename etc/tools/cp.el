@@ -62,8 +62,12 @@
      :ext ".py"
      :bins ("python3" "python")
      :mode runner
+     :dbg-call-re "\\bdbg[ \t]*("
+     :dbg-def-re "^[ \t]*def[ \t]+dbg\\b"
+     :dbg-noop-run "def dbg(*_):\n    pass"
+     :dbg-noop-copy "def dbg(*_):\n    pass"
      :debug-starter "import os, sys\n\ndef dbg(*args):\n    if os.getenv('LOCAL'):\n        print('[dbg]', *args, file=sys.stderr)"
-     :starter "import sys\n\ndef solve():\n    data = sys.stdin.read().strip()\n    if not data:\n        return\n\nsolve()")
+     :starter "import sys\n\nsys.setrecursionlimit(10**6)\n\ndef solve():\n    tokens = sys.stdin.buffer.read().split()\n    if not tokens:\n        return\n    it = iter(tokens)\n    out = []\n    _ = it\n    if out:\n        sys.stdout.write('\\n'.join(map(str, out)) + '\\n')\n\nif __name__ == '__main__':\n    solve()")
     ("cpp"
      :aliases ("c++" "cc" "cxx")
      :ext ".cpp"
@@ -72,8 +76,12 @@
      :flags ("-std=c++23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
      :debug-flags ("-std=c++23" "-g" "-O0" "-Wall" "-Wextra" "-DLOCAL")
      :unix-flags ("-fsanitize=address,undefined")
-     :debug-starter "#include <iostream>\n#ifdef LOCAL\n#define dbg(x) std::cerr << \"[dbg] \" << #x << \" = \" << (x) << '\\n'\n#else\n#define dbg(x)\n#endif"
-     :starter "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n\n    return 0;\n}")
+     :dbg-call-re "\\bdbg[ \t]*("
+     :dbg-def-re "#[ \t]*define[ \t]+dbg\\b"
+     :dbg-noop-run "#ifndef dbg\n#define dbg(...) ((void)0)\n#endif"
+     :dbg-noop-copy "#ifndef LOCAL\n#define dbg(...) ((void)0)\n#endif"
+     :debug-starter "#include <iostream>\n#include <string_view>\n#include <type_traits>\n#include <utility>\n#ifdef LOCAL\ntemplate <typename T>\nconcept DbgIterable = requires(const T& v) { v.begin(); v.end(); } && !std::is_convertible_v<T, std::string_view>;\ninline void _dbg_val(const auto& v);\ntemplate <typename A, typename B>\ninline void _dbg_val(const std::pair<A, B>& p) { std::cerr << '('; _dbg_val(p.first); std::cerr << \", \"; _dbg_val(p.second); std::cerr << ')'; }\ninline void _dbg_val(const auto& v) {\n    if constexpr (DbgIterable<std::decay_t<decltype(v)>>) {\n        std::cerr << '['; bool f = true;\n        for (const auto& x : v) { if (!f) std::cerr << \", \"; f = false; _dbg_val(x); }\n        std::cerr << ']';\n    } else { std::cerr << v; }\n}\ninline void _dbg_out(const char*) {}\ntemplate <typename H, typename... T>\ninline void _dbg_out(const char* n, const H& h, const T&... t) {\n    while (*n == ' ') ++n;\n    if constexpr (sizeof...(t) == 0) {\n        std::cerr << \"[dbg] \" << n << \" = \"; _dbg_val(h); std::cerr << '\\n';\n    } else {\n        const char* c = n; int d = 0;\n        while (*c && (*c != ',' || d > 0)) { d += (*c == '(' || *c == '[' || *c == '{') - (*c == ')' || *c == ']' || *c == '}'); ++c; }\n        std::cerr << \"[dbg] \"; std::cerr.write(n, c - n) << \" = \"; _dbg_val(h); std::cerr << \" | \";\n        _dbg_out(c + 1, t...);\n    }\n}\n#define dbg(...) _dbg_out(#__VA_ARGS__, __VA_ARGS__)\n#else\n#define dbg(...) ((void)0)\n#endif"
+     :starter "#include <bits/stdc++.h>\nusing namespace std;\nusing ll = long long;\n\nstatic void solve() {\n}\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    solve();\n    return 0;\n}")
     ("c"
      :aliases ()
      :ext ".c"
@@ -82,15 +90,23 @@
      :flags ("-std=c23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
      :debug-flags ("-std=c23" "-g" "-O0" "-Wall" "-Wextra" "-DLOCAL")
      :unix-flags ("-fsanitize=address,undefined")
-     :debug-starter "#include <stdio.h>\n#ifdef LOCAL\n#define dbg_int(x) fprintf(stderr, \"[dbg] %s = %d\\n\", #x, (int)(x))\n#else\n#define dbg_int(x)\n#endif"
-     :starter "#include <stdio.h>\n\nint main(void) {\n    return 0;\n}")
+     :dbg-call-re "\\bdbg_int[ \t]*("
+     :dbg-def-re "#[ \t]*define[ \t]+dbg_int\\b"
+     :dbg-noop-run "#ifndef dbg_int\n#define dbg_int(...) ((void)0)\n#endif"
+     :dbg-noop-copy "#ifndef LOCAL\n#define dbg_int(...) ((void)0)\n#endif"
+     :debug-starter "#include <stdio.h>\n#ifdef LOCAL\n#define dbg_int(x) fprintf(stderr, \"[dbg] %s = %d\\n\", #x, (int)(x))\n#else\n#define dbg_int(...)\n#endif"
+     :starter "#include <stdint.h>\n#include <stdio.h>\n#include <stdlib.h>\n\ntypedef long long ll;\n\nint main(void) {\n    return 0;\n}")
     ("java"
      :aliases ()
      :ext ".java"
      :bins ("java")
      :mode runner
-     :debug-starter "// Set LOCAL=1 automatically on run\nfinal class Dbg { static void log(Object x) { if (System.getenv(\"LOCAL\") != null) System.err.println(\"[dbg] \" + x); } }"
-     :starter "import java.util.*;\n\npublic class Solution {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n    }\n}")
+     :dbg-call-re "\\bDbg\\.log[ \t]*("
+     :dbg-def-re "\\bclass[ \t]+Dbg\\b"
+     :dbg-noop-run "final class Dbg { static void log(Object x) {} }"
+     :dbg-noop-copy "final class Dbg { static void log(Object x) {} }"
+     :debug-starter "final class Dbg { static void log(Object x) { if (System.getenv(\"LOCAL\") != null) System.err.println(\"[dbg] \" + x); } }"
+     :starter "import java.io.*;\nimport java.util.*;\n\npublic class Main {\n    public static void main(String[] args) throws Exception {\n        BufferedReader br = new BufferedReader(new InputStreamReader(System.in));\n        StringBuilder out = new StringBuilder();\n        String line = br.readLine();\n        if (line != null && out.length() > 0) System.out.print(out);\n    }\n}")
     ("rust"
      :aliases ("rs")
      :ext ".rs"
@@ -98,44 +114,64 @@
      :mode compiled
      :flags ("-O" "--cfg" "local")
      :debug-flags ("-g" "--cfg" "local")
-     :debug-starter "#[cfg(local)]\nmacro_rules! ldbg { ($val:expr) => { eprintln!(\"[dbg] {} = {:?}\", stringify!($val), &$val); }; }\n#[cfg(not(local))]\nmacro_rules! ldbg { ($val:expr) => {}; }"
-     :starter "use std::io::{self, Read};\n\nfn main() {\n    let mut input = String::new();\n    let _ = io::stdin().read_to_string(&mut input);\n}")
+     :dbg-call-re "\\bldbg![ \t]*("
+     :dbg-def-re "macro_rules![ \t]+ldbg\\b"
+     :dbg-noop-run "macro_rules! ldbg { ($($t:tt)*) => {}; }"
+     :dbg-noop-copy "#[cfg(not(local))]\nmacro_rules! ldbg { ($($t:tt)*) => {}; }"
+     :debug-starter "#[cfg(local)]\nmacro_rules! ldbg { ($($val:expr),+ $(,)?) => { $(eprintln!(\"[dbg] {} = {:?}\", stringify!($val), &$val));+ }; }\n#[cfg(not(local))]\nmacro_rules! ldbg { ($($t:tt)*) => {}; }"
+     :starter "use std::io::{self, BufWriter, Read, Write};\n\nfn main() {\n    let mut input = String::new();\n    let _ = io::stdin().read_to_string(&mut input);\n    let mut it = input.split_whitespace();\n    let _ = it.next();\n    let stdout = io::stdout();\n    let mut out = BufWriter::new(stdout.lock());\n    let _ = out.flush();\n}")
     ("go"
      :aliases ("golang")
      :ext ".go"
      :bins ("go")
      :mode runner
      :runner-args ("run")
+     :dbg-call-re "\\bdbg[ \t]*("
+     :dbg-def-re "^[ \t]*func[ \t]+dbg\\b"
+     :dbg-noop-run "func dbg(_ ...any) {}"
+     :dbg-noop-copy "func dbg(_ ...any) {}"
      :debug-starter "import (\n    \"fmt\"\n    \"os\"\n)\n\nfunc dbg(args ...any) {\n    if os.Getenv(\"LOCAL\") != \"\" {\n        fmt.Fprintln(os.Stderr, append([]any{\"[dbg]\"}, args...)...)\n    }\n}"
-     :starter "package main\n\nimport \"fmt\"\n\nfunc main() {\n    _ = fmt.Sprint()\n}")
+     :starter "package main\n\nimport (\n    \"bufio\"\n    \"os\"\n)\n\nfunc main() {\n    in := bufio.NewReaderSize(os.Stdin, 1<<20)\n    out := bufio.NewWriterSize(os.Stdout, 1<<20)\n    defer out.Flush()\n    _ = in\n}")
     ("haskell"
      :aliases ("hs")
      :ext ".hs"
      :bins ("runghc")
      :mode runner
      :debug-starter "import Debug.Trace (trace)"
-     :starter "main :: IO ()\nmain = do\n    contents <- getContents\n    putStr contents")
+     :starter "main :: IO ()\nmain = do\n    contents <- getContents\n    let _tokens = words contents\n    pure ()")
     ("javascript"
      :aliases ("js")
      :ext ".js"
      :bins ("bun" "node")
      :mode runner
+     :dbg-call-re "\\bdbg[ \t]*("
+     :dbg-def-re "\\b\\(?:const\\|let\\|var\\|function\\)[ \t]+dbg\\b"
+     :dbg-noop-run "const dbg = () => {};"
+     :dbg-noop-copy "const dbg = () => {};"
      :debug-starter "const dbg = (...args) => { if (process.env.LOCAL) console.error('[dbg]', ...args); };"
-     :starter "const fs = require('fs');\nconst input = fs.readFileSync(0, 'utf8').trim();")
+     :starter "'use strict';\nconst fs = require('fs');\nconst tokens = fs.readFileSync(0, 'utf8').trim().split(/\\s+/);\nconst out = [];\nif (out.length) process.stdout.write(out.join('\\n') + '\\n');")
     ("typescript"
      :aliases ("ts")
      :ext ".ts"
      :bins ("bun" "tsx")
      :mode runner
+     :dbg-call-re "\\bdbg[ \t]*("
+     :dbg-def-re "\\b\\(?:const\\|let\\|var\\|function\\)[ \t]+dbg\\b"
+     :dbg-noop-run "const dbg = (..._args: unknown[]): void => {};"
+     :dbg-noop-copy "const dbg = (..._args: unknown[]): void => {};"
      :debug-starter "const dbg = (...args: unknown[]) => { if (process.env.LOCAL) console.error('[dbg]', ...args); };"
-     :starter "import * as fs from 'fs';\nconst input = fs.readFileSync(0, 'utf8').trim();")
+     :starter "import * as fs from 'fs';\nconst tokens: string[] = fs.readFileSync(0, 'utf8').trim().split(/\\s+/);\nconst out: string[] = [];\nif (out.length) process.stdout.write(out.join('\\n') + '\\n');")
     ("lua"
      :aliases ()
      :ext ".lua"
      :bins ("luajit" "lua")
      :mode runner
+     :dbg-call-re "\\bdbg[ \t]*("
+     :dbg-def-re "\\bfunction[ \t]+dbg\\b"
+     :dbg-noop-run "local function dbg() end"
+     :dbg-noop-copy "local function dbg() end"
      :debug-starter "local function dbg(...) if os.getenv('LOCAL') then io.stderr:write('[dbg] ', table.concat({...}, ' '), '\\n') end end"
-     :starter "local input = io.read('*a')"))
+     :starter "local raw = io.read('*a') or ''\nlocal tokens = {}\nfor w in raw:gmatch('%S+') do tokens[#tokens + 1] = w end\nlocal out = {}\nif #out > 0 then io.write(table.concat(out, '\\n'), '\\n') end"))
   "Declarative specification of supported languages for `contest' and `contest-run'.")
 
 (defvaralias 'contest-languages-alist 'cp/org-languages-alist)
@@ -459,16 +495,27 @@
                "\n"))))))))
 
 (defun cp--org-extract-test-cases ()
-  "Extract all paired `input*' and `expected*' blocks from current Org buffer."
+  "Extract paired `case-N-in/out' or legacy `input*/expected*' blocks."
   (save-excursion
     (goto-char (point-min))
     (let ((case-fold-search t)
+          (name-re "^[ \t]*#\\+NAME:[ \t]*\\(?:case[-_]?\\([A-Za-z0-9]+\\)[-_]in\\|input\\([-_]?[A-Za-z0-9]+\\)?\\)[ \t]*$")
           (cases nil))
-      (while (re-search-forward "^[ \t]*#\\+NAME:[ \t]*input\\([-_]?[A-Za-z0-9]+\\)?[ \t]*$" nil t)
+      (while (re-search-forward name-re nil t)
         (let* ((name-pos (match-beginning 0))
-               (suffix (or (match-string 1) ""))
-               (raw-id (replace-regexp-in-string "\\`[-_]+" "" suffix))
-               (clean-id (if (string-empty-p raw-id) "1" raw-id)))
+               (paired-id (match-string 1))
+               (suffix (or (match-string 2) ""))
+               (raw-id (or paired-id
+                           (replace-regexp-in-string "\\`[-_]+" "" suffix)))
+               (clean-id (if (string-empty-p raw-id) "1" raw-id))
+               (heading-pos
+                (save-excursion
+                  (goto-char name-pos)
+                  (let ((bound (save-excursion (forward-line -2) (line-beginning-position))))
+                    (when (re-search-backward
+                           (format "^\\*+[ \t]+Caso[ \t]+%s\\b.*$" (regexp-quote clean-id))
+                           bound t)
+                      (match-beginning 0))))))
           (forward-line 1)
           (when (looking-at "^[ \t]*#\\+begin_\\(example\\|src\\)\\(?:[ \t].*\\)?$")
             (let ((end-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote (match-string 1))))
@@ -478,17 +525,27 @@
                                    (buffer-substring-no-properties beg (match-beginning 0))
                                    "\n"))
                        (exp-str
-                        (if (string-empty-p suffix)
-                            (or (cp--org-extract-named-block "expected")
-                                (cp--org-extract-named-block "expected-1")
-                                (cp--org-extract-named-block "expected_1"))
+                        (cond
+                         (paired-id
+                          (or (cp--org-extract-named-block (concat "case-" clean-id "-out"))
+                              (cp--org-extract-named-block (concat "case_" clean-id "_out"))
+                              (cp--org-extract-named-block (concat "expected-" clean-id))
+                              (cp--org-extract-named-block (concat "expected_" clean-id))))
+                         ((string-empty-p suffix)
+                          (or (cp--org-extract-named-block "expected")
+                              (cp--org-extract-named-block "expected-1")
+                              (cp--org-extract-named-block "expected_1")))
+                         (t
                           (or (cp--org-extract-named-block (concat "expected" suffix))
                               (cp--org-extract-named-block (concat "expected-" clean-id))
                               (cp--org-extract-named-block (concat "expected_" clean-id))
-                              (cp--org-extract-named-block (concat "expected" clean-id))))))
+                              (cp--org-extract-named-block (concat "expected" clean-id)))))))
                   (push (list :id (if (string-empty-p clean-id) "default" clean-id)
-                              :name (concat "input" suffix)
+                              :name (if paired-id
+                                        (concat "case-" clean-id "-in")
+                                      (concat "input" suffix))
                               :pos name-pos
+                              :heading-pos (or heading-pos name-pos)
                               :input input-str
                               :expected exp-str)
                         cases)))))))
@@ -600,15 +657,32 @@
   "Combine CODE for LANG with optional DEBUG-CODE for local execution only."
   (if (or (null debug-code) (string-empty-p (string-trim debug-code)))
       code
-    (if (and (string= lang "go")
-             (string-match "\\`\\(?:[ \t]*\n\\)*[ \t]*package[ \t]+[^\n]+\n?" code))
-        (let ((pkg-end (match-end 0)))
-          (concat (substring code 0 pkg-end)
-                  "\n"
-                  debug-code
-                  "\n\n"
-                  (substring code pkg-end)))
-      (concat debug-code "\n\n" code))))
+    (cond
+     ((string= lang "java")
+      (concat code "\n\n" debug-code))
+     ((and (string= lang "go")
+           (string-match "\\`\\(?:[ \t]*\n\\)*[ \t]*package[ \t]+[^\n]+\n?" code))
+      (let ((pkg-end (match-end 0)))
+        (concat (substring code 0 pkg-end)
+                "\n"
+                debug-code
+                "\n\n"
+                (substring code pkg-end))))
+     (t
+      (concat debug-code "\n\n" code)))))
+
+(defun contest--ensure-dbg-noop (lang code mode)
+  "Guarantee compile-time/no-op `dbg' stub for LANG CODE in MODE (`run' or `copy').
+Returns (RESULT-CODE . INJECTED-P)."
+  (let* ((spec (cdr (assoc lang cp/org-languages-alist)))
+         (call-re (plist-get spec :dbg-call-re))
+         (def-re (plist-get spec :dbg-def-re))
+         (noop (plist-get spec (if (eq mode 'copy) :dbg-noop-copy :dbg-noop-run))))
+    (if (and call-re noop
+             (string-match-p call-re code)
+             (or (null def-re) (not (string-match-p def-re code))))
+        (cons (cp--org-combine-with-debug lang code noop) t)
+      (cons code nil))))
 
 (defun cp--org-strip-balanced-block (code header-re)
   "Remove block starting with HEADER-RE and balanced braces from CODE."
@@ -1082,7 +1156,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
           (case-fold-search t))
       (save-excursion
         (goto-char (point-min))
-        (when (re-search-forward "^\\*[ \t]+Entrada\\b.*$" nil t)
+        (when (re-search-forward "^\\*[ \t]+\\(?:Casos de Teste\\|Entrada\\)\\b.*$" nil t)
           (contest--make-heading-overlay
            (line-end-position)
            (list
@@ -1156,7 +1230,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (when (> (length cases) 1)
         (dolist (c cases)
           (let* ((id (plist-get c :id))
-                 (pos (plist-get c :pos))
+                 (pos (or (plist-get c :heading-pos) (plist-get c :pos)))
                  (eol (save-excursion (goto-char pos) (line-end-position)))
                  (cid id))
             (contest--make-heading-overlay
@@ -1167,7 +1241,13 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                (format "Run #%s" id)
                (format "[Mouse-1] Executar caso %s — modo limpo" id)
                (lambda () (contest-run cid))
-               'cp/org-button-run-face))
+               'cp/org-button-run-face)
+              (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face raw-tty "T")
+               (format "Trace #%s" id)
+               (format "[Mouse-1] Executar caso %s com Trace (dbg)" id)
+               (lambda () (contest-run-debug cid))
+               'cp/org-button-dbg-face))
              raw-tty))))
       (when (> (length sols) 1)
         (dolist (s sols)
@@ -1208,21 +1288,27 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (user-error "Nenhum bloco #+begin_src encontrado em * Solução"))
     (let* ((lang (car sol))
            (raw (string-trim-right (cdr sol) "\n"))
-           (text (if solution-only (cp--org-strip-harness lang raw) raw)))
+           (stripped (if solution-only (cp--org-strip-harness lang raw) raw))
+           (guarded (contest--ensure-dbg-noop lang stripped 'copy))
+           (text (car guarded))
+           (stub-note (if (cdr guarded) " (stub dbg no-op incluído)" "")))
       (kill-new text)
       (when (and (display-graphic-p) (fboundp 'gui-set-selection))
         (ignore-errors (gui-set-selection 'CLIPBOARD text)))
       (message "%s"
                (cond
-                ((and solution-only (string= text raw))
-                 (format "CP Org: código completo copiado (sem harness/Solution para filtrar, %d linhas)"
+                ((and solution-only (string= stripped raw))
+                 (format "CP Org: código completo copiado%s (sem harness/Solution para filtrar, %d linhas)"
+                         stub-note
                          (length (split-string text "\n"))))
                 (solution-only
-                 (format "CP Org: Solution copiado sem harness (%d linhas, %d chars)"
+                 (format "CP Org: Solution copiado sem harness%s (%d linhas, %d chars)"
+                         stub-note
                          (length (split-string text "\n"))
                          (length text)))
                 (t
-                 (format "CP Org: código completo copiado (%d linhas, %d chars)"
+                 (format "CP Org: código completo copiado%s (%d linhas, %d chars)"
+                         stub-note
                          (length (split-string text "\n"))
                          (length text)))))
       text)))
@@ -1260,8 +1346,10 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
      (concat "#+TITLE: %s\n"
              "#+CONTEST: t\n\n"
              "* Enunciado\n\n"
-             "* Entrada\n#+NAME: input-1\n#+begin_example\n\n#+end_example\n\n"
-             "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n\n#+end_example\n\n"
+             "* Casos de Teste\n"
+             "** Caso 1\n"
+             "#+NAME: case-1-in\n#+begin_example\n\n#+end_example\n"
+             "#+NAME: case-1-out\n#+begin_example\n\n#+end_example\n\n"
              "* Solução\n#+begin_src %s\n%s\n#+end_src\n\n"
              "* Saída Obtida\n")
      clean-title
@@ -1594,39 +1682,85 @@ Returns example body position."
                       (setq deleted t)))))))))
       deleted)))
 
+(defun contest--delete-case-subtree (id)
+  "Delete `** Caso ID' subtree under `* Casos de Teste' cleanly; return non-nil if found."
+  (save-excursion
+    (let ((case-fold-search t))
+      (goto-char (point-min))
+      (when (re-search-forward
+             (format "^\\*\\*+[ \t]+Caso[ \t]+%s\\b.*$" (regexp-quote id))
+             nil t)
+        (let* ((beg (match-beginning 0))
+               (end (if (re-search-forward "^\\*\\{1,2\\}[ \t]+" nil t)
+                        (match-beginning 0)
+                      (point-max))))
+          (delete-region beg end)
+          (goto-char beg)
+          (skip-chars-backward " \t\n")
+          (let ((ws-start (point)))
+            (skip-chars-forward " \t\n")
+            (delete-region ws-start (point))
+            (unless (or (eobp) (= ws-start (point-min)))
+              (insert "\n\n")))
+          t)))))
+
 (defun cp/org-add-case ()
-  "Append a paired `input-N' and `expected-N' test case in current Org buffer."
+  "Append paired `** Caso N' (`case-N-in/out') or legacy `input-N/expected-N'."
   (interactive)
   (let* ((cases (cp--org-extract-test-cases))
-         (max-idx 1))
+         (max-idx 1)
+         (legacy-p (save-excursion
+                     (let ((case-fold-search t))
+                       (and (progn (goto-char (point-min))
+                                   (re-search-forward "^\\*[ \t]+Entrada\\b" nil t))
+                            (not (progn (goto-char (point-min))
+                                        (re-search-forward "^\\*[ \t]+Casos de Teste\\b" nil t))))))))
     (dolist (c cases)
       (let ((id (plist-get c :id)))
         (when (string-match "\\`[0-9]+\\'" id)
           (setq max-idx (max max-idx (string-to-number id))))))
-    (let* ((next-idx (if (null cases) 1 (max 2 (1+ max-idx))))
-           (in-name (format "input-%d" next-idx))
-           (exp-name (format "expected-%d" next-idx))
-           (in-block (format "#+NAME: %s\n#+begin_example\n\n#+end_example" in-name))
-           (exp-block (format "#+NAME: %s\n#+begin_example\n\n#+end_example" exp-name))
-           (cursor-pos nil))
-      (save-excursion
-        (setq cursor-pos
+    (let ((next-idx (if (null cases) 1 (max 2 (1+ max-idx)))))
+      (if legacy-p
+          (let* ((in-name (format "input-%d" next-idx))
+                 (exp-name (format "expected-%d" next-idx))
+                 (in-block (format "#+NAME: %s\n#+begin_example\n\n#+end_example" in-name))
+                 (exp-block (format "#+NAME: %s\n#+begin_example\n\n#+end_example" exp-name))
+                 (cursor-pos nil))
+            (save-excursion
+              (setq cursor-pos
+                    (cp--org-append-block-in-section
+                     "^\\*[ \t]+Entrada\\b.*$" in-block "* Entrada"
+                     '("^\\*[ \t]+Sa[ií]da Esperada\\b"
+                       "^\\*[ \t]+Solu[cç][aã]o\\b"
+                       "^\\*[ \t]+Debug\\b"
+                       "^\\*[ \t]+Sa[ií]da Obtida\\b")))
               (cp--org-append-block-in-section
-               "^\\*[ \t]+Entrada\\b.*$" in-block "* Entrada"
-               '("^\\*[ \t]+Sa[ií]da Esperada\\b"
-                 "^\\*[ \t]+Solu[cç][aã]o\\b"
+               "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" exp-block "* Saída Esperada"
+               '("^\\*[ \t]+Solu[cç][aã]o\\b"
                  "^\\*[ \t]+Debug\\b"
                  "^\\*[ \t]+Sa[ií]da Obtida\\b")))
-        (cp--org-append-block-in-section
-         "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" exp-block "* Saída Esperada"
-         '("^\\*[ \t]+Solu[cç][aã]o\\b"
-           "^\\*[ \t]+Debug\\b"
-           "^\\*[ \t]+Sa[ií]da Obtida\\b")))
-      (when (and (called-interactively-p 'any) cursor-pos)
-        (goto-char cursor-pos))
-      (cp/org-ui-refresh)
-      (message "CP Org: caso %d adicionado (%s / %s)" next-idx in-name exp-name)
-      (cons in-name exp-name))))
+            (when (and (called-interactively-p 'any) cursor-pos)
+              (goto-char cursor-pos))
+            (cp/org-ui-refresh)
+            (message "CP Org: caso %d adicionado (%s / %s)" next-idx in-name exp-name)
+            (cons in-name exp-name))
+        (let* ((in-name (format "case-%d-in" next-idx))
+               (out-name (format "case-%d-out" next-idx))
+               (pair-block (format "** Caso %d\n#+NAME: %s\n#+begin_example\n\n#+end_example\n#+NAME: %s\n#+begin_example\n\n#+end_example"
+                                   next-idx in-name out-name))
+               (cursor-pos nil))
+          (save-excursion
+            (setq cursor-pos
+                  (cp--org-append-block-in-section
+                   "^\\*[ \t]+Casos de Teste\\b.*$" pair-block "* Casos de Teste"
+                   '("^\\*[ \t]+Solu[cç][aã]o\\b"
+                     "^\\*[ \t]+Debug\\b"
+                     "^\\*[ \t]+Sa[ií]da Obtida\\b"))))
+          (when (and (called-interactively-p 'any) cursor-pos)
+            (goto-char cursor-pos))
+          (cp/org-ui-refresh)
+          (message "Contest: caso %d adicionado (%s / %s)" next-idx in-name out-name)
+          (cons in-name out-name))))))
 
 (defun cp/org-remove-case ()
   "Remove the last test case pair when more than one case exists."
@@ -1635,13 +1769,20 @@ Returns example body position."
     (when (<= (length cases) 1)
       (user-error "Mantendo pelo menos 1 caso de teste no notebook"))
     (let* ((last-id (plist-get (car (last cases)) :id))
-           (in-names (list (concat "input-" last-id) (concat "input_" last-id)))
-           (exp-names (list (concat "expected-" last-id) (concat "expected_" last-id))))
-      (cp--org-delete-named-block in-names)
-      (cp--org-delete-named-block exp-names)
+           (in-names (list (concat "case-" last-id "-in")
+                           (concat "case_" last-id "_in")
+                           (concat "input-" last-id)
+                           (concat "input_" last-id)))
+           (exp-names (list (concat "case-" last-id "-out")
+                            (concat "case_" last-id "_out")
+                            (concat "expected-" last-id)
+                            (concat "expected_" last-id))))
+      (unless (contest--delete-case-subtree last-id)
+        (cp--org-delete-named-block in-names)
+        (cp--org-delete-named-block exp-names))
       (setq cp/org--last-status nil)
       (cp/org-ui-refresh)
-      (message "CP Org: caso %s removido" last-id)
+      (message "Contest: caso %s removido" last-id)
       last-id)))
 
 (defun cp/org-toggle-split ()
@@ -2107,7 +2248,9 @@ When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'."
            (raw-code (plist-get bounds :code))
            (dbg-code (when with-debug
                        (cp--org-extract-debug-block lang)))
-           (code (cp--org-combine-with-debug lang raw-code dbg-code))
+           (code (if with-debug
+                     (cp--org-combine-with-debug lang raw-code dbg-code)
+                   (car (contest--ensure-dbg-noop lang raw-code 'run))))
            (all-cases (or (cp--org-extract-test-cases)
                           (list (list :id "default" :input "" :expected nil))))
            (cases (if case-id
