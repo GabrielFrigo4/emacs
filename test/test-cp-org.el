@@ -656,6 +656,65 @@
       (let ((arts (contest--debug-prepare-artifacts)))
         (should (file-exists-p (plist-get arts :lua-stepper)))))))
 
+(ert-deftest test-cp-org/icon-face-order-and-dape-stop-on-entry ()
+  "Verify Contest icons put `:inherit' before `:family' and `dape' stops on entry."
+  (let ((nerd-icons-font-family "Symbols Nerd Font"))
+    (cl-letf (((symbol-function 'display-graphic-p) (lambda (&rest _) t))
+              ((symbol-function 'nerd-icons-codicon)
+               (lambda (name &rest args)
+                 (propertize (format "C:%s" name)
+                             'display `(raise ,(or (plist-get args :v-adjust) 0.0))))))
+      (let* ((ic (cp/org--icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face nil ">"))
+             (fprop (get-text-property 0 'face ic)))
+        (should (eq (car fprop) :inherit))
+        (should (eq (plist-get fprop :inherit) 'cp/org-button-run-face))
+        (should (equal (plist-get fprop :family) "Symbols Nerd Font"))
+        (should (equal (plist-get fprop :height) 1.1))
+        (should (eq (plist-get fprop :weight) 'normal))
+        (should (equal (get-text-property 0 'display ic) '(raise -0.05))))))
+  (let ((captured nil))
+    (cl-letf (((symbol-function 'find-file-other-window) #'ignore)
+              ((symbol-function 'dape) (lambda (cfg) (setq captured cfg)))
+              ((symbol-function 'contest--debug-prepare-artifacts)
+               (lambda (&rest _)
+                 (list :dir "/tmp/contest-debug/"
+                       :lang "cpp"
+                       :bin "/usr/bin/g++"
+                       :src "/tmp/contest-debug/solution.cpp"
+                       :exe "/tmp/contest-debug/solution.out"
+                       :input-file "/tmp/contest-debug/in.txt"
+                       :lua-stepper nil))))
+      (cl-letf (((symbol-function 'contest--resolve-debugger)
+                 (lambda (&rest _) '(:engine dape :tool "gdb" :bin "/usr/bin/gdb"))))
+        (contest-debug)
+        (should (equal (plist-get captured 'command) "/usr/bin/gdb"))
+        (should-not (plist-member captured :command))
+        (should (eq (plist-get captured :stopAtBeginningOfMainSubprogram) t)))
+      (cl-letf (((symbol-function 'contest--resolve-debugger)
+                 (lambda (&rest _) '(:engine dape :tool "lldb-dap" :bin "/usr/bin/lldb-dap"))))
+        (contest-debug)
+        (should (equal (plist-get captured 'command) "/usr/bin/lldb-dap"))
+        (should-not (plist-member captured :command))
+        (should (eq (plist-get captured :stopOnEntry) t)))))
+  (let ((captured nil))
+    (cl-letf (((symbol-function 'find-file-other-window) #'ignore)
+              ((symbol-function 'dape) (lambda (cfg) (setq captured cfg)))
+              ((symbol-function 'contest--debug-prepare-artifacts)
+               (lambda (&rest _)
+                 (list :dir "/tmp/contest-debug/"
+                       :lang "python"
+                       :bin "/usr/bin/python3"
+                       :src "/tmp/contest-debug/solution.py"
+                       :exe nil
+                       :input-file "/tmp/contest-debug/in.txt"
+                       :lua-stepper nil)))
+              ((symbol-function 'contest--resolve-debugger)
+               (lambda (&rest _) '(:engine dape :tool "debugpy" :bin "/usr/bin/python3"))))
+      (contest-debug)
+      (should (equal (plist-get captured 'command) "/usr/bin/python3"))
+      (should-not (plist-member captured :command))
+      (should (eq (plist-get captured :stopOnEntry) t)))))
+
 (ert-deftest test-cp-org/wa-diff-and-timer ()
   "Verify WA first-mismatch diff line and Contest timer lifecycle/cleanup."
   (skip-unless (or (executable-find "python3") (executable-find "python")))

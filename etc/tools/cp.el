@@ -728,12 +728,15 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
   "Render Nerd Icon via FN for NAME and FACE unless RAW-TTY; else FALLBACK."
   (if (and (not raw-tty) (display-graphic-p) (fboundp fn))
       (let* ((nerd-icons-scale-factor 1.0)
-             (glyph (funcall fn name :v-adjust 0.0))
+             (glyph (funcall fn name :v-adjust -0.05))
              (icon-family (or (bound-and-true-p nerd-icons-font-family)
                               (and (fboundp 'interface/resolve-nerd-icons-font)
                                    (interface/resolve-nerd-icons-font))
                               "Symbols Nerd Font"))
-             (merged (list :family icon-family :inherit face)))
+             (merged (list :inherit face
+                           :family icon-family
+                           :height 1.1
+                           :weight 'normal)))
         (propertize glyph 'face merged 'font-lock-face merged))
     (propertize fallback 'face face)))
 
@@ -888,14 +891,14 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
             "Run"
-            "[F2] Executar solução (C-u <f2>: sem * Debug)"
+            "[F2] Executar solução | C-c C-p D: bloco dbg() (stderr) | C-u <f2>: sem dbg"
             #'contest-run
             'cp/org-button-run-face)
            sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face "D")
             "Debug"
-            "[F3] Depurar em runtime com breakpoints (C-u: escolher motor)"
+            "[F3] Debugger interativo (pausa na linha 1/main; C-u: motor) | Print rápido: C-c C-p D"
             #'contest-debug)))
          (copy-group
           (concat
@@ -1683,13 +1686,13 @@ Returns example body position."
              (cp/org--make-chip
               (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
               "Run"
-              "[F2] Salvar e executar casos de teste"
+              "[F2] Salvar e executar casos de teste | C-c C-p D: bloco dbg() (stderr)"
               #'contest-src-run
               'cp/org-button-run-face)
              (cp/org--make-chip
               (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face "D")
               "Debug"
-              "[F3] Salvar e depurar em runtime"
+              "[F3] Salvar e depurar em runtime (pausa na entrada; C-u: motor)"
               #'contest-src-debug)
              (cp/org--make-chip
               (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
@@ -2171,17 +2174,47 @@ With interactive prefix argument, choose BACKEND explicitly."
          (pcase lang
            ((or "c" "cpp" "rust")
             (if (string= tool "lldb-dap")
-                (dape (list :type 'lldb :request "launch" :command bin
-                            :program exe :cwd dir :args '[]
+                (dape (list 'command bin
+                            'command-cwd dir
+                            :type "lldb-dap"
+                            :request "launch"
+                            :program exe
+                            :cwd dir
+                            :args '[]
+                            :stopOnEntry t
                             :stdio (vector in-file nil nil)))
-              (dape (list :type 'gdb :request "launch" :command bin
-                          :command-args '("-i=dap")
-                          :program exe :cwd dir))))
+              (dape (list 'command bin
+                          'command-args '("--interpreter=dap")
+                          'command-cwd dir
+                          :request "launch"
+                          :program exe
+                          :cwd dir
+                          :args '[]
+                          :stopAtBeginningOfMainSubprogram t))))
            ("python"
-            (dape (list :type 'debugpy :request "launch" :program src :cwd dir
-                        :console "integratedTerminal")))
+            (dape (list 'command bin
+                        'command-args '("-m" "debugpy.adapter" "--host" "0.0.0.0" "--port" :autoport)
+                        'port :autoport
+                        :type "python"
+                        :request "launch"
+                        :program src
+                        :cwd dir
+                        :args '[]
+                        :justMyCode nil
+                        :console "integratedTerminal"
+                        :showReturnValue t
+                        :stopOnEntry t)))
            ("go"
-            (dape (list :type 'dlv :request "launch" :program src :cwd dir)))))
+            (dape (list 'command bin
+                        'command-args '("dap" "--listen" "127.0.0.1::autoport")
+                        'command-cwd dir
+                        'command-insert-stderr t
+                        'port :autoport
+                        :type "go"
+                        :request "launch"
+                        :program src
+                        :cwd dir
+                        :stopOnEntry t)))))
         ('realgud
          (cond
           ((string= tool "lldb") (realgud--lldb (format "%s %s" bin exe)))
@@ -2208,7 +2241,8 @@ With interactive prefix argument, choose BACKEND explicitly."
                       (_
                        (make-comint-in-buffer "contest-debug" nil bin nil "inspect" src)))))
            (pop-to-buffer buf))))
-      (message "Contest Debug (%s via %s/%s)" lang engine tool)
+      (message "Contest Debug (%s via %s/%s) — pausado na entrada (stdin: %s)"
+               lang engine tool (file-name-nondirectory in-file))
       resolved)))
 
 (defun cp/compile-and-run ()

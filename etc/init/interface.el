@@ -34,6 +34,26 @@
           (setq nerd-icons-font-family resolved))
         (funcall orig-fn resolved target)))))
 
+(defun interface/normalize-nerd-icon (icon)
+  "Reorder ICON face plist so `:inherit' precedes `:family' with normal weight."
+  (if (and (stringp icon) (> (length icon) 0))
+      (let ((props (get-text-property 0 'face icon)))
+        (if (and (listp props) (keywordp (car props)))
+            (let ((inh (plist-get props :inherit))
+                  (fam (plist-get props :family))
+                  (hgt (plist-get props :height))
+                  (fg (plist-get props :foreground))
+                  (bg (plist-get props :background))
+                  (normalized (list :weight 'normal)))
+              (when bg (setq normalized (append (list :background bg) normalized)))
+              (when fg (setq normalized (append (list :foreground fg) normalized)))
+              (when hgt (setq normalized (append (list :height hgt) normalized)))
+              (when fam (setq normalized (append (list :family fam) normalized)))
+              (setq normalized (append (list :inherit inh) normalized))
+              (propertize icon 'face normalized 'font-lock-face normalized))
+          icon))
+    icon))
+
 (use-package nerd-icons
   :ensure (:type git :host github :repo "emacsmirror/nerd-icons" :branch "master")
   :init
@@ -43,7 +63,20 @@
   :config
   (setq nerd-icons-font-family (interface/resolve-nerd-icons-font))
   (when (fboundp 'nerd-icons-set-font)
-    (advice-add 'nerd-icons-set-font :around #'interface/nerd-icons-set-font-a)))
+    (advice-add 'nerd-icons-set-font :around #'interface/nerd-icons-set-font-a))
+  (dolist (fn '(nerd-icons-ipsicon
+                nerd-icons-octicon
+                nerd-icons-pomicon
+                nerd-icons-powerline
+                nerd-icons-faicon
+                nerd-icons-wicon
+                nerd-icons-sucicon
+                nerd-icons-devicon
+                nerd-icons-codicon
+                nerd-icons-flicon
+                nerd-icons-mdicon))
+    (when (fboundp fn)
+      (advice-add fn :filter-return #'interface/normalize-nerd-icon))))
 
 ;;; --------------------------------
 ;;; THEMES
@@ -329,13 +362,14 @@ visual class is simultaneously displaying `*dashboard*'."
   (if (or raw-tty (not (fboundp fn)))
       ""
     (let* ((nerd-icons-scale-factor 1.0)
-           (icon (funcall fn name :v-adjust 0.0))
+           (icon (funcall fn name :v-adjust -0.05))
            (icon-family (or (bound-and-true-p nerd-icons-font-family)
                             (interface/resolve-nerd-icons-font)
                             "Symbols Nerd Font"))
-           (merged `(:family ,icon-family
-                             :height 1.15
-                             :inherit (,face interface/dashboard-button-face))))
+           (merged `(:inherit (,face interface/dashboard-button-face)
+                     :family ,icon-family
+                     :height 1.15
+                     :weight normal)))
       (propertize icon 'face merged 'font-lock-face merged))))
 
 (defun interface/dashboard-make-button (icon title help action face raw-tty)
