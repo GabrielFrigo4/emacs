@@ -17,6 +17,8 @@
 (autoload 'make-comint-in-buffer "comint")
 (declare-function org-src-source-buffer "org-src" ())
 (declare-function org-link-set-parameters "ol" (type &rest parameters))
+(declare-function face-remap-add-relative "face-remap" (face &rest specs))
+(declare-function face-remap-remove-relative "face-remap" (cookie))
 
 (defcustom contest/timeout-seconds 3.0
   "Maximum execution time in seconds per test case before TLE."
@@ -292,62 +294,90 @@
 
 (defface cp/org-button-face
   '((((class color) (min-colors 256))
-     (:background "#252526"
-                  :foreground "#d4d4d4"
-                  :box (:line-width (-1 . -1) :color "#3c3c3c")
-                  :weight semi-bold))
+     (:inherit default
+               :background "#252526"
+               :foreground "#d4d4d4"
+               :box (:line-width (-1 . -1) :color "#3c3c3c")
+               :weight semi-bold))
     (t (:foreground "cyan" :weight bold)))
   "Face for interactive Contest toolbar chips."
   :group 'tools)
 
 (defface cp/org-button-run-face
   '((((class color) (min-colors 256))
-     (:background "#1f3524"
-                  :foreground "#98c379"
-                  :box (:line-width (-1 . -1) :color "#3f6b47")
-                  :weight bold))
+     (:inherit default
+               :background "#1f3524"
+               :foreground "#98c379"
+               :box (:line-width (-1 . -1) :color "#3f6b47")
+               :weight bold))
     (t (:foreground "green" :weight bold)))
   "Face for the Run action chip in Org CP buffers."
   :group 'tools)
 
+(defface cp/org-button-dbg-face
+  '((((class color) (min-colors 256))
+     (:inherit default
+               :background "#332b19"
+               :foreground "#e5c07b"
+               :box (:line-width (-1 . -1) :color "#6e5a2e")
+               :weight bold))
+    (t (:foreground "yellow" :weight bold)))
+  "Face for the stderr dbg() execution chip in Contest buffers."
+  :group 'tools)
+
 (defface cp/org-button-copy-face
   '((((class color) (min-colors 256))
-     (:background "#1e2f42"
-                  :foreground "#61afef"
-                  :box (:line-width (-1 . -1) :color "#3b5f85")
-                  :weight bold))
+     (:inherit default
+               :background "#1e2f42"
+               :foreground "#61afef"
+               :box (:line-width (-1 . -1) :color "#3b5f85")
+               :weight bold))
     (t (:foreground "blue" :weight bold)))
   "Face for the Copy action chip in Org CP buffers."
   :group 'tools)
 
 (defface cp/org-button-hover-face
   '((((class color) (min-colors 256))
-     (:background "#2d3b55"
-                  :foreground "#ffffff"
-                  :box (:line-width (-1 . -1) :color "#569cd6")
-                  :weight bold))
+     (:inherit default
+               :background "#2d3b55"
+               :foreground "#ffffff"
+               :box (:line-width (-1 . -1) :color "#569cd6")
+               :weight bold))
     (t (:background "blue" :foreground "white" :weight bold)))
   "Hover face for interactive Contest toolbar chips."
   :group 'tools)
 
 (defface cp/org-status-ac-face
   '((((class color) (min-colors 256))
-     (:background "#193022"
-                  :foreground "#7ec699"
-                  :box (:line-width (-1 . -1) :color "#2d6a4f")
-                  :weight bold))
+     (:inherit default
+               :background "#193022"
+               :foreground "#7ec699"
+               :box (:line-width (-1 . -1) :color "#2d6a4f")
+               :weight bold))
     (t (:foreground "green" :weight bold)))
   "Face for Accepted status badge in Org CP buffers."
   :group 'tools)
 
+(defface cp/org-status-warn-face
+  '((((class color) (min-colors 256))
+     (:inherit default
+               :background "#362a16"
+               :foreground "#e5c07b"
+               :box (:line-width (-1 . -1) :color "#7d6229")
+               :weight bold))
+    (t (:foreground "yellow" :weight bold)))
+  "Face for TLE status badge in Contest buffers."
+  :group 'tools)
+
 (defface cp/org-status-err-face
   '((((class color) (min-colors 256))
-     (:background "#3b1d22"
-                  :foreground "#f2777a"
-                  :box (:line-width (-1 . -1) :color "#7a2e38")
-                  :weight bold))
+     (:inherit default
+               :background "#3b1d22"
+               :foreground "#f2777a"
+               :box (:line-width (-1 . -1) :color "#7a2e38")
+               :weight bold))
     (t (:foreground "red" :weight bold)))
-  "Face for WA/CE/RE/TLE status badge in Contest buffers."
+  "Face for WA/CE/RE status badge in Contest buffers."
   :group 'tools)
 
 (defface cp/org-divider-face
@@ -368,6 +398,21 @@
 
 (defvar-local cp/org--saved-header-line-p nil
   "Non-nil when `cp/org--saved-header-line' captured a buffer-local value.")
+
+(defvar-local contest--ui-revision 0
+  "Monotonic revision counter invalidating responsive header-line cache.")
+
+(defvar-local contest--toolbar-cache nil
+  "Cons of ((TIER RAW-TTY REVISION) . STRING) caching header-line render.")
+
+(defvar-local contest--header-face-cookie nil
+  "Buffer-local `face-remap-add-relative' cookie for Contest `header-line'.")
+
+(defvar-local contest-src--header-face-cookie nil
+  "Buffer-local `face-remap-add-relative' cookie for `contest-src-edit-mode'.")
+
+(defvar-local contest-src--toolbar-cache nil
+  "Cons of ((TIER RAW-TTY STATUS) . STRING) caching src edit header-line.")
 
 (defvar-local contest--debug-inject-enabled t
   "When non-nil, inject optional `* Debug' helper code on local runs.")
@@ -744,6 +789,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
   "Build clickable propertized toolbar chip ICON + TEXT with HELP, ACTION, and FACE."
   (let* ((chip-face (or face 'cp/org-button-face))
          (map (make-sparse-keymap))
+         (has-icon (and (stringp icon) (not (string-empty-p icon))))
+         (has-text (and (stringp text) (not (string-empty-p text))))
          (invoke (lambda ()
                    (if (commandp action)
                        (call-interactively action)
@@ -759,10 +806,13 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                         (funcall invoke)))
          (chip (concat
                 (propertize " " 'face chip-face)
-                (if (and icon (not (string-empty-p icon)))
-                    (concat icon (propertize " " 'face chip-face))
+                (if has-icon icon "")
+                (if (and has-icon has-text)
+                    (propertize " " 'face chip-face)
                   "")
-                (propertize (concat text " ") 'face chip-face))))
+                (if has-text
+                    (propertize (concat text " ") 'face chip-face)
+                  (propertize " " 'face chip-face)))))
     (define-key map [mouse-1] mouse-invoker)
     (define-key map [header-line mouse-1] mouse-invoker)
     (define-key map (kbd "RET") kbd-invoker)
@@ -774,34 +824,63 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                                'local-map map
                                'keymap map)
                          chip)
+    (when has-icon
+      (let* ((ic-face (get-text-property 0 'face icon))
+             (fam (and (listp ic-face) (plist-get ic-face :family)))
+             (hgt (and (listp ic-face) (plist-get ic-face :height))))
+        (when fam
+          (put-text-property
+           1 (+ 1 (length icon)) 'mouse-face
+           (list :inherit 'cp/org-button-hover-face
+                 :family fam
+                 :height (or hgt 1.1)
+                 :weight 'normal)
+           chip))))
     chip))
 
-(defun cp/org--status-chip (raw-tty)
-  "Build status badge chip from `cp/org--last-status' honoring RAW-TTY."
+(defun cp/org--status-chip (raw-tty &optional tier)
+  "Build status badge chip from `cp/org--last-status' for RAW-TTY and TIER."
   (let* ((st (plist-get cp/org--last-status :status))
          (ms (or (plist-get cp/org--last-status :elapsed-ms) 0.0))
          (passed (plist-get cp/org--last-status :passed))
          (total (plist-get cp/org--last-status :total))
+         (compact-p (memq tier '(compact icons)))
          (count-str (if (and total (> total 1) passed)
                         (format " %d/%d" passed total)
                       ""))
-         (badge (lambda (face icon-fn icon-name fb text)
-                  (let ((ic (cp/org--icon icon-fn icon-name face raw-tty fb)))
-                    (concat
-                     (propertize " " 'face face)
-                     (if (and ic (not (string-empty-p ic)))
-                         (concat ic (propertize " " 'face face))
-                       "")
-                     (propertize (concat text " ") 'face face))))))
+         (badge (lambda (face icon-fn icon-name fb text help)
+                  (cp/org--make-chip
+                   (cp/org--icon icon-fn icon-name face raw-tty fb)
+                   text
+                   help
+                   #'contest-run
+                   face))))
     (cond
      ((null st)
-      (funcall badge 'cp/org-button-face #'nerd-icons-codicon "nf-cod-circle" "*" "Idle"))
+      (funcall badge 'cp/org-button-face #'nerd-icons-codicon "nf-cod-circle" "*"
+               "Idle"
+               "[F2] Status — nenhuma execução registrada"))
      ((memq st '(ac ok))
       (funcall badge 'cp/org-status-ac-face #'nerd-icons-codicon "nf-cod-pass_filled" "OK"
-               (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms)))
+               (if compact-p
+                   (upcase (symbol-name st))
+                 (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))
+               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar"
+                       (upcase (symbol-name st)) count-str ms)))
+     ((eq st 'tle)
+      (funcall badge 'cp/org-status-warn-face #'nerd-icons-codicon "nf-cod-clock" "TLE"
+               (if compact-p
+                   "TLE"
+                 (format "TLE%s %.1fms" count-str ms))
+               (format "[F2] Tempo limite excedido%s em %.1fms — clique para reexecutar"
+                       count-str ms)))
      (t
       (funcall badge 'cp/org-status-err-face #'nerd-icons-codicon "nf-cod-error" "ERR"
-               (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))))))
+               (if compact-p
+                   (upcase (symbol-name st))
+                 (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))
+               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar"
+                       (upcase (symbol-name st)) count-str ms))))))
 
 (defun contest--timer-current-seconds ()
   "Return current elapsed seconds for the buffer Contest timer."
@@ -834,7 +913,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (when (and contest--timer-running
                  (or (derived-mode-p 'contest-mode)
                      (bound-and-true-p cp/org-ui-mode)))
-        (setq header-line-format (concat " " (cp/org--toolbar-string 'full)))
+        (cl-incf contest--ui-revision)
+        (setq contest--toolbar-cache nil)
         (force-mode-line-update)))))
 
 (defun contest-timer-reset ()
@@ -867,14 +947,31 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (contest-ui-refresh)
       (message "Contest: cronômetro iniciado"))))
 
-(defun cp/org--toolbar-string (&optional _mode)
-  "Render compact Option A top header-line toolbar for Contest buffers."
-  (let* ((raw-tty (cp/org--raw-tty-p))
+(defun contest--short-lang (lang)
+  "Return compact display tag for Contest language LANG."
+  (pcase lang
+    ("python" "py")
+    ("cpp" "c++")
+    ("javascript" "js")
+    ("typescript" "ts")
+    ("haskell" "hs")
+    ("rust" "rs")
+    (_ lang)))
+
+(defun cp/org--toolbar-string (&optional tier)
+  "Render responsive Contest top header-line toolbar for TIER."
+  (let* ((tier (pcase tier ('compact 'compact) ('icons 'icons) (_ 'wide)))
+         (wide-p (eq tier 'wide))
+         (compact-p (eq tier 'compact))
+         (narrow-p (eq tier 'icons))
+         (raw-tty (cp/org--raw-tty-p))
          (sol (cp--org-extract-solution))
          (lang (or (car sol) "none"))
-         (sp (if raw-tty " " " "))
-         (sep (if raw-tty " | "
-                (concat "  " (propertize "│" 'face 'cp/org-divider-face) "  ")))
+         (lang-label (if wide-p lang (contest--short-lang lang)))
+         (sp " ")
+         (sep (cond (raw-tty " | ")
+                    (wide-p (concat "  " (propertize "│" 'face 'cp/org-divider-face) "  "))
+                    (t (concat " " (propertize "│" 'face 'cp/org-divider-face) " "))))
          (icon (lambda (fn name face fb) (cp/org--icon fn name face raw-tty fb)))
          (timer-chip
           (cp/org--make-chip
@@ -882,48 +979,69 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                     (if contest--timer-running "nf-cod-debug_pause" "nf-cod-watch")
                     (if contest--timer-running 'cp/org-button-run-face 'cp/org-button-face)
                     "T")
-           (contest--timer-formatted)
-           "[C-c C-p t] Iniciar/pausar cronômetro | Zerar (C-u C-c C-p t)"
+           (unless narrow-p (contest--timer-formatted))
+           "[C-c C-p t] Cronômetro — pausar/retomar (C-u: zerar)"
            #'contest-timer-toggle
            (if contest--timer-running 'cp/org-button-run-face 'cp/org-button-face)))
          (run-group
           (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
-            "Run"
-            "[F2] Executar solução | C-c C-p D: bloco dbg() (stderr) | C-u <f2>: sem dbg"
+            (unless narrow-p "Run")
+            "[F2] Executar solução — modo limpo (juiz)"
             #'contest-run
             'cp/org-button-run-face)
            sp
            (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face "B")
+            (unless narrow-p "Dbg")
+            "[F3] Executar com dbg() — injeta * Debug e exibe stderr"
+            #'contest-run-debug
+            'cp/org-button-dbg-face)
+           sp
+           (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face "D")
-            "Debug"
-            "[F3] Debugger interativo (pausa na linha 1/main; C-u: motor) | Print rápido: C-c C-p D"
+            (cond (narrow-p nil) (compact-p "Step") (t "Debug"))
+            "[F4] Debugger interativo — pausa na entrada (C-u: escolher motor)"
             #'contest-debug)))
          (copy-group
           (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
-            "Copy"
-            "[F4] Copiar código completo com imports/main (Codeforces/AtCoder)"
+            (unless narrow-p "Copy")
+            "[F5] Copiar código completo — Codeforces / AtCoder"
             #'contest-copy
             'cp/org-button-copy-face)
            sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
-            "Solution"
-            "[F5] Copiar apenas class/func Solution sem main() (LeetCode)"
+            (cond (narrow-p nil) (compact-p "Sol") (t "Solution"))
+            "[F6] Copiar apenas Solution — LeetCode (sem main)"
             #'contest-copy-solution
             'cp/org-button-copy-face)))
          (lang-group
           (cp/org--make-chip
            (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
-           lang
-           "[F6] Trocar linguagem da solução (C-c C-p l)"
+           lang-label
+           "[F8] Trocar linguagem — altera bloco * Solução (C-c C-p l)"
            #'contest-switch-language))
          (state-group
-          (concat timer-chip sp (cp/org--status-chip raw-tty))))
+          (concat timer-chip sp (cp/org--status-chip raw-tty tier))))
     (mapconcat #'identity (list run-group copy-group lang-group state-group) sep)))
+
+(defun contest--header-line-eval ()
+  "Return cached width-adaptive header-line string for the current window."
+  (let* ((w (or (ignore-errors (window-width)) 120))
+         (tier (cond ((>= w 104) 'wide)
+                     ((>= w 72) 'compact)
+                     (t 'icons)))
+         (raw-tty (cp/org--raw-tty-p))
+         (key (list tier raw-tty contest--ui-revision)))
+    (if (equal key (car contest--toolbar-cache))
+        (cdr contest--toolbar-cache)
+      (let ((rendered (concat " " (cp/org--toolbar-string tier))))
+        (setq contest--toolbar-cache (cons key rendered))
+        rendered))))
 
 (defun contest--make-heading-overlay (pos chips raw-tty)
   "Attach contextual CHIPS via `after-string' overlay at POS honoring RAW-TTY."
@@ -937,11 +1055,22 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       ov)))
 
 (defun contest-ui-refresh ()
-  "Refresh compact header-line toolbar and contextual heading overlays."
+  "Refresh responsive header-line toolbar and contextual heading overlays."
   (when (or (derived-mode-p 'contest-mode)
             (bound-and-true-p cp/org-ui-mode))
     (cp/org-ui-clear-overlays)
-    (setq header-line-format (concat " " (cp/org--toolbar-string 'full)))
+    (cl-incf contest--ui-revision)
+    (setq contest--toolbar-cache nil)
+    (when (and (display-graphic-p)
+               (null contest--header-face-cookie)
+               (require 'face-remap nil t)
+               (fboundp 'face-remap-add-relative))
+      (setq contest--header-face-cookie
+            (face-remap-add-relative
+             'header-line
+             :background "#1b1b1c"
+             :box '(:line-width (4 . 4) :color "#1b1b1c"))))
+    (setq header-line-format '(:eval (contest--header-line-eval)))
     (let ((raw-tty (cp/org--raw-tty-p))
           (sols (cp--org-extract-solutions))
           (cases (cp--org-extract-test-cases))
@@ -955,12 +1084,12 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face raw-tty "+")
              (if raw-tty "+Case" "Case")
-             "[F8] Adicionar caso de teste (C-c C-p +)"
+             "[F9] Adicionar caso — insere par entrada/esperado (C-c C-p +)"
              #'contest-add-case)
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face raw-tty "-")
              (if raw-tty "-Case" "Case")
-             "[F9] Remover último caso de teste (C-c C-p -)"
+             "[C-c C-p -] Remover caso — remove o último caso de teste"
              #'contest-remove-case))
            raw-tty))
         (goto-char (point-min))
@@ -971,41 +1100,37 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-edit" 'cp/org-button-face raw-tty "E")
              "Code"
-             "[F7] Editar solução no modo nativo (LSP/Tree-sitter; C-c ')"
+             "[F7] Editar código — abre buffer nativo com LSP/Tree-sitter (C-c ')"
              #'contest-edit-code)
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face raw-tty "+")
              "Sol"
-             "[C-c C-p s] Adicionar alternativa de solução neste arquivo"
+             "[C-c C-p s] Adicionar solução — cria alternativa neste caderno"
              #'contest-add-solution)
             (when (>= (length sols) 2)
               (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face raw-tty "-")
                "Sol"
-               "[C-c C-p S] Remover última alternativa de solução"
+               "[C-c C-p S] Remover solução — remove última alternativa"
                #'contest-remove-solution))
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face raw-tty "!")
              "Reset"
-             "[F11] Reiniciar notebook completo | Só código (C-u <f11>)"
+             "[F11] Reiniciar caderno — recria template (C-u: só código)"
              #'contest-reset))
            raw-tty))
         (goto-char (point-min))
         (when (re-search-forward "^\\*[ \t]+Debug\\b.*$" nil t)
-          (let* ((on-p contest--debug-inject-enabled)
-                 (face (if on-p 'cp/org-status-ac-face 'cp/org-button-face))
-                 (ic (if on-p "nf-cod-pass_filled" "nf-cod-circle"))
-                 (fb (if on-p "ON" "OFF")))
-            (contest--make-heading-overlay
-             (line-end-position)
-             (list
-              (cp/org--make-chip
-               (cp/org--icon #'nerd-icons-codicon ic face raw-tty fb)
-               (if on-p "On" "Off")
-               "[C-c C-p D] Alternar injeção do bloco * Debug nas execuções locais"
-               #'contest-toggle-debug-inject
-               face))
-             raw-tty)))
+          (contest--make-heading-overlay
+           (line-end-position)
+           (list
+            (cp/org--make-chip
+             (cp/org--icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face raw-tty "B")
+             "Dbg"
+             "[F3] Executar com dbg() — injeta este bloco e exibe stderr"
+             #'contest-run-debug
+             'cp/org-button-dbg-face))
+           raw-tty))
         (goto-char (point-min))
         (when (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b.*$" nil t)
           (contest--make-heading-overlay
@@ -1014,12 +1139,12 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face raw-tty "~")
              "Clear"
-             "[F10] Limpar seção de saída obtida (C-c C-p k)"
+             "[F10] Limpar saída — esvazia seção de resultados (C-c C-p k)"
              #'contest-clear-output)
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face raw-tty "|")
              "Split"
-             "[F12] Alternar janela dividida para Saída Obtida"
+             "[F12] Dividir saída — alterna janela dedicada"
              #'contest-toggle-split))
            raw-tty)))
       (when (> (length cases) 1)
@@ -1034,7 +1159,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
               (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face raw-tty ">")
                (format "Run #%s" id)
-               (format "Executar apenas caso %s" id)
+               (format "[Mouse-1] Executar caso %s — modo limpo" id)
                (lambda () (contest-run cid))
                'cp/org-button-run-face))
              raw-tty))))
@@ -1050,13 +1175,19 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
               (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face raw-tty ">")
                (format "Run #%s" sid)
-               (format "Executar solução %s" sid)
+               (format "[Mouse-1] Executar solução %s — modo limpo" sid)
                (lambda () (contest-run nil target-id))
                'cp/org-button-run-face)
               (cp/org--make-chip
+               (cp/org--icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face raw-tty "B")
+               (format "Dbg #%s" sid)
+               (format "[Mouse-1] Executar solução %s com dbg() — saída em stderr" sid)
+               (lambda () (contest-run-debug nil target-id))
+               'cp/org-button-dbg-face)
+              (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face raw-tty "D")
                (format "Debug #%s" sid)
-               (format "Depurar solução %s em runtime" sid)
+               (format "[Mouse-1] Depurar solução %s — debugger interativo" sid)
                (lambda () (contest-debug nil target-id))
                'cp/org-button-face))
              raw-tty)))))))
@@ -1289,20 +1420,15 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (message "Contest: solução #%s removida" last-id)
       last-id)))
 
-(defun contest-toggle-debug-inject ()
-  "Create or toggle the optional `* Debug' code injection section."
-  (interactive)
+(defun contest--ensure-debug-section ()
+  "Create `* Debug' with starter snippet when missing; return t if created."
   (let ((has-debug
          (save-excursion
            (goto-char (point-min))
            (let ((case-fold-search t))
              (re-search-forward "^\\*+[ \t]+Debug\\b" nil t)))))
     (if has-debug
-        (progn
-          (setq contest--debug-inject-enabled (not contest--debug-inject-enabled))
-          (contest-ui-refresh)
-          (message "Contest: bloco * Debug %s"
-                   (if contest--debug-inject-enabled "ativado (On)" "desativado (Off)")))
+        nil
       (let* ((lang (or (car (cp--org-extract-solution))
                        contest/default-language
                        "python"))
@@ -1313,13 +1439,27 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
         (save-excursion
           (setq pos (cp--org-insert-section-in-order
                      "* Debug" block '("^\\*[ \t]+Sa[ií]da Obtida\\b"))))
-        (setq contest--debug-inject-enabled t)
-        (when (and (called-interactively-p 'any) pos)
-          (goto-char pos)
-          (when (search-forward "#+begin_src" nil t)
-            (forward-line 1)))
-        (contest-ui-refresh)
-        (message "Contest: seção * Debug criada (%s)" lang)))
+        pos))))
+
+(defun contest-toggle-debug-inject ()
+  "Create or toggle the optional `* Debug' code injection section."
+  (interactive)
+  (let ((created-pos (contest--ensure-debug-section)))
+    (if created-pos
+        (let ((lang (or (car (cp--org-extract-solution))
+                        contest/default-language
+                        "python")))
+          (setq contest--debug-inject-enabled t)
+          (when (called-interactively-p 'any)
+            (goto-char created-pos)
+            (when (search-forward "#+begin_src" nil t)
+              (forward-line 1)))
+          (contest-ui-refresh)
+          (message "Contest: seção * Debug criada (%s)" lang))
+      (setq contest--debug-inject-enabled (not contest--debug-inject-enabled))
+      (contest-ui-refresh)
+      (message "Contest: bloco * Debug %s"
+               (if contest--debug-inject-enabled "ativado (On)" "desativado (Off)")))
     contest--debug-inject-enabled))
 
 (defun cp/org-reset (&optional code-only)
@@ -1578,17 +1718,18 @@ Returns example body position."
 (defun contest--apply-keybindings (map)
   "Populate Contest notebook keybindings in keymap MAP."
   (define-key map (kbd "<f2>")  #'contest-run)
-  (define-key map (kbd "<f3>")  #'contest-debug)
-  (define-key map (kbd "<f4>")  #'contest-copy)
-  (define-key map (kbd "<f5>")  #'contest-copy-solution)
-  (define-key map (kbd "<f6>")  #'contest-switch-language)
+  (define-key map (kbd "<f3>")  #'contest-run-debug)
+  (define-key map (kbd "<f4>")  #'contest-debug)
+  (define-key map (kbd "<f5>")  #'contest-copy)
+  (define-key map (kbd "<f6>")  #'contest-copy-solution)
   (define-key map (kbd "<f7>")  #'contest-edit-code)
-  (define-key map (kbd "<f8>")  #'contest-add-case)
-  (define-key map (kbd "<f9>")  #'contest-remove-case)
+  (define-key map (kbd "<f8>")  #'contest-switch-language)
+  (define-key map (kbd "<f9>")  #'contest-add-case)
   (define-key map (kbd "<f10>") #'contest-clear-output)
   (define-key map (kbd "<f11>") #'contest-reset)
   (define-key map (kbd "<f12>") #'contest-toggle-split)
   (define-key map (kbd "C-c C-p r") #'contest-run)
+  (define-key map (kbd "C-c C-p g") #'contest-run-debug)
   (define-key map (kbd "C-c C-p d") #'contest-debug)
   (define-key map (kbd "C-c C-p D") #'contest-toggle-debug-inject)
   (define-key map (kbd "C-c C-p y") #'contest-copy)
@@ -1615,8 +1756,13 @@ Returns example body position."
 (defun contest--cleanup-ui ()
   "Clear Contest toolbar overlays, stop timers, and restore `header-line-format'."
   (contest--timer-stop-object)
-  (setq contest--timer-running nil)
+  (setq contest--timer-running nil
+        contest--toolbar-cache nil)
   (cp/org-ui-clear-overlays)
+  (when (and contest--header-face-cookie
+             (fboundp 'face-remap-remove-relative))
+    (ignore-errors (face-remap-remove-relative contest--header-face-cookie))
+    (setq contest--header-face-cookie nil))
   (if cp/org--saved-header-line-p
       (setq header-line-format cp/org--saved-header-line)
     (kill-local-variable 'header-line-format))
@@ -1671,49 +1817,92 @@ Returns example body position."
                      (bound-and-true-p cp/org-ui-mode))))
       parent)))
 
-(defun contest-src--refresh-header ()
-  "Render compact Contest toolbar in the active `org-src' edit buffer."
+(defun contest-src--toolbar-string (&optional tier)
+  "Render responsive Contest toolbar string for `org-src' edit buffer at TIER."
+  (let* ((tier (pcase tier ('compact 'compact) ('icons 'icons) (_ 'wide)))
+         (wide-p (eq tier 'wide))
+         (narrow-p (eq tier 'icons))
+         (parent (contest-src--parent-buffer))
+         (raw-tty (cp/org--raw-tty-p))
+         (sep (cond (raw-tty " | ")
+                    (wide-p "  ")
+                    (t " ")))
+         (status (when (buffer-live-p parent)
+                   (buffer-local-value 'cp/org--last-status parent)))
+         (icon (lambda (fn name face fb)
+                 (cp/org--icon fn name face raw-tty fb)))
+         (chips
+          (list
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
+            (unless narrow-p "Run")
+            "[F2] Salvar e executar — modo limpo (juiz)"
+            #'contest-src-run
+            'cp/org-button-run-face)
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face "B")
+            (unless narrow-p "Dbg")
+            "[F3] Salvar e executar dbg() — injeta * Debug e exibe stderr"
+            #'contest-src-run-debug
+            'cp/org-button-dbg-face)
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face "D")
+            (cond (narrow-p nil) (wide-p "Debug") (t "Step"))
+            "[F4] Salvar e depurar — pausa na entrada (C-u: escolher motor)"
+            #'contest-src-debug)
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
+            (unless narrow-p "Copy")
+            "[F5] Salvar e copiar código completo — Codeforces / AtCoder"
+            #'contest-src-copy
+            'cp/org-button-copy-face)
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
+            (cond (narrow-p nil) (wide-p "Solution") (t "Sol"))
+            "[F6] Salvar e copiar Solution — LeetCode (sem main)"
+            #'contest-src-copy-solution
+            'cp/org-button-copy-face)
+           (cp/org--make-chip
+            (funcall icon #'nerd-icons-codicon "nf-cod-check" 'cp/org-button-face "v")
+            (unless narrow-p "Done")
+            "[F7] Concluir edição — volta ao caderno Contest (C-c ')"
+            #'org-edit-src-exit)
+           (let ((cp/org--last-status status))
+             (cp/org--status-chip raw-tty tier)))))
+    (mapconcat #'identity chips sep)))
+
+(defun contest-src--header-line-eval ()
+  "Return cached width-adaptive header-line string for `contest-src-edit-mode'."
   (when (bound-and-true-p contest-src-edit-mode)
-    (let* ((parent (contest-src--parent-buffer))
+    (let* ((w (or (ignore-errors (window-width)) 100))
+           (tier (cond ((>= w 86) 'wide)
+                       ((>= w 58) 'compact)
+                       (t 'icons)))
            (raw-tty (cp/org--raw-tty-p))
-           (sep (if raw-tty " " "  "))
+           (parent (contest-src--parent-buffer))
            (status (when (buffer-live-p parent)
                      (buffer-local-value 'cp/org--last-status parent)))
-           (icon (lambda (fn name face fb)
-                   (cp/org--icon fn name face raw-tty fb)))
-           (chips
-            (list
-             (cp/org--make-chip
-              (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
-              "Run"
-              "[F2] Salvar e executar casos de teste | C-c C-p D: bloco dbg() (stderr)"
-              #'contest-src-run
-              'cp/org-button-run-face)
-             (cp/org--make-chip
-              (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-face "D")
-              "Debug"
-              "[F3] Salvar e depurar em runtime (pausa na entrada; C-u: motor)"
-              #'contest-src-debug)
-             (cp/org--make-chip
-              (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
-              "Copy"
-              "[F4] Salvar e copiar código completo"
-              #'contest-src-copy
-              'cp/org-button-copy-face)
-             (cp/org--make-chip
-              (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
-              "Solution"
-              "[F5] Salvar e copiar apenas Solution"
-              #'contest-src-copy-solution
-              'cp/org-button-copy-face)
-             (cp/org--make-chip
-              (funcall icon #'nerd-icons-codicon "nf-cod-check" 'cp/org-button-face "v")
-              "Done"
-              "[F7] Salvar e voltar ao caderno Contest (C-c ')"
-              #'org-edit-src-exit)
-             (let ((cp/org--last-status status))
-               (cp/org--status-chip raw-tty)))))
-      (setq header-line-format (concat " " (mapconcat #'identity chips sep))))))
+           (key (list tier raw-tty status)))
+      (if (equal key (car contest-src--toolbar-cache))
+          (cdr contest-src--toolbar-cache)
+        (let ((rendered (concat " " (contest-src--toolbar-string tier))))
+          (setq contest-src--toolbar-cache (cons key rendered))
+          rendered)))))
+
+(defun contest-src--refresh-header ()
+  "Render responsive Contest toolbar in the active `org-src' edit buffer."
+  (when (bound-and-true-p contest-src-edit-mode)
+    (setq contest-src--toolbar-cache nil)
+    (when (and (display-graphic-p)
+               (null contest-src--header-face-cookie)
+               (require 'face-remap nil t)
+               (fboundp 'face-remap-add-relative))
+      (setq contest-src--header-face-cookie
+            (face-remap-add-relative
+             'header-line
+             :background "#1b1b1c"
+             :box '(:line-width (4 . 4) :color "#1b1b1c"))))
+    (setq header-line-format '(:eval (contest-src--header-line-eval)))))
 
 (defun contest-src--sync-to-parent (parent)
   "Sync current `org-src' buffer back to PARENT without prompting if unvisited."
@@ -1723,7 +1912,7 @@ Returns example body position."
       (org-edit-src-save))))
 
 (defun contest-src-run (&optional case-id)
-  "Sync current edit buffer to parent Contest notebook and run CASE-ID."
+  "Sync current edit buffer to parent Contest notebook and run CASE-ID cleanly."
   (interactive)
   (let ((parent (contest-src--parent-buffer)))
     (unless parent
@@ -1731,6 +1920,17 @@ Returns example body position."
     (contest-src--sync-to-parent parent)
     (prog1 (with-current-buffer parent
              (contest-run case-id))
+      (contest-src--refresh-header))))
+
+(defun contest-src-run-debug (&optional case-id)
+  "Sync edit buffer and run CASE-ID with `* Debug' injected."
+  (interactive)
+  (let ((parent (contest-src--parent-buffer)))
+    (unless parent
+      (user-error "Buffer atual não está associado a um caderno Contest"))
+    (contest-src--sync-to-parent parent)
+    (prog1 (with-current-buffer parent
+             (contest-run-debug case-id))
       (contest-src--refresh-header))))
 
 (defun contest-src-debug (&optional case-id)
@@ -1761,11 +1961,13 @@ Returns example body position."
 (defvar contest-src-edit-mode-map
   (let ((map (make-sparse-keymap)))
     (define-key map (kbd "<f2>") #'contest-src-run)
-    (define-key map (kbd "<f3>") #'contest-src-debug)
-    (define-key map (kbd "<f4>") #'contest-src-copy)
-    (define-key map (kbd "<f5>") #'contest-src-copy-solution)
+    (define-key map (kbd "<f3>") #'contest-src-run-debug)
+    (define-key map (kbd "<f4>") #'contest-src-debug)
+    (define-key map (kbd "<f5>") #'contest-src-copy)
+    (define-key map (kbd "<f6>") #'contest-src-copy-solution)
     (define-key map (kbd "<f7>") #'org-edit-src-exit)
     (define-key map (kbd "C-c C-p r") #'contest-src-run)
+    (define-key map (kbd "C-c C-p g") #'contest-src-run-debug)
     (define-key map (kbd "C-c C-p d") #'contest-src-debug)
     map)
   "Keymap active in `contest-src-edit-mode' native solution edit buffers.")
@@ -1785,6 +1987,11 @@ Returns example body position."
         (setq-local contest-src--saved-header-line-p (local-variable-p 'header-line-format)
                     contest-src--saved-header-line header-line-format)
         (contest-src--refresh-header))
+    (setq contest-src--toolbar-cache nil)
+    (when (and contest-src--header-face-cookie
+               (fboundp 'face-remap-remove-relative))
+      (ignore-errors (face-remap-remove-relative contest-src--header-face-cookie))
+      (setq contest-src--header-face-cookie nil))
     (if contest-src--saved-header-line-p
         (setq header-line-format contest-src--saved-header-line)
       (kill-local-variable 'header-line-format))
@@ -1872,13 +2079,13 @@ Returns example body position."
     (list :id id :status status :elapsed-ms elapsed-ms :exit-code exit-code
           :actual actual :stderr stderr-out :expected expected-raw)))
 
-(defun contest-run (&optional case-id sol-id no-debug)
+(defun contest-run (&optional case-id sol-id with-debug)
   "Execute active solution block for CASE-ID (all when nil) and SOL-ID.
-When NO-DEBUG is non-nil (interactive prefix argument), skip `* Debug'."
+When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'."
   (interactive (list nil nil current-prefix-arg))
   (let ((bounds (cp--org-solution-bounds sol-id)))
     (unless bounds
-      (user-error "Nenhum bloco #+begin_src encontrado em * Solução (use <f6> ou <f11>)"))
+      (user-error "Nenhum bloco #+begin_src encontrado em * Solução (use <f8> ou <f11>)"))
     (let* ((lang (plist-get bounds :lang))
            (entry (assoc lang cp/org-languages-alist))
            (spec (cdr entry))
@@ -1888,7 +2095,7 @@ When NO-DEBUG is non-nil (interactive prefix argument), skip `* Debug'."
            (_ (unless bin
                 (user-error "Toolchain de '%s' não encontrado no PATH" lang)))
            (raw-code (plist-get bounds :code))
-           (dbg-code (when (and (not no-debug) contest--debug-inject-enabled)
+           (dbg-code (when with-debug
                        (cp--org-extract-debug-block lang)))
            (code (cp--org-combine-with-debug lang raw-code dbg-code))
            (all-cases (or (cp--org-extract-test-cases)
@@ -1963,6 +2170,15 @@ When NO-DEBUG is non-nil (interactive prefix argument), skip `* Debug'."
         (list :status overall-status :lang lang :elapsed-ms total-ms :exit-code exit-code
               :passed passed :total total :sol-id (plist-get bounds :id)
               :actual actual :stderr first-stderr :expected expected-raw :cases results)))))
+
+(defun contest-run-debug (&optional case-id sol-id)
+  "Ensure `* Debug' exists and execute CASE-ID / SOL-ID with `dbg()' injected."
+  (interactive)
+  (let ((created (contest--ensure-debug-section)))
+    (setq contest--debug-inject-enabled t)
+    (when created
+      (contest-ui-refresh))
+    (contest-run case-id sol-id t)))
 
 (defalias 'cp/org-run #'contest-run)
 
