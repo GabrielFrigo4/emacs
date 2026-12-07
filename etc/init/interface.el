@@ -720,7 +720,7 @@ CLOSING-FRAME is excluded from the live window check."
 
 (use-package dashboard
   :ensure (:type git :host github :repo "emacsmirror/dashboard" :branch "master")
-  :hook (dashboard-mode . interface/dashboard-setup-echo-help)
+  :demand t
   :config
   (unless (interface/has-file-arg-p)
     (setq initial-buffer-choice #'interface/dashboard-buffer-for-frame))
@@ -756,6 +756,7 @@ CLOSING-FRAME is excluded from the live window check."
                   (interface/show-dashboard f)))))
   (add-hook 'server-after-make-frame-hook #'interface/show-dashboard)
   (add-hook 'delete-frame-functions #'interface/cleanup-dashboard-buffers)
+  (add-hook 'dashboard-mode-hook #'interface/dashboard-setup-echo-help)
   (add-hook 'dashboard-mode-hook
             (lambda ()
               (setq-local display-line-numbers nil)

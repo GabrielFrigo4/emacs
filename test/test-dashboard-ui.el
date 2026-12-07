@@ -144,6 +144,23 @@
 
 (ert-deftest test-dashboard-ui/suite ()
   "Verify Dashboard icon alignment, manual resolution cascade, and XDG Org suite."
+  (let ((iface-file (expand-file-name
+                     "etc/init/interface.el"
+                     (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name
+                                                                    (locate-library "test-dashboard-ui")
+                                                                    default-directory))))))
+    (when (file-exists-p iface-file)
+      (with-temp-buffer
+        (insert-file-contents iface-file)
+        (goto-char (point-min))
+        (search-forward "(use-package dashboard")
+        (let ((decl (buffer-substring-no-properties
+                     (match-beginning 0)
+                     (save-excursion (search-forward ":config") (point)))))
+          (test-ui/assert (string-match-p ":demand t" decl)
+                          "Dashboard use-package declaration must force :demand t")
+          (test-ui/assert (not (string-match-p ":hook " decl))
+                          "Dashboard must not use :hook because it implicitly defers loading")))))
   (test-ui/run))
 
 (when (and noninteractive (not (bound-and-true-p test-runner/active)))
