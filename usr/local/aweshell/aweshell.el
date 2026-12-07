@@ -1132,7 +1132,11 @@ suppressing minibuffer write messages."
                     "upguix" "update-guix" "upopkg" "update-opkg"
                     "fb" "freebsd" "lx" "linux" "vm" "ob" "openbsd" "nb" "netbsd"
                     "mount-device" "mntdev" "mdev"
-                    "umount-device" "umntdev" "umdev" "udev"))
+                    "umount-device" "umntdev" "umdev" "udev"
+                    "e" "open" "o"
+                    "gui" "wgui" "xgui" "wm" "wwm" "xwm" "ewm" "exwm"
+                    "upwsl" "update-wsl" "upget" "upscp" "upcho" "upwin"
+                    "vault-lock" "vault-unlock" "hist" "hg"))
         (aliases `(("clear" "clear-scrollback")
                    ("cls" "clear-scrollback")
                    ("clr" "clear-scrollback")
@@ -1179,22 +1183,11 @@ suppressing minibuffer write messages."
                    ("agy-return-auto" "agy -c --dangerously-skip-permissions $@*")
                    ("agy-return-danger" "agy -c --dangerously-skip-permissions $@*")
                    ("antigravity" "agy $@*")
-                   ("gui" "gui $@*")
-                   ("wgui" "wgui $@*")
-                   ("xgui" "xgui $@*")
-                   ("wm" "wm $@*")
-                   ("wwm" "wwm $@*")
-                   ("xwm" "xwm $@*")
-                   ("ewm" "ewm $@*")
                    ("wewm" "ewm $@*")
-                   ("exwm" "exwm $@*")
                    ("xewm" "exwm $@*")
-                   ("e" "find-file $1")
                    ("ee" "find-file-other-window $1")
                    ("d" "dired $1")
                    ("dired" "dired $1")
-                   ("open" "open $@*")
-                   ("o" "open $@*")
                    ("gcc" "gcc -fdiagnostics-color=always $@*")
                    ("g++" "g++ -fdiagnostics-color=always $@*")
                    ("clang" ,(if (eq system-type 'windows-nt)
@@ -1295,22 +1288,22 @@ suppressing minibuffer write messages."
       (dolist (dir '("/usr/local/libexec/gnubin"
                      "/opt/homebrew/opt/coreutils/libexec/gnubin"
                      "/usr/local/opt/coreutils/libexec/gnubin"))
-        (when (file-directory-p dir)
-          (setenv "PATH" (concat dir ":" (getenv "PATH")))
-          (add-to-list 'exec-path dir)))
+       (when (file-directory-p dir)
+         (setenv "PATH" (concat dir path-separator (getenv "PATH")))
+         (add-to-list 'exec-path dir)))
       (message "Aweshell: Userland alternado para GNU."))
      ((member m '("bsd" "BSD"))
       (setenv "SHELL_USERLAND" "bsd")
-      (let* ((paths (split-string (getenv "PATH") ":" t))
+      (let* ((paths (split-string (or (getenv "PATH") "") path-separator t))
              (clean-paths (seq-remove (lambda (p) (string-suffix-p "/gnubin" p)) paths)))
-        (setenv "PATH" (string-join clean-paths ":"))
+        (setenv "PATH" (string-join clean-paths path-separator))
         (setq exec-path (seq-remove (lambda (p) (string-suffix-p "/gnubin" p)) exec-path)))
       (message "Aweshell: Userland alternado para BSD."))
      ((member m '("default" "DEFAULT" "native"))
       (setenv "SHELL_USERLAND" "default")
-      (let* ((paths (split-string (getenv "PATH") ":" t))
+      (let* ((paths (split-string (or (getenv "PATH") "") path-separator t))
              (clean-paths (seq-remove (lambda (p) (string-suffix-p "/gnubin" p)) paths)))
-        (setenv "PATH" (string-join clean-paths ":"))
+        (setenv "PATH" (string-join clean-paths path-separator))
         (setq exec-path (seq-remove (lambda (p) (string-suffix-p "/gnubin" p)) exec-path)))
       (message "Aweshell: Userland restaurado para o padrão do SO hospedeiro."))
      ((string= m "status")
@@ -1338,23 +1331,41 @@ suppressing minibuffer write messages."
 ;;; CROSS-PLATFORM SHELL & VAULT BRIDGE
 ;;; --------------------------------
 
+(defun aweshell--msys-user-homes ()
+  "Return candidate MSYS2 user home directories on Windows."
+  (when (eq system-type 'windows-nt)
+    (let* ((root (or (getenv "MSYS2_ROOT") "C:/msys64"))
+           (raw-home (getenv "MSYS2_HOME"))
+           (user (or (getenv "MSYS2_USER") (getenv "USERNAME") (user-login-name))))
+      (delq nil
+            (list (when (and raw-home (not (string-empty-p raw-home)))
+                    (if (or (file-directory-p (expand-file-name ".local" raw-home))
+                            (file-directory-p (expand-file-name ".emacs.d" raw-home)))
+                        raw-home
+                      (expand-file-name user raw-home)))
+                  (when user (expand-file-name (format "home/%s" user) root))
+                  (when user (expand-file-name (format "home/%s" (downcase user)) root)))))))
+
 (defun aweshell--resolve-shell-repo ()
   "Locate the sovereign Universal Shell repository across UNIX and Windows."
   (let* ((xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
          (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
          (local-app (getenv "LOCALAPPDATA"))
          (win-prof (getenv "USERPROFILE"))
+         (msys-homes (aweshell--msys-user-homes))
          (candidates
           (delq nil
-                (list (getenv "SHELL_REPO_DIR")
-                      (expand-file-name "shell" "/usr/local/share")
-                      (expand-file-name "shell" xdg-data)
-                      (expand-file-name "~/.local/share/shell")
-                      (expand-file-name "shell" xdg-cfg)
-                      (expand-file-name "~/.shell")
-                      (when local-app (expand-file-name "shell" local-app))
-                      (when win-prof (expand-file-name ".local/share/shell" win-prof))
-                      (when (eq system-type 'windows-nt) "C:/Program Files/Shell")))))
+                (append
+                 (list (getenv "SHELL_REPO_DIR")
+                       (expand-file-name "shell" "/usr/local/share")
+                       (expand-file-name "shell" xdg-data)
+                       (expand-file-name "~/.local/share/shell")
+                       (expand-file-name "shell" xdg-cfg)
+                       (expand-file-name "~/.shell")
+                       (when local-app (expand-file-name "shell" local-app))
+                       (when win-prof (expand-file-name ".local/share/shell" win-prof))
+                       (when (eq system-type 'windows-nt) "C:/Program Files/Shell"))
+                 (mapcar (lambda (h) (expand-file-name ".local/share/shell" h)) msys-homes)))))
     (seq-find (lambda (dir)
                 (and (stringp dir)
                      (not (string-empty-p dir))
@@ -1367,15 +1378,18 @@ suppressing minibuffer write messages."
   (let* ((xdg-data (or (getenv "XDG_DATA_HOME") (expand-file-name "~/.local/share")))
          (xdg-cfg (or (getenv "XDG_CONFIG_HOME") (expand-file-name "~/.config")))
          (win-prof (getenv "USERPROFILE"))
+         (msys-homes (aweshell--msys-user-homes))
          (candidates
           (delq nil
-                (list (getenv "VAULT_DIR")
-                      (expand-file-name "vault" xdg-data)
-                      (expand-file-name "~/.local/share/vault")
-                      (expand-file-name "vault" xdg-cfg)
-                      (expand-file-name "~/.vault")
-                      (when win-prof (expand-file-name ".local/share/vault" win-prof))
-                      (when win-prof (expand-file-name ".vault" win-prof))))))
+                (append
+                 (list (getenv "VAULT_DIR")
+                       (expand-file-name "vault" xdg-data)
+                       (expand-file-name "~/.local/share/vault")
+                       (expand-file-name "vault" xdg-cfg)
+                       (expand-file-name "~/.vault")
+                       (when win-prof (expand-file-name ".local/share/vault" win-prof))
+                       (when win-prof (expand-file-name ".vault" win-prof)))
+                 (mapcar (lambda (h) (expand-file-name ".local/share/vault" h)) msys-homes)))))
     (seq-find (lambda (dir)
                 (and (stringp dir)
                      (not (string-empty-p dir))
@@ -1397,17 +1411,19 @@ suppressing minibuffer write messages."
   "Translate common POSIX flags in ARG to PowerShell switch syntax when applicable."
   (let ((s (format "%s" arg)))
     (pcase s
-      ("--status" "-Status")
-      ("--dry-run" "-DryRun")
-      ("--help" "-Help")
-      ("--doctor" "-Doctor")
+      ((or "-s" "--status") "-Status")
+      ((or "-n" "--dry-run") "-DryRun")
+      ((or "-h" "--help") "-Help")
+      ((or "-d" "--doctor") "-Doctor")
+      ((or "-f" "--force") "-Force")
+      ((or "-q" "--quiet") "-Quiet")
+      ("--no-config" "-NoConfig")
       ("--install" "-Install")
       ("--backup" "-Backup")
       ("--extensions" "-Extensions")
       ("--pull" "-Pull")
       ("--keys" "-Keys")
       ("--perms" "-Perms")
-      ("--quiet" "-Quiet")
       ("--export" "-Export")
       (_ s))))
 
@@ -1432,16 +1448,16 @@ suppressing minibuffer write messages."
 When INCLUDE-VAULT is non-nil, export resolved `VAULT_DIR' before sourcing `shell.sh'."
   (let* ((repo (aweshell--resolve-shell-repo))
          (vault (and include-vault (aweshell--resolve-vault-repo)))
-         (flat (mapcar (lambda (x) (shell-quote-argument (format "%s" x)))
+         (flat (mapcar (lambda (x) (shell-quote-argument (format "%s" x) t))
                        (flatten-tree args)))
          (arg-str (mapconcat #'identity flat " "))
          (call-str (if (string-empty-p arg-str) fn-name (concat fn-name " " arg-str))))
     (unless repo
       (error "Universal Shell não encontrado no sistema"))
     (concat
-     "export SHELL_REPO_DIR=" (shell-quote-argument repo) "; "
-     (if vault (concat "export VAULT_DIR=" (shell-quote-argument vault) "; ") "")
-     ". " (shell-quote-argument (expand-file-name "shell.sh" repo)) "; "
+     "export SHELL_REPO_DIR=" (shell-quote-argument repo t) "; "
+     (if vault (concat "export VAULT_DIR=" (shell-quote-argument vault t) "; ") "")
+     ". " (shell-quote-argument (expand-file-name "shell.sh" repo) t) "; "
      call-str)))
 
 (defun aweshell--build-windows-ps-cmd (ps-fn args &optional include-vault ps-map-flags-p)
@@ -1826,9 +1842,25 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
   "Heal restrictive octal permissions on Vault files and directories with ARGS."
   (aweshell--run-shell-fn "vault-perms" "vault-perms" args nil t t))
 
+(defun eshell/vault-lock (&rest args)
+  "Lock cryptographic Vault via git-crypt with ARGS."
+  (aweshell--run-shell-fn "vault-lock" "vault-lock" args nil t t))
+
+(defun eshell/vault-unlock (&rest args)
+  "Unlock cryptographic Vault via git-crypt with ARGS."
+  (aweshell--run-shell-fn "vault-unlock" "vault-unlock" args nil t t))
+
 (defun eshell/vault-backup (&rest args)
   "Create encrypted Vault backup with ARGS via Universal Shell."
-  (aweshell--run-shell-fn "vault-backup" "vault-backup" args nil t t))
+  (if (eq system-type 'windows-nt)
+      (if-let* ((vault (aweshell--resolve-vault-repo))
+                (vsh (expand-file-name "vault.sh" vault))
+                (sh-bin (or (executable-find "sh") "C:/msys64/usr/bin/sh.exe"))
+                ((file-exists-p vsh))
+                ((file-executable-p sh-bin)))
+          (apply #'eshell-named-command sh-bin vsh "backup" args)
+        (message "vault-backup requer vault.sh + MSYS2 sh no Windows."))
+    (aweshell--run-shell-fn "vault-backup" "vault-backup" args nil t t)))
 
 (defun eshell/runtime (&rest args)
   "Inspect or configure `SHELL_RUNTIME' mode across UNIX and Windows."
@@ -1852,13 +1884,21 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 
 (defun eshell/agy-compat (&rest args)
   "Execute Antigravity CLI under compatibility layer (FreeBSD Linuxulator / Windows MSYS2)."
-  (aweshell--run-shell-fn "agy-compat" "agy" args t nil nil))
+  (if (eq system-type 'windows-nt)
+      (if-let* ((sh-bin (or (executable-find "zsh") (executable-find "bash") (executable-find "sh"))))
+          (apply #'eshell-named-command sh-bin "-lc"
+                 (list (mapconcat (lambda (x) (shell-quote-argument (format "%s" x) t))
+                                  (cons "agy" (flatten-tree args)) " ")))
+        (message "agy-compat requer MSYS2/POSIX shell no Windows."))
+    (aweshell--run-shell-fn "agy-compat" "agy" args t nil nil)))
 
 (defalias 'eshell/agy-cp 'eshell/agy-compat)
 
 (defun eshell/agy-bhyve (&rest args)
   "Execute Antigravity CLI in FreeBSD Bhyve Linux VM."
-  (aweshell--run-shell-fn "agy-bhyve" "agy" args t nil nil))
+  (if (eq system-type 'windows-nt)
+      (message "agy-bhyve é exclusivo do FreeBSD.")
+    (aweshell--run-shell-fn "agy-bhyve" "agy" args t nil nil)))
 
 (defalias 'eshell/agy-lx 'eshell/agy-bhyve)
 
@@ -1868,21 +1908,36 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
 
 (defun eshell/agy-kvm (&rest args)
   "Execute Antigravity CLI inside Linux KVM with ARGS."
-  (aweshell--run-shell-fn "agy-kvm" "agy" args t nil nil))
+  (if (eq system-type 'windows-nt)
+      (message "agy-kvm é exclusivo de sistemas UNIX/KVM.")
+    (aweshell--run-shell-fn "agy-kvm" "agy" args t nil nil)))
 
 (defun eshell/agy-vz (&rest args)
   "Execute Antigravity CLI inside macOS Apple VZ with ARGS."
-  (aweshell--run-shell-fn "agy-vz" "agy" args t nil nil))
+  (if (eq system-type 'windows-nt)
+      (message "agy-vz é exclusivo do macOS.")
+    (aweshell--run-shell-fn "agy-vz" "agy" args t nil nil)))
 
 (defun eshell/linux-compat (&rest args)
-  "Execute binary under FreeBSD Linuxulator with ARGS."
-  (aweshell--run-shell-fn "linux-compat" "agy" args t nil nil))
+  "Execute binary under FreeBSD Linuxulator or Windows MSYS2/WSL with ARGS."
+  (if (eq system-type 'windows-nt)
+      (cond
+       ((executable-find "wsl.exe")
+        (apply #'eshell-named-command "wsl.exe" args))
+       ((or (executable-find "bash") (executable-find "sh"))
+        (apply #'eshell-named-command (or (executable-find "bash") (executable-find "sh")) args))
+       (t (message "linux-compat requer WSL ou MSYS2 no Windows.")))
+    (aweshell--run-shell-fn "linux-compat" "agy" args t nil nil)))
 
 (defalias 'eshell/compat-run 'eshell/linux-compat)
 
 (defun eshell/linux-host (&rest args)
-  "Execute command on FreeBSD Bhyve Linux host with ARGS."
-  (aweshell--run-shell-fn "linux-host" "linux" args t nil nil))
+  "Execute command on FreeBSD Bhyve Linux host or Windows WSL with ARGS."
+  (if (eq system-type 'windows-nt)
+      (if (executable-find "wsl.exe")
+          (apply #'eshell-named-command "wsl.exe" args)
+        (message "linux-host requer Bhyve (FreeBSD) ou WSL (Windows)."))
+    (aweshell--run-shell-fn "linux-host" "linux" args t nil nil)))
 
 (defun eshell/update-wifi (&rest args)
   "Synchronize Wi-Fi credentials with ARGS."
@@ -1905,40 +1960,102 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
 (defalias 'eshell/net-use 'eshell/net-switch)
 (defalias 'eshell/nsw 'eshell/net-switch)
 
+(defun aweshell--unix-only-msg (cmd args)
+  "Notify that CMD with ARGS is unsupported on Windows unless running on UNIX."
+  (if (eq system-type 'windows-nt)
+      (progn
+        (message "%s é exclusivo de sistemas UNIX/BSD (ignorado no Windows)." cmd)
+        nil)
+    (aweshell--run-shell-fn cmd cmd args t nil nil)))
+
 (defun eshell/pf-status (&rest args)
   "Inspect BSD PF firewall status and rules with ARGS."
-  (aweshell--run-shell-fn "pf-status" "pf-status" args nil nil nil))
+  (if (eq system-type 'windows-nt)
+      (aweshell--unix-only-msg "pf-status" args)
+    (aweshell--run-shell-fn "pf-status" "pf-status" args nil nil nil)))
 
 (defun eshell/pf-open (&rest args)
   "Open ephemeral PF port rule with ARGS."
-  (aweshell--run-shell-fn "pf-open" "pf-open" args t nil nil))
+  (aweshell--unix-only-msg "pf-open" args))
 
 (defun eshell/pf-close (&rest args)
   "Close ephemeral PF port rule with ARGS."
-  (aweshell--run-shell-fn "pf-close" "pf-close" args t nil nil))
+  (aweshell--unix-only-msg "pf-close" args))
 
 (defun eshell/pf-log (&rest args)
   "Monitor live PF packet log on `pflog0' with ARGS."
-  (aweshell--run-shell-fn "pf-log" "pf-log" args t nil nil))
+  (aweshell--unix-only-msg "pf-log" args))
 
 (defun eshell/pf-unban (&rest args)
   "List or unban IPs in PF bruteforce table with ARGS."
-  (aweshell--run-shell-fn "pf-unban" "pf-unban" args t nil nil))
+  (aweshell--unix-only-msg "pf-unban" args))
 
 (defun eshell/mount-device (&rest args)
   "Mount mobile device at `~/Device' with ARGS."
-  (aweshell--run-shell-fn "mount-device" "mount-device" args nil nil nil))
+  (if (eq system-type 'windows-nt)
+      (aweshell--unix-only-msg "mount-device" args)
+    (aweshell--run-shell-fn "mount-device" "mount-device" args nil nil nil)))
 
 (defalias 'eshell/mntdev 'eshell/mount-device)
 (defalias 'eshell/mdev 'eshell/mount-device)
 
 (defun eshell/umount-device (&rest args)
   "Unmount mobile device from `~/Device' with ARGS."
-  (aweshell--run-shell-fn "umount-device" "umount-device" args nil nil nil))
+  (if (eq system-type 'windows-nt)
+      (aweshell--unix-only-msg "umount-device" args)
+    (aweshell--run-shell-fn "umount-device" "umount-device" args nil nil nil)))
 
 (defalias 'eshell/umntdev 'eshell/umount-device)
 (defalias 'eshell/umdev 'eshell/umount-device)
 (defalias 'eshell/udev 'eshell/umount-device)
+
+(defun eshell/upwsl (&rest args)
+  "Update WSL distribution packages on Windows with ARGS."
+  (if (eq system-type 'windows-nt)
+      (aweshell--run-shell-fn "update-wsl" "Update-Wsl" args t nil t)
+    (message "upwsl aplica-se apenas ao Windows com WSL.")))
+
+(defalias 'eshell/update-wsl 'eshell/upwsl)
+
+(defun eshell/upget (&rest args)
+  "Update Winget packages on Windows with ARGS."
+  (if (eq system-type 'windows-nt)
+      (aweshell--run-shell-fn "update-winget" "Update-Winget" args t nil t)
+    (message "upget (Winget) aplica-se apenas ao Windows.")))
+
+(defun eshell/upscp (&rest args)
+  "Update Scoop packages on Windows with ARGS."
+  (if (eq system-type 'windows-nt)
+      (aweshell--run-shell-fn "update-scoop" "Update-Scoop" args t nil t)
+    (message "upscp (Scoop) aplica-se apenas ao Windows.")))
+
+(defun eshell/upcho (&rest args)
+  "Update Chocolatey packages on Windows with ARGS."
+  (if (eq system-type 'windows-nt)
+      (aweshell--run-shell-fn "update-choco" "Update-Choco" args t nil t)
+    (message "upcho (Chocolatey) aplica-se apenas ao Windows.")))
+
+(defun eshell/upwin (&rest args)
+  "Run Windows Update with ARGS."
+  (if (eq system-type 'windows-nt)
+      (aweshell--run-shell-fn "update-windows" "Update-Windows" args t nil t)
+    (message "upwin aplica-se apenas ao Windows.")))
+
+(defun eshell/hist (&rest _)
+  "Display Eshell command history interactively."
+  (aweshell/search-history))
+
+(defun eshell/hg (&rest args)
+  "Filter Eshell command history matching pattern ARGS."
+  (let* ((pat (mapconcat (lambda (a) (format "%s" a)) args " "))
+         (ring (and (boundp 'eshell-history-ring) eshell-history-ring))
+         (items (when (ring-p ring) (ring-elements ring))))
+    (mapconcat #'identity
+               (if (string-empty-p pat)
+                   items
+                 (seq-filter (lambda (line) (string-match-p (regexp-quote pat) line))
+                             items))
+               "\n")))
 
 (defun eshell/uplx (&rest args)
   "Update Linux system packages with ARGS."
@@ -1998,8 +2115,18 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
          (aliases (cadr spec))
          (ps-name (cddr spec))
          (fn-sym (intern (concat "eshell/" fn-name))))
-    (fset fn-sym (lambda (&rest args)
-                   (aweshell--run-shell-fn fn-name ps-name args t nil t)))
+    (fset fn-sym
+          (if (string= fn-name "update-pacman")
+              (lambda (&rest args)
+                (if (eq system-type 'windows-nt)
+                    (if-let* ((pac (or (executable-find "pacman")
+                                       (let ((p "C:/msys64/usr/bin/pacman.exe"))
+                                         (when (file-executable-p p) p)))))
+                        (apply #'eshell-named-command pac "-Syu" args)
+                      (message "pacman não encontrado no Windows/MSYS2."))
+                  (aweshell--run-shell-fn fn-name ps-name args t nil t)))
+            (lambda (&rest args)
+              (aweshell--run-shell-fn fn-name ps-name args t nil t))))
     (put fn-sym 'function-documentation
          (format "Run `%s' package manager update with ARGS via Universal Shell." fn-name))
     (dolist (al aliases)
@@ -2013,6 +2140,8 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
 (defun eshell/fb (&rest args)
   "Dispatch FreeBSD hypervisor / VM command with ARGS."
   (cond
+   ((eq system-type 'windows-nt)
+    (message "Hypervisor 'freebsd' requer hospedeiro UNIX/Bhyve."))
    ((aweshell--resolve-shell-repo)
     (aweshell--run-shell-fn "freebsd" "freebsd" args
                             (aweshell--hypervisor-visual-p args) nil nil))
@@ -2026,6 +2155,8 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
 (defun eshell/ob (&rest args)
   "Dispatch OpenBSD hypervisor / VM command with ARGS."
   (cond
+   ((eq system-type 'windows-nt)
+    (message "Hypervisor 'openbsd' requer hospedeiro UNIX."))
    ((aweshell--resolve-shell-repo)
     (aweshell--run-shell-fn "openbsd" "openbsd" args
                             (aweshell--hypervisor-visual-p args) nil nil))
@@ -2039,6 +2170,10 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
 (defun eshell/deb (&rest args)
   "Dispatch Debian / Linux hypervisor or VM command with ARGS."
   (cond
+   ((eq system-type 'windows-nt)
+    (if (executable-find "wsl.exe")
+        (apply #'eshell-named-command "wsl.exe" args)
+      (message "Comando 'debian' requer hospedeiro UNIX ou WSL.")))
    ((aweshell--resolve-shell-repo)
     (aweshell--run-shell-fn "linux" "linux" args
                             (aweshell--hypervisor-visual-p args) nil nil))
@@ -2303,7 +2438,8 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
          (program (car args))
          (cmd-name (file-name-nondirectory (or program "")))
          (cmd-args (cdr args))
-         (full-cmd (mapconcat #'shell-quote-argument (cons program cmd-args) " ")))
+         (full-cmd (mapconcat (lambda (x) (shell-quote-argument (format "%s" x) is-win))
+                              (cons program cmd-args) " ")))
     (cond
      ((and (aweshell--windows-wt-visual-p args)
            (fboundp 'shell/open-windows-terminal))
@@ -2395,11 +2531,11 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
     (if-let* (((eq system-type 'berkeley-unix))
               (spec)
               (script (aweshell--freebsd-script (car spec))))
-        (let* ((flat-args (mapcar (lambda (x) (shell-quote-argument (format "%s" x)))
+        (let* ((flat-args (mapcar (lambda (x) (shell-quote-argument (format "%s" x) t))
                                   (flatten-tree (cdr args))))
                (arg-str (mapconcat #'identity flat-args " "))
                (shell-cmd (format ". %s && %s%s"
-                                  (shell-quote-argument script)
+                                  (shell-quote-argument script t)
                                   (cdr spec)
                                   (if (string-empty-p arg-str) "" (concat " " arg-str)))))
           (list "sh" "-c" shell-cmd))
@@ -2481,6 +2617,8 @@ Falls back to `aweshell-exec-visual' when in-place emulation is unavailable."
 (defun eshell/nb (&rest args)
   "Dispatch NetBSD hypervisor / VM command with ARGS."
   (cond
+   ((eq system-type 'windows-nt)
+    (message "Hypervisor 'netbsd' requer hospedeiro UNIX."))
    ((aweshell--resolve-shell-repo)
     (aweshell--run-shell-fn "netbsd" "netbsd" args
                             (aweshell--hypervisor-visual-p args) nil nil))
@@ -2494,6 +2632,10 @@ Falls back to `aweshell-exec-visual' when in-place emulation is unavailable."
 (defun eshell/vm (&rest args)
   "Dispatch Linux hypervisor / VM command with ARGS."
   (cond
+   ((eq system-type 'windows-nt)
+    (if (executable-find "wsl.exe")
+        (apply #'eshell-named-command "wsl.exe" args)
+      (message "Comando 'vm'/'linux' requer hospedeiro UNIX ou WSL.")))
    ((aweshell--resolve-shell-repo)
     (aweshell--run-shell-fn "linux" "linux" args
                             (aweshell--hypervisor-visual-p args) nil nil))

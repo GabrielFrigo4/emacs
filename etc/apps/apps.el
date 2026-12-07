@@ -624,11 +624,19 @@ Falls back to inspecting the first 1024 bytes for null bytes (\\0)."
                ((eq system-type 'windows-nt) "cmd.exe")
                (t "xdg-open"))))
     (if (eq system-type 'windows-nt)
-        (if (fboundp 'w32-shell-execute)
-            (w32-shell-execute "open" expanded)
-          (start-process "emacs-ext-open" nil "cmd.exe" "/c" "start" "" expanded))
+        (let ((win-path (if (fboundp 'convert-standard-filename)
+                            (convert-standard-filename expanded)
+                          expanded)))
+          (if (fboundp 'w32-shell-execute)
+              (w32-shell-execute "open" win-path)
+            (let* ((w32-start-process-show-window nil)
+                   (proc (start-process "emacs-ext-open" nil "cmd.exe" "/c" "start" "" win-path)))
+              (when (processp proc)
+                (set-process-query-on-exit-flag proc nil)))))
       (if (executable-find cmd)
-          (start-process "emacs-ext-open" nil cmd expanded)
+          (let ((proc (start-process "emacs-ext-open" nil cmd expanded)))
+            (when (processp proc)
+              (set-process-query-on-exit-flag proc nil)))
         (message "[AVISO] Comando '%s' não encontrado para abrir: %s" cmd expanded)))
     (message "Abrindo externamente: %s" (file-name-nondirectory expanded))))
 
@@ -722,6 +730,41 @@ Falls back to inspecting the first 1024 bytes for null bytes (\\0)."
     ("insomnia" . ("rest.insomnia.Insomnia")))
   "Alist mapping application labels to known reverse-DNS Flatpak identifiers.")
 
+(defun emacs--w32-unwrap-shim (bin)
+  "Resolve native GUI `.exe' when BIN points to a Windows `.cmd' or `.bat' shim."
+  (if (fboundp 'shell--w32-unwrap-cmd-exe)
+      (shell--w32-unwrap-cmd-exe bin)
+    bin))
+
+(defvar emacs/w32-known-gui-paths
+  '(("antigravity-ide" . ("~/AppData/Local/Programs/Antigravity IDE/Antigravity IDE.exe"
+                          "~/AppData/Local/Programs/Antigravity/Antigravity.exe"
+                          "C:/Program Files/Antigravity IDE/Antigravity IDE.exe"
+                          "C:/Program Files/Antigravity/Antigravity.exe"))
+    ("antigravity"     . ("~/AppData/Local/Programs/Antigravity IDE/Antigravity IDE.exe"
+                          "~/AppData/Local/Programs/Antigravity/Antigravity.exe"))
+    ("code"            . ("~/AppData/Local/Programs/Microsoft VS Code/Code.exe"
+                          "C:/Program Files/Microsoft VS Code/Code.exe"))
+    ("vscode"          . ("~/AppData/Local/Programs/Microsoft VS Code/Code.exe"
+                          "C:/Program Files/Microsoft VS Code/Code.exe"))
+    ("codium"          . ("~/AppData/Local/Programs/VSCodium/VSCodium.exe"
+                          "C:/Program Files/VSCodium/VSCodium.exe"))
+    ("chrome"          . ("C:/Program Files/Google/Chrome/Application/chrome.exe"
+                          "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe"))
+    ("google-chrome"   . ("C:/Program Files/Google/Chrome/Application/chrome.exe"
+                          "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe"))
+    ("firefox"         . ("C:/Program Files/Mozilla Firefox/firefox.exe"
+                          "C:/Program Files (x86)/Mozilla Firefox/firefox.exe"))
+    ("brave"           . ("C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe"
+                          "~/AppData/Local/BraveSoftware/Brave-Browser/Application/brave.exe"))
+    ("vlc"             . ("C:/Program Files/VideoLAN/VLC/vlc.exe"
+                          "C:/Program Files (x86)/VideoLAN/VLC/vlc.exe"))
+    ("libreoffice"     . ("C:/Program Files/LibreOffice/program/soffice.exe"))
+    ("soffice"         . ("C:/Program Files/LibreOffice/program/soffice.exe"))
+    ("onlyoffice-desktopeditors" . ("C:/Program Files/ONLYOFFICE/DesktopEditors/DesktopEditors.exe"))
+    ("desktopeditors"  . ("C:/Program Files/ONLYOFFICE/DesktopEditors/DesktopEditors.exe")))
+  "Alist mapping desktop application names to native Windows GUI executables.")
+
 (defun emacs/resolve-desktop-app (candidates &optional flatpak-ids mac-apps win-paths)
   "Resolve executable command for CANDIDATES across multiple operating systems.
 Checks optional FLATPAK-IDS, MAC-APPS, and WIN-PATHS per platform.
@@ -733,9 +776,22 @@ Returns a list (EXECUTABLE . PREFIX-ARGS) or nil."
          (w-paths (if (listp win-paths) win-paths (if win-paths (list win-paths) nil)))
          (all-bins (append cands f-ids)))
     (cond
+     ((and (eq system-type 'windows-nt)
+           (seq-some (lambda (p)
+                       (let ((exp (expand-file-name p)))
+                         (when (file-executable-p exp)
+                           (list exp))))
+                     (append w-paths
+                             (mapcan (lambda (bin)
+                                       (copy-sequence
+                                        (cdr (assoc (downcase bin) emacs/w32-known-gui-paths))))
+                                     cands)))))
+
      ((seq-some (lambda (bin)
                   (when-let* ((path (executable-find bin)))
-                    (list path)))
+                    (list (if (eq system-type 'windows-nt)
+                              (emacs--w32-unwrap-shim path)
+                            path))))
                 all-bins))
 
      ((and (executable-find "flatpak")
@@ -821,7 +877,14 @@ Returns a list (EXECUTABLE . PREFIX-ARGS) or nil."
          (process-connection-type nil))
     (if bin
         (progn
-          (apply #'start-process (format "emacs-app-%s" label) nil bin clean-args)
+          (if (and (eq system-type 'windows-nt) (fboundp 'shell--w32-launch))
+              (shell--w32-launch bin clean-args default-directory)
+            (let* ((w32-start-process-show-window
+                    (not (and (eq system-type 'windows-nt)
+                              (string-match-p "\\.\\(cmd\\|bat\\)\\'" (downcase bin)))))
+                   (proc (apply #'start-process (format "emacs-app-%s" label) nil bin clean-args)))
+              (when (processp proc)
+                (set-process-query-on-exit-flag proc nil))))
           (message "Iniciado: %s%s" bin
                    (if clean-args (format " (%s)" (string-join clean-args " ")) "")))
       (message "[AVISO] Aplicativo '%s' (%s) não encontrado no PATH."
@@ -905,20 +968,29 @@ Accepts an optional URL in ARGS or prompts with `\\[universal-argument]'."
                        '("foot" "xterm" "ptyxis" "konsole" "alacritty" "wezterm" "kitty" "gnome-terminal")))
          (term-bin (seq-find #'executable-find candidates))
          (process-connection-type nil))
-    (if term-bin
-        (let ((default-directory target-dir)
-              (term-name (file-name-sans-extension (file-name-nondirectory term-bin))))
-          (cond
-           ((string-equal term-name "foot")
-            (start-process "emacs-ext-term" nil term-bin "-D" target-dir))
-           ((string-equal term-name "xterm")
-            (start-process "emacs-ext-term" nil term-bin "-bc" "-bcf" "600" "-bcn" "600"))
-           ((string-equal term-name "wt")
-            (start-process "emacs-ext-term" nil term-bin "-d" target-dir))
-           (t
-            (start-process "emacs-ext-term" nil term-bin)))
-          (message "Terminal externo (%s) aberto em: %s" term-bin target-dir))
-      (message "[AVISO] Nenhum emulador de terminal gráfico encontrado no PATH."))))
+    (if (and (eq system-type 'windows-nt)
+             (fboundp 'shell/open-windows-terminal))
+        (progn
+          (shell/open-windows-terminal target-dir)
+          (message "Terminal externo aberto em: %s" target-dir))
+      (if term-bin
+          (let ((default-directory target-dir)
+                (term-name (file-name-sans-extension (file-name-nondirectory term-bin))))
+            (cond
+             ((string-equal term-name "foot")
+              (start-process "emacs-ext-term" nil term-bin "-D" target-dir))
+             ((string-equal term-name "xterm")
+              (start-process "emacs-ext-term" nil term-bin "-bc" "-bcf" "600" "-bcn" "600"))
+             ((string-equal term-name "wt")
+              (let ((win-dir (if (and (eq system-type 'windows-nt)
+                                      (fboundp 'convert-standard-filename))
+                                 (convert-standard-filename target-dir)
+                               target-dir)))
+                (start-process "emacs-ext-term" nil term-bin "-d" win-dir)))
+             (t
+              (start-process "emacs-ext-term" nil term-bin)))
+            (message "Terminal externo (%s) aberto em: %s" term-bin target-dir))
+        (message "[AVISO] Nenhum emulador de terminal gráfico encontrado no PATH.")))))
 
 (defalias 'terminal 'emacs/open-terminal)
 (defalias 'open-terminal 'emacs/open-terminal)

@@ -44,7 +44,7 @@ Returns the parsed JSON as an alist on success, or nil on failure."
                 (when (re-search-forward "\n\n" nil t)
                   (let ((json-object-type 'alist))
                     (json-read))))
-            ('error
+            (error
              (message "ERROR fetching release data for %s: %s" repo (error-message-string err))
              nil)))
       (message "Invalid GitHub repository format: %s. Use a full URL or 'owner/repo'." repo-input)
@@ -130,7 +130,7 @@ Saves downloaded assets into DOWNLOAD-DIR when provided."
                               (url-copy-file download-url destination)
                               (message "Downloading %s to %s... Done." filename destination)
                               destination))
-                        ('error
+                        (error
                          (message "Download failed: %s" (error-message-string err))
                          nil)))
                   (if (file-exists-p destination)

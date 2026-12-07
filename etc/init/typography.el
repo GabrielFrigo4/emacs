@@ -159,7 +159,7 @@
   (let ((target (or frame (selected-frame))))
     (when (frame-live-p target)
       (if (display-graphic-p target)
-          (progn
+          (with-selected-frame target
             (typography/setup-w32-directwrite target)
             (typography/setup-gui-fonts target)
             (typography/setup-ligatures target))

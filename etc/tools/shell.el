@@ -3,6 +3,8 @@
 ;; Module: Emacs Shell Feature
 ;; ----------------------------------------------------------------
 
+(defvar vterm-shell)
+
 (use-package vterm
   :when (system-is-unix-p)
   :ensure (:type git :host github :repo "emacsmirror/vterm" :branch "master")
@@ -62,6 +64,32 @@
   :type 'boolean
   :group 'shell)
 
+(defun shell--w32-unwrap-cmd-exe (bin)
+  "Resolve native GUI `.exe' when BIN points to a Windows `.cmd' or `.bat' shim."
+  (if (and (eq system-type 'windows-nt)
+           (stringp bin)
+           (string-match-p "\\.\\(cmd\\|bat\\)\\'" (downcase bin)))
+      (let* ((base (downcase (file-name-base bin)))
+             (dir (directory-file-name (or (file-name-directory bin) "")))
+             (parent (if (string-equal (downcase (file-name-nondirectory dir)) "bin")
+                         (directory-file-name (or (file-name-directory dir) dir))
+                       dir))
+             (candidates
+              (append
+               (pcase base
+                 ("antigravity-ide" '("Antigravity IDE.exe" "Antigravity.exe"))
+                 ("antigravity" '("Antigravity.exe" "Antigravity IDE.exe"))
+                 ("code" '("Code.exe"))
+                 ("codium" '("VSCodium.exe"))
+                 (_ nil))
+               (list (concat (file-name-base bin) ".exe")))))
+        (or (seq-some (lambda (exe)
+                        (let ((full (expand-file-name exe parent)))
+                          (when (file-executable-p full) full)))
+                      candidates)
+            bin))
+    bin))
+
 (defun shell--w32-quote-arg (arg)
   "Quote ARG cleanly for a Windows command-line parameter string."
   (let ((s (format "%s" arg)))
@@ -69,17 +97,46 @@
         (concat "\"" (replace-regexp-in-string "\"" "\\\\\"" s t t) "\"")
       s)))
 
+(defun shell--ps-quote-arg (arg)
+  "Quote ARG cleanly as a single-quoted PowerShell literal."
+  (let ((s (format "%s" arg)))
+    (concat "'" (replace-regexp-in-string "'" "''" s t t) "'")))
+
+(defun shell--w32-batch-shim-p (program)
+  "Return non-nil when PROGRAM is a Windows `.cmd' or `.bat' batch script."
+  (and (stringp program)
+       (string-match-p "\\.\\(cmd\\|bat\\)\\'" (downcase program))))
+
 (defun shell--w32-launch (program &optional args dir)
-  "Launch Windows PROGRAM with ARGS at DIR visibly via ShellExecute or fallback."
-  (let* ((raw-dir (file-name-as-directory (expand-file-name (or dir default-directory))))
+  "Launch Windows PROGRAM with ARGS at DIR cleanly without console flash on shims."
+  (let* ((resolved (shell--w32-unwrap-cmd-exe program))
+         (win-prog (if (and (eq system-type 'windows-nt)
+                            (fboundp 'convert-standard-filename)
+                            (string-match-p "[/\\\\]" resolved))
+                       (convert-standard-filename resolved)
+                     resolved))
+         (win-args (mapcar (lambda (a)
+                             (let ((s (format "%s" a)))
+                               (if (and (eq system-type 'windows-nt)
+                                        (fboundp 'convert-standard-filename)
+                                        (not (string-match-p "\\`[a-zA-Z]+://" s))
+                                        (not (string-prefix-p "-" s))
+                                        (file-exists-p s))
+                                   (convert-standard-filename (expand-file-name s))
+                                 s)))
+                           args))
+         (raw-dir (file-name-as-directory (expand-file-name (or dir default-directory))))
          (default-directory raw-dir)
-         (arg-str (when args (mapconcat #'shell--w32-quote-arg args " "))))
+         (batch-p (shell--w32-batch-shim-p win-prog))
+         (arg-str (when win-args (mapconcat #'shell--w32-quote-arg win-args " "))))
     (if (and (eq system-type 'windows-nt) (fboundp 'w32-shell-execute))
-        (w32-shell-execute "open" program arg-str)
-      (let ((w32-start-process-show-window t))
-        (apply #'start-process
-               (format "win-%s" (file-name-base program))
-               nil program args)))
+        (w32-shell-execute "open" win-prog arg-str (when batch-p 0))
+      (let* ((w32-start-process-show-window (not batch-p))
+             (proc (apply #'start-process
+                          (format "win-%s" (file-name-base win-prog))
+                          nil win-prog win-args)))
+        (when (processp proc)
+          (set-process-query-on-exit-flag proc nil))))
     t))
 
 (defun shell--resolve-windows-terminal ()
@@ -106,15 +163,16 @@ Falls back to visible `pwsh', `powershell', or `cmd.exe' when `wt.exe' is absent
     (if wt
         (let ((args (list "-d" win-dir)))
           (when has-cmd
-            (setq args (append args
-                               (if pwsh
-                                   (list pwsh "-NoLogo" "-NoExit" "-Command" command)
-                                 (list cmd-bin "/k" command)))))
+            (let ((cmd-for-cmd (replace-regexp-in-string "\\`&[ \t]+" "" command)))
+              (setq args (append args
+                                 (if pwsh
+                                     (list pwsh "-NoLogo" "-NoExit" "-Command" command)
+                                   (list cmd-bin "/k" cmd-for-cmd))))))
           (shell--w32-launch wt args target-dir))
       (let ((args (if has-cmd
                       (if pwsh
                           (list "-NoLogo" "-NoExit" "-Command" command)
-                        (list "/k" command))
+                        (list "/k" (replace-regexp-in-string "\\`&[ \t]+" "" command)))
                     (when pwsh (list "-NoLogo")))))
         (shell--w32-launch cmd-bin args target-dir)))
     t))
@@ -133,20 +191,25 @@ With prefix ARG on Windows, launch internal `aweshell/new' instead of `wt.exe'."
 
 (defun shell/resolve-antigravity-ide ()
   "Resolve the Antigravity IDE executable path when installed."
-  (or (executable-find "antigravity-ide")
-      (executable-find "antigravity")
-      (when (eq system-type 'windows-nt)
+  (or (when (eq system-type 'windows-nt)
         (let ((local-app (getenv "LOCALAPPDATA"))
               (prog-files (or (getenv "ProgramFiles") (getenv "PROGRAMFILES"))))
           (seq-find
            #'file-exists-p
            (delq nil
                  (list (when local-app
+                         (expand-file-name "Programs/Antigravity IDE/Antigravity IDE.exe" local-app))
+                       (when local-app
                          (expand-file-name "Programs/Antigravity/Antigravity.exe" local-app))
                        (when local-app
                          (expand-file-name "Programs/antigravity/Antigravity.exe" local-app))
                        (when prog-files
-                         (expand-file-name "Antigravity/Antigravity.exe" prog-files)))))))))
+                         (expand-file-name "Antigravity IDE/Antigravity IDE.exe" prog-files))
+                       (when prog-files
+                         (expand-file-name "Antigravity/Antigravity.exe" prog-files)))))))
+      (when-let* ((bin (or (executable-find "antigravity-ide")
+                           (executable-find "antigravity"))))
+        (shell--w32-unwrap-cmd-exe bin))))
 
 (defun shell--resolve-agy-bin ()
   "Resolve native `agy' CLI executable path across Windows and UNIX."
@@ -183,10 +246,12 @@ prompts for target DIR (and opens `agy' CLI in Windows Terminal on Windows)."
     (if (eq system-type 'windows-nt)
         (if-let* (((not arg))
                   (ide (shell/resolve-antigravity-ide)))
-            (progn
-              (shell--w32-launch ide (list root) root)
+            (let ((win-root (if (fboundp 'convert-standard-filename)
+                                (convert-standard-filename root)
+                              root)))
+              (shell--w32-launch ide (list win-root) root)
               'ide)
-          (shell/open-windows-terminal root "agy")
+          (shell/open-windows-terminal root (shell--agy-command))
           'wt-cli)
       (when (fboundp 'agy)
         (call-interactively #'agy))
@@ -404,7 +469,9 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
 
 (defun shell--agy-command (&rest args)
   "Build shell command string for executing `agy' with ARGS."
-  (let* ((arg-str (if args (mapconcat #'shell-quote-argument args " ") ""))
+  (let* ((w32-p (eq system-type 'windows-nt))
+         (quote-fn (if w32-p #'shell--ps-quote-arg #'shell-quote-argument))
+         (arg-str (if args (mapconcat quote-fn args " ") ""))
          (bin (shell--resolve-agy-bin))
          (wrap-script (lambda (script fn)
                         (format "sh -c %s"
@@ -416,9 +483,16 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
                                              ""
                                            (concat " " arg-str)))))))
          (raw-cmd (when bin
-                    (if (string-empty-p arg-str)
-                        (shell-quote-argument bin)
-                      (concat (shell-quote-argument bin) " " arg-str)))))
+                    (if w32-p
+                        (let ((win-bin (if (fboundp 'convert-standard-filename)
+                                           (convert-standard-filename bin)
+                                         bin)))
+                          (if (string-empty-p arg-str)
+                              (concat "& " (shell--ps-quote-arg win-bin))
+                            (concat "& " (shell--ps-quote-arg win-bin) " " arg-str)))
+                      (if (string-empty-p arg-str)
+                          (shell-quote-argument bin)
+                        (concat (shell-quote-argument bin) " " arg-str))))))
     (if (and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p))
         (let ((rt (downcase (or (getenv "SHELL_RUNTIME") "auto")))
               (compat (shell--compat-agy-available-p))
@@ -596,7 +670,6 @@ With prefix ARG, continue the previous session (`-c')."
   (defalias 'eshell/close 'eshell/exit)
   (defalias 'eshell/ex    'eshell/exit)
   (defalias 'eshell/open-file 'find-file)
-  (defalias 'eshell/open      'find-file)
   (defalias 'eshell/op        'find-file)
   (defalias 'eshell/buff 'switch-to-buffer)
   (defalias 'eshell/s2b  'switch-to-buffer)

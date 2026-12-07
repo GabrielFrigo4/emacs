@@ -12,32 +12,34 @@
     (when (and (frame-live-p target)
                (display-graphic-p target)
                (fboundp 'set-window-scroll-bars))
-      (dolist (win (window-list target 'no-minibuf))
-        (when (window-live-p win)
-          (with-current-buffer (window-buffer win)
-            (unless (derived-mode-p 'pdf-view-mode 'doc-view-mode 'image-mode
-                                    'nov-mode 'dashboard-mode)
-              (let* ((large-or-remote (or (file-remote-p default-directory)
-                                          (> (buffer-size) 204800)))
-                     (content-fits
-                      (and (not large-or-remote)
-                           (if (fboundp 'window-text-pixel-size)
-                               (let ((px (ignore-errors
-                                           (cdr (window-text-pixel-size win nil nil nil nil t)))))
-                                 (if (numberp px)
-                                     (<= px (window-body-height win t))
-                                   (<= (line-number-at-pos (point-max))
-                                       (window-body-height win))))
-                             (<= (line-number-at-pos (point-max))
-                                 (window-body-height win)))))
-                     (current-state (window-parameter win 'auto-scroll-bar-state)))
-                (if content-fits
-                    (unless (eq current-state 'hidden)
-                      (set-window-scroll-bars win 0 nil)
-                      (set-window-parameter win 'auto-scroll-bar-state 'hidden))
-                  (unless (eq current-state 'visible)
-                    (set-window-scroll-bars win nil 'right)
-                    (set-window-parameter win 'auto-scroll-bar-state 'visible)))))))))))
+      (with-selected-frame target
+        (dolist (win (window-list target 'no-minibuf))
+          (when (window-live-p win)
+            (with-current-buffer (window-buffer win)
+              (unless (derived-mode-p 'pdf-view-mode 'doc-view-mode 'image-mode
+                                      'nov-mode 'dashboard-mode)
+                (let* ((large-or-remote (or (file-remote-p default-directory)
+                                            (> (buffer-size) 204800)))
+                       (content-fits
+                        (and (not large-or-remote)
+                             (if (fboundp 'window-text-pixel-size)
+                                 (let* ((body-px (window-body-height win t))
+                                        (px (ignore-errors
+                                              (cdr (window-text-pixel-size win nil nil nil (1+ body-px) nil)))))
+                                   (if (numberp px)
+                                       (<= px body-px)
+                                     (<= (line-number-at-pos (point-max))
+                                         (window-body-height win))))
+                               (<= (line-number-at-pos (point-max))
+                                   (window-body-height win)))))
+                       (current-state (window-parameter win 'auto-scroll-bar-state)))
+                  (if content-fits
+                      (unless (eq current-state 'hidden)
+                        (set-window-scroll-bars win 0 nil)
+                        (set-window-parameter win 'auto-scroll-bar-state 'hidden))
+                    (unless (eq current-state 'visible)
+                      (set-window-scroll-bars win nil 'right)
+                      (set-window-parameter win 'auto-scroll-bar-state 'visible))))))))))))
 
 (defun auto-scroll-bar-on-change (&optional object &rest _)
   "Trigger `auto-scroll-bar' for OBJECT without blocking mouse resizing."
@@ -60,7 +62,7 @@
 
 (if scroll/enable
     (progn
-      (add-hook 'after-make-frame-functions #'auto-scroll-bar)
+      (add-hook 'after-make-frame-functions #'auto-scroll-bar-schedule t)
       (add-hook 'window-size-change-functions #'auto-scroll-bar-schedule)
       (add-hook 'window-configuration-change-hook #'auto-scroll-bar-schedule)
       (when (boundp 'window-buffer-change-functions)

@@ -66,7 +66,7 @@
     (unless (display-graphic-p)
       (when (or (executable-find "xclip") (executable-find "xsel"))
         (setq interprogram-cut-function #'emacs/x11-copy
-              interprogram-paste-before-kill #'emacs/x11-paste)))
+              interprogram-paste-function #'emacs/x11-paste)))
 
     (setq frame-resize-pixelwise t
           window-resize-pixelwise t

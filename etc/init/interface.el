@@ -55,12 +55,13 @@
   "Ensure FRAME uses dark background mode for optimal contrast."
   (let ((target (or frame (selected-frame))))
     (when (frame-live-p target)
-      (set-frame-parameter target 'background-mode 'dark)
-      (when (display-graphic-p target)
-        (set-frame-parameter target 'background-color "#1e1e1e")
-        (set-frame-parameter target 'foreground-color "#d4d4d4"))
-      (when (fboundp 'frame-set-background-mode)
-        (frame-set-background-mode target)))))
+      (with-selected-frame target
+        (set-frame-parameter target 'background-mode 'dark)
+        (when (display-graphic-p target)
+          (set-frame-parameter target 'background-color "#1e1e1e")
+          (set-frame-parameter target 'foreground-color "#d4d4d4"))
+        (when (fboundp 'frame-set-background-mode)
+          (frame-set-background-mode target))))))
 
 (add-hook 'tty-setup-hook #'interface/ensure-dark-background)
 (add-hook 'after-make-frame-functions #'interface/ensure-dark-background)
@@ -902,8 +903,8 @@ CLOSING-FRAME is excluded from the live window check."
         (interface/apply-menu-bar target)
         (interface/apply-scroll-bar target)
         (when (and (bound-and-true-p scroll/enable)
-                   (fboundp 'auto-scroll-bar))
-          (auto-scroll-bar target))
+                   (fboundp 'auto-scroll-bar-schedule))
+          (auto-scroll-bar-schedule target))
         (if (display-graphic-p target)
             (progn
               (set-frame-parameter target 'background-color "#1e1e1e")
@@ -958,9 +959,9 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
   (when (and (display-graphic-p frame)
              (not (member (getenv "EMACS_OS_MODE") '("x11" "wayland")))
              (not (frame-parameter frame 'fullscreen)))
-    (select-frame frame)
-    (set-frame-size frame 81 27)
-    (frame/center-screen frame)))
+    (with-selected-frame frame
+      (set-frame-size frame 81 27)
+      (frame/center-screen frame))))
 
 (dolist (frame (frame-list))
   (frame/new-setup frame))

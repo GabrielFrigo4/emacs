@@ -407,7 +407,11 @@ Returns the directory path and sets permissions to 0700."
     ('netbsd "X11; NetBSD amd64")
     ('berkeley-unix
      (if (string-match-p "openbsd" (downcase (or (getenv "OSTYPE")
-                                                 (shell-command-to-string "uname -s 2>/dev/null")
+                                                 (condition-case nil
+                                                     (with-temp-buffer
+                                                       (call-process "uname" nil (list (current-buffer) nil) nil "-s")
+                                                       (buffer-string))
+                                                   (error ""))
                                                  "")))
          "X11; OpenBSD amd64"
        "X11; FreeBSD amd64"))
@@ -423,12 +427,16 @@ Returns the directory path and sets permissions to 0700."
     (condition-case nil
         (let* ((profile (aweww--create-ephemeral-profile))
                (data-url "data:text/html,<script>document.write(navigator.userAgent)</script>")
-               (cmd (format "%s --headless --disable-gpu --disable-blink-features=AutomationControlled --user-data-dir=%s --dump-dom %s 2>/dev/null"
-                            (shell-quote-argument browser-path)
-                            (shell-quote-argument profile)
-                            (shell-quote-argument data-url)))
                (raw (unwind-protect
-                        (string-trim (shell-command-to-string cmd))
+                        (condition-case nil
+                            (with-temp-buffer
+                              (call-process browser-path nil (list (current-buffer) nil) nil
+                                            "--headless" "--disable-gpu"
+                                            "--disable-blink-features=AutomationControlled"
+                                            (concat "--user-data-dir=" profile)
+                                            "--dump-dom" data-url)
+                              (string-trim (buffer-string)))
+                          (error ""))
                       (aweww--delete-ephemeral-profile profile))))
           (when (string-match "<body>\\(Mozilla/[^<]+\\)</body>" raw)
             (let ((native-ua (match-string 1 raw)))
@@ -448,9 +456,9 @@ Returns the directory path and sets permissions to 0700."
                     (let* ((platform (aweww--platform-string))
                            (raw-ver (when (and bin (file-executable-p bin))
                                       (condition-case nil
-                                          (string-trim
-                                           (shell-command-to-string
-                                            (concat (shell-quote-argument bin) " --version 2>/dev/null")))
+                                          (with-temp-buffer
+                                            (call-process bin nil (list (current-buffer) nil) nil "--version")
+                                            (string-trim (buffer-string)))
                                         (error nil))))
                            (ver (if (and raw-ver (string-match "\\([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+\\)" raw-ver))
                                     (match-string 1 raw-ver)

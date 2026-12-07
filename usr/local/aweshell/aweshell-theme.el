@@ -33,7 +33,7 @@ Set to t to restrict Git inspection to local directories only."
 
 (defface aweshell/theme-delimiter-face
   '((((class color) (min-colors 256)) (:foreground "#6272a4" :weight bold))
-    (t (:foreground "black" :weight bold)))
+    (t (:foreground "brightblack" :weight bold)))
   "Face for prompt structural delimiters."
   :group 'aweshell-theme)
 
@@ -167,6 +167,15 @@ Set to t to restrict Git inspection to local directories only."
                 (throw 'found nil)
               (setq cur parent))))))))
 
+(defun aweshell/theme--run-process (program &rest args)
+  "Run PROGRAM with ARGS silently via `call-process' and return trimmed stdout."
+  (when (executable-find program)
+    (condition-case nil
+        (with-temp-buffer
+          (when (zerop (apply #'call-process program nil (list (current-buffer) nil) nil args))
+            (string-trim (buffer-string))))
+      (error nil))))
+
 (defun aweshell/theme-got-branch ()
   "Return current Got worktree branch or nil."
   (when-let* ((got-root (aweshell/theme-got-root)))
@@ -180,7 +189,7 @@ Set to t to restrict Git inspection to local directories only."
        ((and raw (not (string-empty-p raw)))
         (replace-regexp-in-string "\\`refs/\\(heads\\|remotes\\)/" "" raw))
        ((executable-find "got")
-        (let ((info (shell-command-to-string "got info 2> \"/dev/null\"")))
+        (let ((info (or (aweshell/theme--run-process "got" "info") "")))
           (when (string-match "work tree branch\\(?: reference\\)?: .*?/\\([^/\n]+\\)$" info)
             (match-string 1 info))))))))
 
@@ -188,7 +197,7 @@ Set to t to restrict Git inspection to local directories only."
   "Return non-nil when active Got worktree has uncommitted modifications."
   (when (and (aweshell/theme-got-root)
              (executable-find "got"))
-    (let ((st (shell-command-to-string "got status 2> \"/dev/null\"")))
+    (let ((st (or (aweshell/theme--run-process "got" "status") "")))
       (string-match-p "^[MADRC!~]" st))))
 
 (defun aweshell/theme-git-branch ()
@@ -197,8 +206,7 @@ Set to t to restrict Git inspection to local directories only."
       (let ((branch (car (vc-git-branches))))
         (cond
          ((null branch)
-          (let ((head (string-trim
-                       (shell-command-to-string "git rev-parse --short HEAD 2> \"/dev/null\""))))
+          (let ((head (or (aweshell/theme--run-process "git" "rev-parse" "--short" "HEAD") "")))
             (unless (string-empty-p head)
               (concat "HEAD@" head))))
          ((string-match "^(HEAD detached at \\(.+\\))$" branch)
@@ -210,12 +218,19 @@ Set to t to restrict Git inspection to local directories only."
   "Return non-nil if current Git or Got working tree has uncommitted changes."
   (cond
    ((aweshell/theme-git-p)
-    (not (string-empty-p
-          (string-trim
-           (shell-command-to-string
-            "git status --porcelain --ignore-submodules=dirty 2> \"/dev/null\"")))))
+    (let ((st (or (aweshell/theme--run-process
+                   "git" "status" "--porcelain=v1" "-uno" "--ignore-submodules=dirty")
+                  "")))
+      (not (string-empty-p st))))
    ((aweshell/theme-got-root)
     (aweshell/theme-got-dirty-p))))
+
+(defun aweshell/theme--tty-shell-label ()
+  "Return Raw TTY prompt label incorporating active `MSYSTEM' when present."
+  (let ((msys (getenv "MSYSTEM")))
+    (if (and (stringp msys) (not (string-empty-p msys)))
+        (format "%s/aweshell" msys)
+      "aweshell")))
 
 (defun aweshell/theme--msystem-segment ()
   "Return MSYS2 environment badge string for GUI/PTY prompts when `MSYSTEM' is active."
@@ -326,7 +341,7 @@ Optional PREFIX prepends a separator character before the capsule."
      (aweshell/theme-colorize-with-face host 'aweshell/theme-magenta-face)
      " "
      (aweshell/theme-colorize-with-face "(" 'aweshell/theme-blue-face)
-     (aweshell/theme-colorize-with-face "aweshell" 'aweshell/theme-cyan-face)
+     (aweshell/theme-colorize-with-face (aweshell/theme--tty-shell-label) 'aweshell/theme-cyan-face)
      (aweshell/theme-colorize-with-face ")" 'aweshell/theme-blue-face)
      (aweshell/theme-colorize-with-face ":[" 'aweshell/theme-delimiter-face)
      (aweshell/theme-colorize-with-face pwd 'aweshell/theme-yellow-face)
@@ -345,7 +360,7 @@ Optional PREFIX prepends a separator character before the capsule."
                   (plist-get ctx :branch) (plist-get ctx :dirty))))
     (concat
      (aweshell/theme-colorize-with-face "(" 'aweshell/theme-blue-face)
-     (aweshell/theme-colorize-with-face "aweshell" 'aweshell/theme-cyan-face)
+     (aweshell/theme-colorize-with-face (aweshell/theme--tty-shell-label) 'aweshell/theme-cyan-face)
      (aweshell/theme-colorize-with-face ")" 'aweshell/theme-blue-face)
      (aweshell/theme-colorize-with-face ":[" 'aweshell/theme-delimiter-face)
      (aweshell/theme-colorize-with-face pwd 'aweshell/theme-yellow-face)

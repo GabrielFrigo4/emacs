@@ -3,8 +3,13 @@
 ;; Module: Emacs Latex Feature
 ;; ----------------------------------------------------------------
 
+(defvar latex/enable t
+  "When non-nil, enable LaTeX tab-width and inline preview hooks.")
+
 (defvar latex/preview-enable t
   "When non-nil, automatically enable inline LaTeX previews.")
+
+(defvar TeX-output-dir)
 
 (use-package auctex
   :ensure t
@@ -89,9 +94,9 @@
             (not (zerop (buffer-size)))
             (eq major-mode 'LaTeX-mode))
            (eq latex/preview-enable t))
-      (let ((__latex-buffer__ (current-buffer)))
+      (let ((latex-buffer (current-buffer)))
         (latex/preview)
-        (switch-to-buffer __latex-buffer__))))
+        (switch-to-buffer latex-buffer))))
   (when latex/enable
     (add-hook 'find-file-hook #'latex/preview-setup)
     (add-hook 'after-save-hook #'latex/preview-setup)))
