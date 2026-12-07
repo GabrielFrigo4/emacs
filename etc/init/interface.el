@@ -339,9 +339,9 @@ visual class is simultaneously displaying `*dashboard*'."
 
 (defface interface/dashboard-button-face
   '((((class color) (min-colors 256))
-     (:background "#252526"
-                  :foreground "#d4d4d4"
-                  :box (:line-width (-1 . -1) :color "#3c3c3c")
+     (:background "#252529"
+                  :foreground "#d8dce2"
+                  :box (:line-width (-1 . -1) :color "#3a3a42")
                   :weight semi-bold))
     (t (:foreground "cyan" :weight bold)))
   "Face for polished Dashboard navigator chip buttons."
@@ -349,11 +349,10 @@ visual class is simultaneously displaying `*dashboard*'."
 
 (defface interface/dashboard-button-hover-face
   '((((class color) (min-colors 256))
-     (:background "#2d3b55"
+     (:background "#2c384a"
                   :foreground "#ffffff"
-                  :box (:line-width (-1 . -1) :color "#569cd6")
-                  :weight bold))
-    (t (:background "blue" :foreground "white" :weight bold)))
+                  :box (:line-width (-1 . -1) :color "#569cd6")))
+    (t (:background "blue" :foreground "white")))
   "Face for hovered Dashboard navigator chip buttons."
   :group 'faces)
 
@@ -362,13 +361,13 @@ visual class is simultaneously displaying `*dashboard*'."
   (if (or raw-tty (not (fboundp fn)))
       ""
     (let* ((nerd-icons-scale-factor 1.0)
-           (icon (funcall fn name :v-adjust -0.05))
+           (icon (funcall fn name :v-adjust -0.02))
            (icon-family (or (bound-and-true-p nerd-icons-font-family)
                             (interface/resolve-nerd-icons-font)
                             "Symbols Nerd Font"))
            (merged `(:inherit (,face interface/dashboard-button-face)
                      :family ,icon-family
-                     :height 1.15
+                     :height 1.05
                      :weight normal)))
       (propertize icon 'face merged 'font-lock-face merged))))
 
@@ -567,19 +566,6 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                                    (list 'help-echo help
                                          'pointer 'hand
                                          'mouse-face 'interface/dashboard-button-hover-face))
-              (when (and (stringp icon) (not (string-empty-p icon)))
-                (let* ((ic-face (get-text-property 0 'face icon))
-                       (fam (and (listp ic-face) (plist-get ic-face :family)))
-                       (hgt (and (listp ic-face) (plist-get ic-face :height)))
-                       (ic-beg (+ btn-start (length prefix)))
-                       (ic-end (min (point) (+ ic-beg (length icon)))))
-                  (when (and fam (< ic-beg ic-end))
-                    (put-text-property
-                     ic-beg ic-end 'mouse-face
-                     `(:inherit interface/dashboard-button-hover-face
-                       :family ,fam
-                       :height ,(or hgt 1.15)
-                       :weight normal)))))
               (when (cdr btn-tail)
                 (insert " ")))
             (setq btn-tail (cdr btn-tail)))
