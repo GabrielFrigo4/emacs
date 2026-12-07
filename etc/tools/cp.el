@@ -441,24 +441,44 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
   (and (fboundp 'display-raw-tty-p)
        (display-raw-tty-p (selected-frame))))
 
-(defun cp/org--make-chip (label help action &optional face)
-  "Build clickable propertized toolbar chip LABEL with HELP, ACTION, and FACE."
+(defun cp/org--icon (fn name face raw-tty fallback)
+  "Render Nerd Icon via FN for NAME and FACE unless RAW-TTY; else FALLBACK."
+  (if (and (not raw-tty) (display-graphic-p) (fboundp fn))
+      (let* ((nerd-icons-scale-factor 1.0)
+             (glyph (funcall fn name :v-adjust 0.0))
+             (icon-family (or (bound-and-true-p nerd-icons-font-family)
+                              (and (fboundp 'interface/resolve-nerd-icons-font)
+                                   (interface/resolve-nerd-icons-font))
+                              "Symbols Nerd Font"))
+             (merged (list :family icon-family :inherit face)))
+        (propertize glyph 'face merged 'font-lock-face merged))
+    (propertize fallback 'face face)))
+
+(defun cp/org--make-chip (icon text help action &optional face)
+  "Build clickable propertized toolbar chip ICON + TEXT with HELP, ACTION, and FACE."
   (let* ((chip-face (or face 'cp/org-button-face))
          (map (make-sparse-keymap))
          (invoker (lambda (&rest _)
                     (interactive)
-                    (funcall action))))
+                    (funcall action)))
+         (chip (concat
+                (propertize " " 'face chip-face)
+                (if (and icon (not (string-empty-p icon)))
+                    (concat icon (propertize " " 'face chip-face))
+                  "")
+                (propertize (concat text " ") 'face chip-face))))
     (define-key map [mouse-1] invoker)
     (define-key map [header-line mouse-1] invoker)
     (define-key map (kbd "RET") invoker)
     (define-key map (kbd "<return>") invoker)
-    (propertize label
-                'face chip-face
-                'mouse-face 'cp/org-button-hover-face
-                'pointer 'hand
-                'help-echo help
-                'local-map map
-                'keymap map)))
+    (add-text-properties 0 (length chip)
+                         (list 'mouse-face 'cp/org-button-hover-face
+                               'pointer 'hand
+                               'help-echo help
+                               'local-map map
+                               'keymap map)
+                         chip)
+    chip))
 
 (defun cp/org--status-chip (raw-tty)
   "Build status badge chip from `cp/org--last-status' honoring RAW-TTY."
@@ -468,18 +488,24 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
          (total (plist-get cp/org--last-status :total))
          (count-str (if (and total (> total 1) passed)
                         (format " %d/%d" passed total)
-                      "")))
+                      ""))
+         (badge (lambda (face icon-fn icon-name fb text)
+                  (let ((ic (cp/org--icon icon-fn icon-name face raw-tty fb)))
+                    (concat
+                     (propertize " " 'face face)
+                     (if (and ic (not (string-empty-p ic)))
+                         (concat ic (propertize " " 'face face))
+                       "")
+                     (propertize (concat text " ") 'face face))))))
     (cond
      ((null st)
-      (propertize (if raw-tty "[Idle]" " ○ Idle ") 'face 'cp/org-button-face))
+      (funcall badge 'cp/org-button-face #'nerd-icons-codicon "nf-cod-circle" "*" "Idle"))
      ((memq st '(ac ok))
-      (propertize (format (if raw-tty "[%s%s %.1fms]" " ✓ %s%s %.1fms ")
-                          (upcase (symbol-name st)) count-str ms)
-                  'face 'cp/org-status-ac-face))
+      (funcall badge 'cp/org-status-ac-face #'nerd-icons-codicon "nf-cod-pass_filled" "OK"
+               (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms)))
      (t
-      (propertize (format (if raw-tty "[%s%s %.1fms]" " ✗ %s%s %.1fms ")
-                          (upcase (symbol-name st)) count-str ms)
-                  'face 'cp/org-status-err-face)))))
+      (funcall badge 'cp/org-status-err-face #'nerd-icons-codicon "nf-cod-error" "ERR"
+               (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))))))
 
 (defun cp/org--toolbar-string (&optional include-status)
   "Render clickable LeetCode/CP toolbar string with optional INCLUDE-STATUS badge."
@@ -487,43 +513,52 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
          (sol (cp--org-extract-solution))
          (lang (or (car sol) "none"))
          (sep (if raw-tty " " "  "))
+         (icon (lambda (fn name face fb) (cp/org--icon fn name face raw-tty fb)))
          (chips
           (delq nil
                 (list
                  (cp/org--make-chip
-                  (if raw-tty "[Run]" " ▶ Run ")
-                  "Executar casos de teste (<f9> / C-c C-p r)"
+                  (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
+                  (if raw-tty "Run F5" "Run [F5]")
+                  "Executar casos de teste (<f5> / <f9> / C-c C-p r)"
                   #'cp/org-run
                   'cp/org-button-run-face)
                  (cp/org--make-chip
-                  (if raw-tty "[Copy]" " ⎘ Copy ")
-                  "Copiar código completo da solução (C-c C-p y)"
+                  (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
+                  (if raw-tty "Copy F6" "Copy [F6]")
+                  "Copiar código completo da solução (<f6> / C-c C-p y)"
                   (lambda () (cp/org-copy nil))
                   'cp/org-button-copy-face)
                  (cp/org--make-chip
-                  (if raw-tty "[Sol]" " ⎘ Sol ")
-                  "Copiar apenas Solution sem main() (C-u C-c C-p y)"
-                  (lambda () (cp/org-copy t))
+                  (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
+                  (if raw-tty "Sol F7" "Sol [F7]")
+                  "Copiar apenas Solution sem main() (<f7> / C-c C-p Y)"
+                  #'cp/org-copy-solution
                   'cp/org-button-copy-face)
                  (cp/org--make-chip
-                  (format (if raw-tty "[Lang:%s]" " ⇄ %s ") lang)
-                  "Trocar linguagem da solução (C-c C-p l)"
+                  (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
+                  (format (if raw-tty "%s F8" "%s [F8]") lang)
+                  "Trocar linguagem da solução (<f8> / C-c C-p l)"
                   (lambda () (call-interactively #'cp/org-switch-language)))
                  (cp/org--make-chip
-                  (if raw-tty "[+Case]" " + Case ")
-                  "Adicionar novo caso de teste (C-c C-p +)"
+                  (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "+")
+                  (if raw-tty "+Case F10" "+Case [F10]")
+                  "Adicionar novo caso de teste (<f10> / C-c C-p +)"
                   #'cp/org-add-case)
                  (cp/org--make-chip
-                  (if raw-tty "[Reset]" " ↺ Reset ")
-                  "Restaurar template inicial da linguagem"
+                  (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
+                  (if raw-tty "Reset F4" "Reset [F4]")
+                  "Restaurar template inicial da linguagem (<f4>)"
                   (lambda () (call-interactively #'cp/org-reset-solution)))
                  (cp/org--make-chip
-                  (if raw-tty "[Clear]" " ⌫ Clear ")
-                  "Limpar seção de saída obtida (C-c C-p k)"
+                  (funcall icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face "~")
+                  (if raw-tty "Clear F3" "Clear [F3]")
+                  "Limpar seção de saída obtida (<f3> / C-c C-p k)"
                   #'cp/org-clear-output)
                  (cp/org--make-chip
-                  (if raw-tty "[Split]" " ◫ Split ")
-                  "Alternar janela dividida para Saída Obtida"
+                  (funcall icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face "|")
+                  (if raw-tty "Split F12" "Split [F12]")
+                  "Alternar janela dividida para Saída Obtida (<f12>)"
                   #'cp/org-toggle-split)
                  (when include-status
                    (cp/org--status-chip raw-tty))))))
@@ -548,7 +583,9 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                    (pos (plist-get c :pos))
                    (ov (make-overlay pos pos nil t nil))
                    (chip (cp/org--make-chip
-                          (format (if raw-tty "[Run #%s]" " ▶ Run #%s ") id)
+                          (cp/org--icon #'nerd-icons-codicon "nf-cod-play"
+                                        'cp/org-button-run-face raw-tty ">")
+                          (format "Run #%s" id)
                           (format "Executar apenas caso %s" id)
                           (let ((cid id))
                             (lambda () (cp/org-run cid)))
@@ -574,6 +611,11 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                (length (split-string text "\n"))
                (length text))
       text)))
+
+(defun cp/org-copy-solution ()
+  "Copy only the solution class/function without local harness to clipboard."
+  (interactive)
+  (cp/org-copy t))
 
 (defun cp/org-switch-language (&optional lang)
   "Switch the `* Solução' source block to LANG preserving problem and cases."
@@ -721,8 +763,17 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
 
 (defvar cp/org-ui-mode-map
   (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "<f3>")  #'cp/org-clear-output)
+    (define-key map (kbd "<f4>")  #'cp/org-reset-solution)
+    (define-key map (kbd "<f5>")  #'cp/org-run)
+    (define-key map (kbd "<f6>")  #'cp/org-copy)
+    (define-key map (kbd "<f7>")  #'cp/org-copy-solution)
+    (define-key map (kbd "<f8>")  #'cp/org-switch-language)
+    (define-key map (kbd "<f10>") #'cp/org-add-case)
+    (define-key map (kbd "<f12>") #'cp/org-toggle-split)
+    (define-key map (kbd "C-c C-p r") #'cp/org-run)
     (define-key map (kbd "C-c C-p y") #'cp/org-copy)
-    (define-key map (kbd "C-c C-p Y") (lambda () (interactive) (cp/org-copy t)))
+    (define-key map (kbd "C-c C-p Y") #'cp/org-copy-solution)
     (define-key map (kbd "C-c C-p l") #'cp/org-switch-language)
     (define-key map (kbd "C-c C-p +") #'cp/org-add-case)
     (define-key map (kbd "C-c C-p k") #'cp/org-clear-output)
