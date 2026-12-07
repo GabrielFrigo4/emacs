@@ -12,7 +12,7 @@
 (defvar TeX-output-dir)
 
 (use-package auctex
-  :ensure t
+  :ensure (:type git :host github :repo "emacsmirror/auctex" :branch "master")
   :hook ((LaTeX-mode . TeX-source-correlate-mode)
          (TeX-after-compilation-finished-functions . TeX-revert-document-buffer)
          (tex-mode . reftex-mode)

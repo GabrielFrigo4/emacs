@@ -223,5 +223,34 @@
                        t))))
              forms))))
 
+(ert-deftest test-coverage/elpaca-source-remote-matches ()
+  "Verify `emacs/elpaca-source-remote-matches-p' detects stale origin remotes."
+  (let* ((tmp (make-temp-file "emacs-remote-test-" t))
+         (git-dir (expand-file-name ".git" tmp))
+         (git-cfg (expand-file-name "config" git-dir)))
+    (unwind-protect
+        (progn
+          (make-directory git-dir t)
+          (with-temp-file git-cfg
+            (insert "[core]\n\trepositoryformatversion = 0\n"
+                    "[remote \"origin\"]\n\turl = https://github.com/emacs-compat/compat\n"
+                    "[branch \"main\"]\n\tremote = origin\n"))
+          (should (emacs/elpaca-source-remote-matches-p tmp '(:repo "emacs-compat/compat")))
+          (should-not (emacs/elpaca-source-remote-matches-p tmp '(:repo "emacsmirror/compat")))
+          (should-not (emacs/elpaca-source-remote-matches-p
+                       tmp '(:repo ("https://git.savannah.gnu.org/git/auctex.git" . "auctex"))))
+          (should (emacs/elpaca-source-remote-matches-p tmp '(:repo nil)))
+          (with-temp-file git-cfg
+            (insert "[remote \"origin\"]\n\turl = https://git.savannah.gnu.org/git/auctex.git\n"))
+          (should (emacs/elpaca-source-remote-matches-p
+                   tmp '(:repo ("https://git.savannah.gnu.org/git/auctex.git" . "auctex"))))
+          (let ((sub-file (expand-file-name "sub/foo.el" git-dir)))
+            (make-directory (file-name-directory sub-file) t)
+            (with-temp-file sub-file (insert ";; ok\n"))
+            (should (emacs/elpaca-path-in-dir-p sub-file tmp))
+            (should-not (emacs/elpaca-path-in-dir-p sub-file (expand-file-name "sub" tmp) ))
+            (should-not (emacs/elpaca-path-in-dir-p "/nonexistent/outside.el" tmp))))
+      (ignore-errors (delete-directory tmp t)))))
+
 (when (and noninteractive (not (bound-and-true-p test-runner/active)))
   (ert-run-tests-batch-and-exit "^test-coverage/"))
