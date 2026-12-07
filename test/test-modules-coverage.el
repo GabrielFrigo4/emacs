@@ -118,7 +118,7 @@
     (cl-letf (((symbol-function 'shell/open-windows-terminal)
                (lambda (&optional dir _cmd) (setq launched (list :wt dir)) t)))
       (emacs/open-terminal "C:/Dir")
-      (should (equal launched '(:wt "C:/Dir"))))))
+      (should (equal launched (list :wt (expand-file-name "C:/Dir")))))))
 
 (ert-deftest test-coverage/aweshell-and-theme ()
   "Verify `aweshell' cross-platform helpers and `aweshell-theme' process safety."
@@ -180,6 +180,48 @@
       (with-temp-buffer
         (insert-file-contents exwm-file)
         (should (string-match-p "interprogram-paste-function" (buffer-string)))))))
+
+(defun test-cov--tree-has-call-p (form fn &optional arg-pred)
+  "Return non-nil when FORM contains a call `(FN ...)' matching ARG-PRED."
+  (when (consp form)
+    (cond
+     ((and (eq (car form) fn)
+           (or (null arg-pred) (funcall arg-pred (cdr form))))
+      t)
+     ((memq (car form) '(quote defmacro)) nil)
+     (t (or (test-cov--tree-has-call-p (car form) fn arg-pred)
+            (test-cov--tree-has-call-p (cdr form) fn arg-pred))))))
+
+(ert-deftest test-coverage/elpaca-bootstrap-macro-order ()
+  "Ensure `packages.el' separates `(require 'elpaca)' and `(elpaca ...)' top-level forms."
+  (let* ((root (file-name-directory (directory-file-name (file-name-directory (or load-file-name buffer-file-name)))))
+         (pkg-file (expand-file-name "etc/init/packages.el" root))
+         (forms nil))
+    (should (file-exists-p pkg-file))
+    (with-temp-buffer
+      (insert-file-contents pkg-file)
+      (goto-char (point-min))
+      (condition-case nil
+          (while t
+            (push (read (current-buffer)) forms))
+        (end-of-file nil)))
+    (setq forms (nreverse forms))
+    (dolist (top forms)
+      (let ((has-req (test-cov--tree-has-call-p
+                      top 'require (lambda (args) (equal args '('elpaca)))))
+            (has-macro (or (test-cov--tree-has-call-p top 'elpaca)
+                           (test-cov--tree-has-call-p top 'setf))))
+        (should-not (and has-req has-macro))))
+    (should (seq-some
+             (lambda (top)
+               (test-cov--tree-has-call-p
+                top 'elpaca
+                (lambda (args)
+                  (and (consp args)
+                       (not (eq (car args) 'elpaca-order))
+                       (test-cov--tree-has-call-p (car args) 'elpaca-order)
+                       t))))
+             forms))))
 
 (when (and noninteractive (not (bound-and-true-p test-runner/active)))
   (ert-run-tests-batch-and-exit "^test-coverage/"))

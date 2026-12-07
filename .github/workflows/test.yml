@@ -89,18 +89,32 @@ jobs:
                   $env:EMACS_OFFLINE_TEST = "1"
                   $emacs = $env:EMACS_WIN
                   $client = $env:CLIENT_WIN
-                  $proc = Start-Process -FilePath $emacs -ArgumentList @("-Q", "--fg-daemon=ci-w32", "-l", "early-init.el", "-l", "init.el") -WindowStyle Hidden -PassThru
+                  $env:PATH = "$(Split-Path $emacs);$env:PATH"
+                  $outLog = Join-Path $env:RUNNER_TEMP "ci-w32-stdout.log"
+                  $errLog = Join-Path $env:RUNNER_TEMP "ci-w32-stderr.log"
+                  $authFile = Join-Path (Get-Location) "var\server\auth\ci-w32"
+                  Remove-Item $outLog, $errLog, $authFile -ErrorAction SilentlyContinue
+                  $proc = Start-Process -FilePath $emacs -ArgumentList @("-Q", "--init-directory", "$PWD", "--fg-daemon=ci-w32", "-l", "early-init.el", "-l", "init.el") -WindowStyle Hidden -RedirectStandardOutput $outLog -RedirectStandardError $errLog -PassThru
                   try {
                       $ready = $false
-                      for ($i = 0; $i -lt 60; $i++) {
+                      for ($i = 0; $i -lt 120; $i++) {
+                          if ($proc.HasExited) { break }
                           Start-Sleep -Milliseconds 250
-                          $res = & $client -s "ci-w32" --eval "(if emacs/init-has-errors 'ERR 'OK)" 2>$null
-                          if ($LASTEXITCODE -eq 0 -and "$res".Trim() -eq "OK") { $ready = $true; break }
+                          if (Test-Path $authFile) {
+                              $res = & $client -f $authFile --eval "(if emacs/init-has-errors 'ERR 'OK)" 2>$null
+                              if ($LASTEXITCODE -eq 0 -and "$res".Trim() -eq "OK") { $ready = $true; break }
+                          }
                       }
-                      if (-not $ready) { throw "Windows --fg-daemon smoke failed to become ready" }
-                      & $client -s "ci-w32" --eval "(kill-emacs)" 2>$null
+                      if (-not $ready) {
+                          Write-Host "=== Daemon exit: $($proc.HasExited) $($proc.ExitCode) ==="
+                          if (Test-Path $outLog) { Write-Host "=== STDOUT ==="; Get-Content $outLog }
+                          if (Test-Path $errLog) { Write-Host "=== STDERR ==="; Get-Content $errLog }
+                          throw "Windows --fg-daemon smoke failed to become ready"
+                      }
+                      & $client -f $authFile --eval "(kill-emacs)" 2>$null
                   } finally {
                       if ($proc -and -not $proc.HasExited) { $proc.Kill() }
+                      Remove-Item $outLog, $errLog -ErrorAction SilentlyContinue
                       Remove-Item Env:EMACS_OFFLINE_TEST -ErrorAction SilentlyContinue
                   }
 

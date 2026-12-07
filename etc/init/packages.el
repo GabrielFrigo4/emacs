@@ -143,8 +143,9 @@
       (elpaca-generate-autoloads "elpaca" repo)
       (let ((load-source-file-function nil)) (load "./elpaca-autoloads"))))
 
-  (require 'elpaca)
+  (require 'elpaca))
 
+(unless (emacs/offline-test-p)
   (with-no-warnings
     (defun emacs/elpaca-verify-build-advice (e)
       "Verify that `elpaca<-build-dir' in E matches `elpaca<-source-dir'."
