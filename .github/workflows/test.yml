@@ -185,7 +185,9 @@ jobs:
                       export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
                       _arch="$(uname -m)"
                       _rel="$(uname -r | cut -d. -f1,2)"
-                      export PKG_PATH="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All"
+                      _conf_path="$(sed -n 's/^PKG_PATH=//p' /etc/pkg_install.conf 2>/dev/null | head -n 1)"
+                      _fallback="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All"
+                      export PKG_PATH="${_conf_path:+${_conf_path};}${_fallback}"
                       pkg_add emacs-nox11 || pkg_add emacs30-nox11 || pkg_add emacs29-nox11 || pkg_add emacs
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
