@@ -319,7 +319,7 @@
 (defun prog-mode/setup ()
   "Settings applicable to all programming modes."
   (setq-local tab-width 4)
-  (setq-local indent-tabs-mode 1)
+  (setq-local indent-tabs-mode t)
   (setq-local truncate-lines t)
   (superword-mode 1)
   (unless (and (fboundp 'display-raw-tty-p)
@@ -335,6 +335,15 @@
 (when treesit/enable
   (add-hook (intern (concat (symbol-name (treesit/get-mode 'emacs-lisp-mode)) "-hook"))
             (lambda () (setq-local tab-width 2 indent-tabs-mode nil))))
+
+(dolist (hook '(python-base-mode-hook
+                python-mode-hook
+                python-ts-mode-hook
+                yaml-mode-hook
+                yaml-ts-mode-hook
+                json-mode-hook
+                json-ts-mode-hook))
+  (add-hook hook (lambda () (setq-local indent-tabs-mode nil))))
 
 (add-hook 'asm-mode-hook
           (lambda ()

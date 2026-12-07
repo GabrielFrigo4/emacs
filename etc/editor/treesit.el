@@ -148,6 +148,7 @@
          (treesit-language-available-p lang))
     (funcall ts-mode))
    ((or noninteractive
+        (string-prefix-p " " (buffer-name))
         (not (fboundp ts-mode))
         (memq lang treesit/declined-grammars)
         (not (treesit/can-compile-p)))

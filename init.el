@@ -205,7 +205,7 @@
     (notes     :branch "apps"   :env "EMACS_NOTES"     :var notes/enable
                :description "To-do e notas locais Org (~/.local/share/org e *notes-quick*)")
     (cp        :branch "tools"  :env "EMACS_CP"        :var cp/enable
-               :description "Runner CP Python/C++ em Org-mode (cp/org + <f9> AC/WA)"))
+               :description "Runner de Contest multi-linguagem em contest-mode (M-x contest + <f2> AC/WA/TLE)"))
   "Declarative registry of toggleable modular subsystems.")
 
 (defun emacs/subsystem-enabled-p (name)

@@ -373,7 +373,7 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
                    (t
                     (get-buffer-create eat-buffer-name)))))
       (with-current-buffer buffer
-        (unless (eq major-mode #'eat-mode)
+        (unless (derived-mode-p 'eat-mode)
           (eat-mode))
         (funcall display-buffer-fn buffer)
         (unless (and eat-terminal
@@ -538,7 +538,7 @@ Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
          ((and (require 'eat nil t) (fboundp 'eat-exec))
           (let ((buf (get-buffer-create buf-name)))
             (with-current-buffer buf
-              (unless (eq major-mode #'eat-mode)
+              (unless (derived-mode-p 'eat-mode)
                 (eat-mode))
               (setq-local eshell-parent-buffer parent-buf)
               (funcall show-fn buf)

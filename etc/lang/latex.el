@@ -92,7 +92,8 @@
     (when (and
            (and
             (not (zerop (buffer-size)))
-            (eq major-mode 'LaTeX-mode))
+            (derived-mode-p 'LaTeX-mode 'latex-mode)
+            (fboundp 'preview-region))
            (eq latex/preview-enable t))
       (let ((latex-buffer (current-buffer)))
         (latex/preview)

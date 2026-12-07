@@ -439,10 +439,11 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                  (when (bound-and-true-p cp/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-code_braces" 'font-lock-warning-face raw-tty)
-                    "LeetCode" "Caderno Org Multi-linguagem (C-c C-p o)"
+                    "Contest" "Caderno de Contest Multi-linguagem (C-c C-p o)"
                     (lambda (&rest _)
-                      (when (fboundp 'cp/org)
-                        (call-interactively #'cp/org)))
+                      (cond
+                       ((fboundp 'contest) (call-interactively #'contest))
+                       ((fboundp 'cp/org) (call-interactively #'cp/org))))
                     'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-server_network" 'font-lock-builtin-face raw-tty)
@@ -999,7 +1000,7 @@ Under Wayland (PGTK), positioning is managed exclusively by the compositor."
 (defun eaf/buffer-p (buffer)
   "Return t if BUFFER is related to EAF (checks Major Mode or Name Prefix)."
   (let ((name (buffer-name buffer)))
-    (or (with-current-buffer buffer (eq major-mode 'eaf-mode))
+    (or (with-current-buffer buffer (derived-mode-p 'eaf-mode))
         (string-prefix-p "*eaf" name))))
 
 (defun buffer/kill-all ()

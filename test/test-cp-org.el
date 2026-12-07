@@ -1,14 +1,23 @@
-;;; test-cp-org.el --- LeetCode Org notebook and multi-language runner tests -*- lexical-binding: t; -*-
+;;; test-cp-org.el --- Contest mode notebook and multi-language runner tests -*- lexical-binding: t; -*-
 
 (require 'ert)
 (require 'cl-lib)
 (require 'org)
+(require 'org-src)
 
 (defvar cp/org-languages-alist)
 (defvar cp/org--ui-overlays)
 (defvar cp/org--last-status)
 (defvar cp/org-ui-mode)
 (defvar cp/org-ui-mode-map)
+(defvar contest-mode-map)
+(defvar contest-src-edit-mode)
+(defvar contest-src-edit-mode-map)
+(defvar contest/timeout-seconds)
+(defvar org-src-tab-acts-natively)
+(defvar org-edit-src-content-indentation)
+(defvar org-src-window-setup)
+(defvar org-src-lang-modes)
 (defvar nerd-icons-font-family)
 
 (declare-function cp--normalize-org-lang "etc/tools/cp")
@@ -20,19 +29,25 @@
 (declare-function cp/org--make-chip "etc/tools/cp")
 (declare-function cp--org-solution-bounds "etc/tools/cp")
 (declare-function cp--org-strip-harness "etc/tools/cp")
+(declare-function contest "etc/tools/cp")
+(declare-function contest-mode "etc/tools/cp")
+(declare-function contest-run "etc/tools/cp")
+(declare-function contest-copy "etc/tools/cp")
+(declare-function contest-copy-solution "etc/tools/cp")
+(declare-function contest-switch-language "etc/tools/cp")
+(declare-function contest-edit-code "etc/tools/cp")
+(declare-function contest-reset "etc/tools/cp")
+(declare-function contest-reset-solution "etc/tools/cp")
+(declare-function contest-clear-output "etc/tools/cp")
+(declare-function contest-add-case "etc/tools/cp")
+(declare-function contest-remove-case "etc/tools/cp")
+(declare-function contest-toggle-split "etc/tools/cp")
+(declare-function contest-src-run "etc/tools/cp")
 (declare-function cp/org "etc/tools/cp")
 (declare-function cp/org-run "etc/tools/cp")
-(declare-function cp/org-copy "etc/tools/cp")
-(declare-function cp/org-copy-solution "etc/tools/cp")
-(declare-function cp/org-switch-language "etc/tools/cp")
-(declare-function cp/org-reset "etc/tools/cp")
-(declare-function cp/org-reset-solution "etc/tools/cp")
-(declare-function cp/org-clear-output "etc/tools/cp")
-(declare-function cp/org-add-case "etc/tools/cp")
-(declare-function cp/org-remove-case "etc/tools/cp")
-(declare-function cp/org-toggle-split "etc/tools/cp")
 (declare-function cp/org-ui-mode "etc/tools/cp")
 (declare-function cp/resolve-templates-dirs "etc/tools/cp")
+(declare-function treesit/Ensure-or-fallback "etc/editor/treesit")
 
 (defun test-cp/assert (cond-form &optional message)
   "Signal an error when COND-FORM evaluates to nil with optional MESSAGE."
@@ -40,7 +55,7 @@
     (error "CP assertion failed%s" (if message (format ": %s" message) ""))))
 
 (ert-deftest test-cp-org/language-normalization ()
-  "Verify alias normalization and `leetcode' alias binding."
+  "Verify alias normalization and `contest' / `cp/org' / `leetcode' aliases."
   (dolist (pair '(("py" . "python") ("python3" . "python") ("c++" . "cpp")
                   ("cc" . "cpp") ("cxx" . "cpp") ("c" . "c") ("java" . "java")
                   ("rs" . "rust") ("go" . "go") ("golang" . "go")
@@ -48,7 +63,8 @@
                   ("lua" . "lua")))
     (should (string= (cp--normalize-org-lang (car pair)) (cdr pair))))
   (should-not (cp--normalize-org-lang "brainfuck"))
-  (should (eq (indirect-function 'leetcode) (indirect-function 'cp/org)))
+  (should (eq (indirect-function 'leetcode) (indirect-function 'contest)))
+  (should (eq (indirect-function 'cp/org) (indirect-function 'contest)))
   (should (string= (cp--normalize-output "1 2  \r\n3\t\r\n\n") "1 2\n3")))
 
 (ert-deftest test-cp-org/block-extraction-and-harness-strip ()
@@ -88,86 +104,95 @@
     (should-not (string-match-p "func main" go-clean))))
 
 (ert-deftest test-cp-org/python-run-ac-wa-re ()
-  "Verify Python AC, WA, and RE verdicts in `*cp-org*'."
+  "Verify Python AC, WA, and RE verdicts in `*contest*'."
   (skip-unless (or (executable-find "python3") (executable-find "python")))
   (unwind-protect
       (progn
         (cl-letf ((global-display-line-numbers-mode nil))
-          (cp/org "python"))
-        (with-current-buffer "*cp-org*"
+          (contest "python"))
+        (with-current-buffer "*contest*"
+          (should (derived-mode-p 'contest-mode))
+          (should (derived-mode-p 'org-mode))
           (erase-buffer)
           (insert "#+TITLE: Sum\n* Entrada\n#+NAME: input\n#+begin_example\n7 8\n#+end_example\n"
                   "* Saída Esperada\n#+NAME: expected\n#+begin_example\n15\n#+end_example\n"
                   "* Solução\n#+begin_src python\nimport sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n#+end_src\n")
-          (let ((ac (cp/org-run)))
+          (let ((ac (contest-run)))
             (should (eq (plist-get ac :status) 'ac))
             (should (string= (plist-get ac :lang) "python"))
             (should (string-match-p "AC (Accepted)" (buffer-string))))
           (goto-char (point-min))
           (search-forward "print(a + b)")
           (replace-match "print(a - b)")
-          (let ((wa (cp/org-run)))
+          (let ((wa (contest-run)))
             (should (eq (plist-get wa :status) 'wa))
             (should (string-match-p "Esperado:" (buffer-string))))
           (goto-char (point-min))
           (search-forward "print(a - b)")
           (replace-match "raise ValueError('bad')")
-          (let ((re (cp/org-run)))
+          (let ((re (contest-run)))
             (should (eq (plist-get re :status) 're)))))
-    (when-let* ((cb (get-buffer "*cp-org*")))
+    (when-let* ((cb (get-buffer "*contest*")))
       (let ((kill-buffer-query-functions nil))
         (kill-buffer cb)))))
 
 (ert-deftest test-cp-org/cpp-run-ac-ce ()
-  "Verify C++ AC and CE verdicts in `*cp-org*'."
+  "Verify C++ AC and CE verdicts in `*contest*'."
   (skip-unless (or (executable-find "g++") (executable-find "clang++")))
   (unwind-protect
       (progn
         (cl-letf ((global-display-line-numbers-mode nil))
-          (cp/org "cpp"))
-        (with-current-buffer "*cp-org*"
+          (contest "cpp"))
+        (with-current-buffer "*contest*"
           (erase-buffer)
           (insert "#+TITLE: Cpp\n* Entrada\n#+NAME: input\n#+begin_example\n4 9\n#+end_example\n"
                   "* Saída Esperada\n#+NAME: expected\n#+begin_example\n13\n#+end_example\n"
                   "* Solução\n#+begin_src cpp\n#include <iostream>\nint main(){int a,b;if(std::cin>>a>>b)std::cout<<(a+b)<<\"\\n\";}\n#+end_src\n")
-          (let ((ac (cp/org-run)))
+          (let ((ac (contest-run)))
             (should (eq (plist-get ac :status) 'ac)))
           (goto-char (point-min))
           (search-forward "std::cout<<(a+b)")
           (replace-match "broken_syntax(")
-          (let ((ce (cp/org-run)))
+          (let ((ce (contest-run)))
             (should (eq (plist-get ce :status) 'ce)))))
-    (when-let* ((cb (get-buffer "*cp-org*")))
+    (when-let* ((cb (get-buffer "*contest*")))
       (let ((kill-buffer-query-functions nil))
         (kill-buffer cb)))))
 
 (ert-deftest test-cp-org/ui-mode-and-actions ()
-  "Verify virtual overlay toolbar, `header-line-format', copy, add-case, lang, reset, clear, and `cp:' links."
+  "Verify `contest-mode', keybindings, toolbar chips, spacing, and actions."
   (skip-unless (or (executable-find "python3") (executable-find "python")))
   (unwind-protect
       (progn
         (cl-letf ((global-display-line-numbers-mode nil)
                   ((symbol-function 'switch-to-buffer) #'ignore))
-          (cp/org "python"))
-        (with-current-buffer "*cp-org*"
-          (should cp/org-ui-mode)
+          (contest "python"))
+        (with-current-buffer "*contest*"
+          (should (derived-mode-p 'contest-mode))
+          (should (derived-mode-p 'org-mode))
+          (should-not cp/org-ui-mode)
+          (should-not indent-tabs-mode)
+          (should org-src-tab-acts-natively)
+          (should (zerop org-edit-src-content-indentation))
           (should header-line-format)
           (should (cl-some (lambda (ov) (overlay-get ov 'cp-org-ui))
                            (overlays-in (point-min) (point-max))))
           (should (org-link-get-parameter "cp" :follow))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f2>")) #'cp/org-run))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f3>")) #'cp/org-copy))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f4>")) #'cp/org-copy-solution))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f5>")) #'cp/org-switch-language))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f6>")) #'cp/org-add-case))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f7>")) #'cp/org-remove-case))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f8>")) #'cp/org-clear-output))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f9>")) #'cp/org-reset))
-          (should (eq (lookup-key cp/org-ui-mode-map (kbd "<f10>")) #'cp/org-toggle-split))
+          (should (eq (lookup-key contest-mode-map (kbd "<f2>")) #'contest-run))
+          (should (eq (lookup-key contest-mode-map (kbd "<f3>")) #'contest-copy))
+          (should (eq (lookup-key contest-mode-map (kbd "<f4>")) #'contest-copy-solution))
+          (should (eq (lookup-key contest-mode-map (kbd "<f5>")) #'contest-switch-language))
+          (should (eq (lookup-key contest-mode-map (kbd "<f6>")) #'contest-edit-code))
+          (should (eq (lookup-key contest-mode-map (kbd "<f7>")) #'contest-add-case))
+          (should (eq (lookup-key contest-mode-map (kbd "<f8>")) #'contest-remove-case))
+          (should (eq (lookup-key contest-mode-map (kbd "<f9>")) #'contest-clear-output))
+          (should (eq (lookup-key contest-mode-map (kbd "<f10>")) #'contest-reset))
+          (should (eq (lookup-key contest-mode-map (kbd "<f11>")) #'contest-toggle-split))
           (should (string-match-p "Run" header-line-format))
           (should (string-match-p "Copy" header-line-format))
           (should (string-match-p "Solution" header-line-format))
           (should (string-match-p "python" header-line-format))
+          (should (string-match-p "Code" header-line-format))
           (should (string-match-p "Case" header-line-format))
           (should (string-match-p "Clear" header-line-format))
           (should (string-match-p "Reset" header-line-format))
@@ -190,28 +215,35 @@
                 (interprogram-paste-function nil)
                 (kill-ring nil))
             (erase-buffer)
-            (insert "#+TITLE: Multi\n* Entrada\n#+NAME: input-1\n#+begin_example\n2 3\n#+end_example\n"
-                    "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n5\n#+end_example\n"
-                    "* Solução\n#+begin_src python\nimport sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n#+end_src\n"
+            (insert "#+TITLE: Multi\n* Entrada\n#+NAME: input-1\n#+begin_example\n2 3\n#+end_example\n\n"
+                    "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n5\n#+end_example\n\n"
+                    "* Solução\n#+begin_src python\nimport sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n#+end_src\n\n"
                     "* Saída Obtida\n")
-            (cp/org-add-case)
+            (contest-add-case)
             (should (= (length (cp--org-extract-test-cases)) 2))
+            (contest-remove-case)
+            (should (= (length (cp--org-extract-test-cases)) 1))
+            (should (string-match-p "#\\+end_example\n\n\\* Saída Esperada" (buffer-string)))
+            (should (string-match-p "#\\+end_example\n\n\\* Solução" (buffer-string)))
+            (should-not (string-match-p "#\\+end_example\n\\*" (buffer-string)))
+            (should-not (string-match-p "\n\n\n" (buffer-string)))
+            (contest-add-case)
             (goto-char (point-min))
             (search-forward "#+NAME: input-2\n#+begin_example\n")
             (insert "10 20")
             (goto-char (point-min))
             (search-forward "#+NAME: expected-2\n#+begin_example\n")
             (insert "30")
-            (let ((res-all (cp/org-run)))
+            (let ((res-all (contest-run)))
               (should (eq (plist-get res-all :status) 'ac))
               (should (= (plist-get res-all :passed) 2))
               (should (= (plist-get res-all :total) 2)))
             (goto-char (point-min))
             (search-forward "print(a + b)")
             (replace-match "print(a * b)")
-            (let ((res-wa (cp/org-run)))
+            (let ((res-wa (contest-run)))
               (should (eq (plist-get res-wa :status) 'wa)))
-            (let ((copied (cp/org-copy nil)))
+            (let ((copied (contest-copy nil)))
               (should (string-match-p "print" copied))
               (should (string= (current-kill 0) copied)))
             (let ((stripped (cp--org-strip-harness
@@ -219,21 +251,21 @@
                              "class Solution:\n    def x(self): return 1\nif __name__ == '__main__':\n    pass\n")))
               (should (string-match-p "class Solution" stripped))
               (should-not (string-match-p "__main__" stripped)))
-            (cp/org-clear-output)
+            (contest-clear-output)
             (should (string-match-p "\\* Saída Obtida" (buffer-string)))
-            (cp/org-switch-language "cpp")
+            (contest-switch-language "cpp")
             (should (string= (car (cp--org-extract-solution)) "cpp"))
             (goto-char (plist-get (cp--org-solution-bounds) :code-beg))
             (insert "// modified\n")
-            (cp/org-reset-solution)
+            (contest-reset-solution)
             (should-not (string-match-p "// modified" (cdr (cp--org-extract-solution))))
-            (dotimes (_ 3) (cp/org-add-case))
+            (dotimes (_ 3) (contest-add-case))
             (should (= (length (cp--org-extract-test-cases)) 5))
             (should-not (string-match-p "\n\n\n" (buffer-string)))
-            (cp/org-remove-case)
+            (contest-remove-case)
             (should (= (length (cp--org-extract-test-cases)) 4))
             (should-not (string-match-p "\n\n\n" (buffer-string)))
-            (cp/org-reset)
+            (contest-reset)
             (should (= (length (cp--org-extract-test-cases)) 1))
             (should (string= (car (cp--org-extract-solution)) "cpp"))
             (should-not (string-match-p "#\\+NAME: input-2" (buffer-string)))
@@ -243,36 +275,130 @@
                     "* Saída Esperada\n#+NAME: expected\n#+begin_example\n1\n#+end_example\n"
                     "* Solução\n#+begin_src python\nprint(1)\n#+end_src\n")
             (should (string= (plist-get (car (cp--org-extract-test-cases)) :id) "1"))
-            (cp/org-ui-mode -1)
-            (should-not cp/org-ui-mode)
-            (should-not header-line-format)
-            (should-not (cl-some (lambda (ov) (overlay-get ov 'cp-org-ui))
-                                 (overlays-in (point-min) (point-max)))))))
-    (when-let* ((cb (get-buffer "*cp-org*")))
+            (with-temp-buffer
+              (org-mode)
+              (insert "#+TITLE: MinorLegacy\n#+CP_MODE: t\n* Solução\n#+begin_src python\nprint(1)\n#+end_src\n")
+              (cp/org-ui-mode 1)
+              (should cp/org-ui-mode)
+              (should header-line-format)
+              (cp/org-ui-mode -1)
+              (should-not cp/org-ui-mode)
+              (should-not header-line-format)
+              (should-not (cl-some (lambda (ov) (overlay-get ov 'cp-org-ui))
+                                   (overlays-in (point-min) (point-max))))))))
+    (when-let* ((cb (get-buffer "*contest*")))
       (let ((kill-buffer-query-functions nil))
         (kill-buffer cb)))))
+
+(ert-deftest test-cp-org/python-tle-and-utf8 ()
+  "Verify UTF-8 stdin/stdout preservation and async TLE termination."
+  (skip-unless (or (executable-find "python3") (executable-find "python")))
+  (unwind-protect
+      (progn
+        (cl-letf ((global-display-line-numbers-mode nil)
+                  ((symbol-function 'switch-to-buffer) #'ignore))
+          (contest "python"))
+        (with-current-buffer "*contest*"
+          (erase-buffer)
+          (insert "#+TITLE: UTF8\n* Entrada\n#+NAME: input-1\n#+begin_example\nolá café\n#+end_example\n\n"
+                  "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\nolá café\n#+end_example\n\n"
+                  "* Solução\n#+begin_src python\nimport sys\nprint(sys.stdin.read().strip())\n#+end_src\n\n"
+                  "* Saída Obtida\n")
+          (let ((utf-res (contest-run)))
+            (should (eq (plist-get utf-res :status) 'ac))
+            (should (string= (cp--normalize-output (plist-get utf-res :actual)) "olá café")))
+          (erase-buffer)
+          (insert "#+TITLE: TLE\n* Entrada\n#+NAME: input-1\n#+begin_example\n1\n#+end_example\n\n"
+                  "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n1\n#+end_example\n\n"
+                  "* Solução\n#+begin_src python\nimport time\ntime.sleep(5)\nprint(1)\n#+end_src\n\n"
+                  "* Saída Obtida\n")
+          (let* ((t0 (float-time))
+                 (contest/timeout-seconds 0.35)
+                 (tle-res (contest-run))
+                 (elapsed (- (float-time) t0)))
+            (should (eq (plist-get tle-res :status) 'tle))
+            (should (< elapsed 2.0))
+            (should (string-match-p "TLE (Time Limit Exceeded)" (buffer-string))))))
+    (when-let* ((cb (get-buffer "*contest*")))
+      (let ((kill-buffer-query-functions nil))
+        (kill-buffer cb)))))
+
+(ert-deftest test-cp-org/edit-code-sync ()
+  "Verify `contest-edit-code' opens `contest-src-edit-mode' and syncs on run."
+  (skip-unless (or (executable-find "python3") (executable-find "python")))
+  (let ((edit-buf nil)
+        (org-src-window-setup 'current-window))
+    (unwind-protect
+        (progn
+          (cl-letf ((global-display-line-numbers-mode nil))
+            (contest "python"))
+          (with-current-buffer "*contest*"
+            (erase-buffer)
+            (insert "#+TITLE: Edit\n* Entrada\n#+NAME: input-1\n#+begin_example\n2 5\n#+end_example\n\n"
+                    "* Saída Esperada\n#+NAME: expected-1\n#+begin_example\n7\n#+end_example\n\n"
+                    "* Solução\n#+begin_src python\nimport sys\na, b = map(int, sys.stdin.read().split())\nprint(a + b)\n#+end_src\n\n"
+                    "* Saída Obtida\n")
+            (goto-char (point-min)))
+          (set-window-buffer (selected-window) "*contest*")
+          (contest-edit-code)
+          (setq edit-buf (current-buffer))
+          (should (bound-and-true-p org-src-mode))
+          (should (bound-and-true-p contest-src-edit-mode))
+          (should (eq (lookup-key contest-src-edit-mode-map (kbd "<f2>")) #'contest-src-run))
+          (let ((res (contest-src-run)))
+            (should (eq (plist-get res :status) 'ac)))
+          (org-edit-src-exit)
+          (should (eq (current-buffer) (get-buffer "*contest*")))
+          (should (string-match-p "AC (Accepted)" (buffer-string))))
+      (when (and edit-buf (buffer-live-p edit-buf))
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer edit-buf)))
+      (when-let* ((cb (get-buffer "*contest*")))
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer cb))))))
+
+(ert-deftest test-cp-org/config-robustness-guards ()
+  "Verify Org lang routing, hidden-buffer TS guard, and space indentation."
+  (should (eq (cdr (assoc "cc" org-src-lang-modes)) 'c++))
+  (should (eq (cdr (assoc "python" org-src-lang-modes)) 'python))
+  (let ((prompted nil)
+        (hidden-buf (generate-new-buffer " *org-src-fontification:python-mode*")))
+    (unwind-protect
+        (with-current-buffer hidden-buf
+          (cl-letf (((symbol-function 'y-or-n-p)
+                     (lambda (&rest _) (setq prompted t) nil))
+                    ((symbol-function 'treesit-language-available-p)
+                     (lambda (&rest _) nil)))
+            (treesit/Ensure-or-fallback 'python 'fundamental-mode 'python-ts-mode)
+            (should-not prompted)
+            (should (eq major-mode 'fundamental-mode))))
+      (when (buffer-live-p hidden-buf)
+        (kill-buffer hidden-buf))))
+  (with-temp-buffer
+    (python-mode)
+    (should-not indent-tabs-mode)))
 
 (ert-deftest test-cp-org/preserve-existing-and-negative ()
   "Verify overwrite decline preservation and missing block error handling."
   (unwind-protect
       (progn
-        (with-current-buffer (get-buffer-create "*cp-org*")
+        (with-current-buffer (get-buffer-create "*contest*")
           (erase-buffer)
           (insert "EXISTING_SOLUTION"))
         (cl-letf (((symbol-function 'called-interactively-p) (lambda (&rest _) t))
                   ((symbol-function 'y-or-n-p) (lambda (&rest _) nil))
                   ((symbol-function 'switch-to-buffer) #'ignore)
                   (global-display-line-numbers-mode nil))
-          (cp/org "python"))
-        (with-current-buffer "*cp-org*"
+          (contest "python"))
+        (with-current-buffer "*contest*"
           (should (string= (buffer-string) "EXISTING_SOLUTION"))))
-    (when-let* ((cb (get-buffer "*cp-org*")))
+    (when-let* ((cb (get-buffer "*contest*")))
       (let ((kill-buffer-query-functions nil))
         (kill-buffer cb))))
   (with-temp-buffer
     (insert "#+TITLE: Empty\n* Entrada\n")
-    (should-error (cp/org-run))
-    (should-error (cp/org-copy))))
+    (should-error (contest-run))
+    (should-error (contest-copy))))
 
 (ert-deftest test-cp-org/templates-dir-resolution ()
   "Verify CP template directory discovery via WORKSPACE_DIR."

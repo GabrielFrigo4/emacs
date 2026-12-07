@@ -52,7 +52,9 @@
   :custom
   (org-support-shift-select t)
   (org-src-fontify-natively t)
+  (org-src-tab-acts-natively t)
   (org-src-preserve-indentation t)
+  (org-edit-src-content-indentation 0)
   (org-hide-emphasis-markers t)
   (org-confirm-babel-evaluate nil)
   (org-auto-align-tags t)
@@ -80,14 +82,14 @@
   ;; --------------------------------
   (add-hook 'org-mode-hook
             (lambda ()
-              (add-hook 'before-save-hook #'org-align-all-tags nil t)))
+              (add-hook 'before-save-hook #'org-align-all-tags nil t)
+              (font-lock-add-keywords nil '(("^ *[-+*] +\\[X\\] \\(.*\\)" (1 'shadow prepend))))))
   (add-hook 'org-mode-hook #'visual-line-mode)
 
   ;; --------------------------------
   ;; CHECKBOXES & HIGHLIGHTING
   ;; --------------------------------
   (set-face-attribute 'org-checkbox nil :weight 'bold)
-  (font-lock-add-keywords 'org-mode '(("^ *[-+*] +\\[X\\] \\(.*\\)" (1 'shadow prepend))))
 
   ;;; --------------------------------
   ;;; SOURCE FACES
@@ -117,20 +119,20 @@
                      "cmdproxy.exe")))
 
   (setq-default org-src-lang-modes
-                (append '(("c" . c-ts) ("C" . c-ts) ("cc" . c-ts) ("CC" . c++-ts)
-                          ("c++" . c++-ts) ("C++" . c++-ts) ("cpp" . c++-ts)
-                          ("CPP" . c++-ts) ("c-or-c++" . c-or-c++-ts) ("rust" . rust-ts)
-                          ("zig" . zig-ts) ("go" . go-ts) ("haskell" . haskell-ts)
-                          ("csharp" . csharp-ts) ("c#" . csharp-ts) ("C#" . csharp-ts)
-                          ("java" . java-ts) ("elixir" . elixir-ts) ("php" . php-ts)
-                          ("lua" . lua-ts) ("python" . python-ts) ("ruby" . ruby-ts)
-                          ("common-lisp" . common-lisp-ts) ("lisp" . common-lisp-ts)
-                          ("js" . js-ts) ("javascript" . js-ts) ("typescript" . typescript-ts)
-                          ("tsx" . tsx-ts) ("html" . html-ts) ("css" . css-ts)
-                          ("emacs-lisp" . emacs-lisp-ts) ("elisp" . emacs-lisp-ts)
-                          ("bash" . bash-ts) ("cmake" . cmake-ts) ("dockerfile" . dockerfile-ts)
-                          ("markdown" . markdown-ts) ("json" . json-ts) ("toml" . toml-ts)
-                          ("yaml" . yaml-ts))
+                (append '(("c" . c) ("C" . c) ("cc" . c++) ("CC" . c++)
+                          ("c++" . c++) ("C++" . c++) ("cpp" . c++)
+                          ("CPP" . c++) ("c-or-c++" . c-or-c++) ("rust" . rust)
+                          ("zig" . zig) ("go" . go) ("haskell" . haskell)
+                          ("csharp" . csharp) ("c#" . csharp) ("C#" . csharp)
+                          ("java" . java) ("elixir" . elixir) ("php" . php)
+                          ("lua" . lua) ("python" . python) ("ruby" . ruby)
+                          ("common-lisp" . common-lisp) ("lisp" . common-lisp)
+                          ("js" . js) ("javascript" . js) ("typescript" . typescript)
+                          ("tsx" . tsx) ("html" . html) ("css" . css)
+                          ("emacs-lisp" . emacs-lisp) ("elisp" . emacs-lisp)
+                          ("bash" . sh) ("cmake" . cmake) ("dockerfile" . dockerfile)
+                          ("markdown" . markdown) ("json" . json) ("toml" . conf-toml)
+                          ("yaml" . yaml))
                         org-src-lang-modes))
 
   (org-babel-do-load-languages

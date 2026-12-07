@@ -1,7 +1,20 @@
 ;;; -*- lexical-binding: t -*-
 ;; ----------------------------------------------------------------
-;; Module: Competitive Programming Runner & LeetCode Org Notebook
+;; Module: Competitive Programming Runner & Contest Mode
 ;; ----------------------------------------------------------------
+
+(autoload 'org-edit-special "org-src" nil t)
+(autoload 'org-edit-src-save "org-src" nil t)
+(autoload 'org-edit-src-exit "org-src" nil t)
+(declare-function org-src-source-buffer "org-src" ())
+(declare-function org-link-set-parameters "ol" (type &rest parameters))
+
+(defcustom contest/timeout-seconds 3.0
+  "Maximum execution time in seconds per test case before TLE."
+  :type 'number
+  :group 'tools)
+
+(defvaralias 'cp/timeout-seconds 'contest/timeout-seconds)
 
 (defcustom cp/cpp-compiler nil
   "Preferred C++ compiler executable for `cp/compile-and-run'."
@@ -80,7 +93,9 @@
      :bins ("luajit" "lua")
      :mode runner
      :starter "local input = io.read('*a')"))
-  "Declarative specification of supported languages for `cp/org' and `cp/org-run'.")
+  "Declarative specification of supported languages for `contest' and `contest-run'.")
+
+(defvaralias 'contest-languages-alist 'cp/org-languages-alist)
 
 (defun cp--normalize-org-lang (raw)
   "Normalize Org src language RAW to a canonical key in `cp/org-languages-alist'."
@@ -130,10 +145,63 @@
     (or override
         (seq-some #'executable-find (plist-get (cdr lang-spec) :bins)))))
 
+(defun cp--run-process-with-timeout (cmd args input-data &optional timeout-seconds)
+  "Execute CMD with ARGS feeding INPUT-DATA under TIMEOUT-SECONDS limit."
+  (let* ((timeout (or timeout-seconds contest/timeout-seconds 3.0))
+         (coding-system-for-read 'utf-8)
+         (coding-system-for-write 'utf-8-unix)
+         (process-environment (append '("PYTHONUTF8=1" "PYTHONIOENCODING=utf-8")
+                                      process-environment))
+         (payload (if (and input-data (not (string-suffix-p "\n" input-data)))
+                      (concat input-data "\n")
+                    (or input-data "")))
+         (out-buf (generate-new-buffer " *contest-runner-out*"))
+         (t0 (float-time))
+         (timed-out nil)
+         (exit-code 0)
+         (elapsed-ms 0.0)
+         (proc nil))
+    (unwind-protect
+        (progn
+          (setq proc (make-process :name "contest-runner"
+                                   :buffer out-buf
+                                   :command (cons cmd args)
+                                   :connection-type 'pipe
+                                   :coding 'utf-8
+                                   :sentinel #'ignore
+                                   :noquery t))
+          (when (and proc (process-live-p proc))
+            (ignore-errors
+              (unless (string-empty-p payload)
+                (process-send-string proc payload))
+              (process-send-eof proc)))
+          (while (and proc
+                      (process-live-p proc)
+                      (< (- (float-time) t0) timeout))
+            (accept-process-output proc 0.02))
+          (setq elapsed-ms (* 1000.0 (- (float-time) t0)))
+          (when (and proc (process-live-p proc))
+            (setq timed-out t)
+            (ignore-errors (delete-process proc))
+            (accept-process-output nil 0.02))
+          (when (and proc (not timed-out))
+            (accept-process-output proc 0.01)
+            (setq exit-code (process-exit-status proc)))
+          (list :timed-out timed-out
+                :exit-code (if timed-out -1 exit-code)
+                :elapsed-ms elapsed-ms
+                :output (with-current-buffer out-buf (buffer-string))))
+      (when (and proc (process-live-p proc))
+        (ignore-errors (delete-process proc)))
+      (when (buffer-live-p out-buf)
+        (kill-buffer out-buf)))))
+
 (defun cp--run-command-with-input (cmd args input-file output-buf)
   "Execute CMD with ARGS feeding INPUT-FILE into OUTPUT-BUF and return elapsed ms."
   (let ((start (float-time))
-        (exit-code nil))
+        (exit-code nil)
+        (coding-system-for-read 'utf-8)
+        (coding-system-for-write 'utf-8-unix))
     (with-current-buffer output-buf
       (let ((inhibit-read-only t))
         (erase-buffer)
@@ -165,7 +233,7 @@
                   :box (:line-width (-1 . -1) :color "#3c3c3c")
                   :weight semi-bold))
     (t (:foreground "cyan" :weight bold)))
-  "Face for interactive LeetCode/CP Org toolbar chips."
+  "Face for interactive Contest toolbar chips."
   :group 'tools)
 
 (defface cp/org-button-run-face
@@ -195,7 +263,7 @@
                   :box (:line-width (-1 . -1) :color "#569cd6")
                   :weight bold))
     (t (:background "blue" :foreground "white" :weight bold)))
-  "Hover face for interactive LeetCode/CP Org toolbar chips."
+  "Hover face for interactive Contest toolbar chips."
   :group 'tools)
 
 (defface cp/org-status-ac-face
@@ -215,7 +283,7 @@
                   :box (:line-width (-1 . -1) :color "#7a2e38")
                   :weight bold))
     (t (:foreground "red" :weight bold)))
-  "Face for WA/CE/RE status badge in Org CP buffers."
+  "Face for WA/CE/RE/TLE status badge in Contest buffers."
   :group 'tools)
 
 (defvar-local cp/org--last-status nil
@@ -378,6 +446,7 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                   ('wa "WA (Wrong Answer)")
                   ('ce "CE (Compile Error)")
                   ('re "RE (Runtime Error)")
+                  ('tle "TLE (Time Limit Exceeded)")
                   (_ "OK (Executed)")))
          (body (or body-override
                    (concat
@@ -422,6 +491,7 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                        ('wa (format "WA (Wrong Answer %d/%d)" passed total))
                        ('ce "CE (Compile Error)")
                        ('re (format "RE (Runtime Error %d/%d)" passed total))
+                       ('tle (format "TLE (Time Limit Exceeded %d/%d)" passed total))
                        (_ (format "OK (%d/%d)" passed total))))
          (chunks (list (format "* Saída Obtida\nStatus: %s | Tempo: %.2f ms\n\n"
                                head-label total-ms))))
@@ -530,7 +600,7 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))))))
 
 (defun cp/org--toolbar-string (&optional mode)
-  "Render clickable LeetCode/CP toolbar string according to MODE (`full' or `inline')."
+  "Render clickable Contest toolbar string according to MODE (`full' or `inline')."
   (let* ((full-p (or (eq mode t) (eq mode 'full)))
          (raw-tty (cp/org--raw-tty-p))
          (sol (cp--org-extract-solution))
@@ -543,19 +613,19 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
             "Run"
             "[F2] Executar casos de teste (C-c C-p r)"
-            #'cp/org-run
+            #'contest-run
             'cp/org-button-run-face)
            (cp/org--make-chip
             (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
             "Copy"
             "[F3] Copiar código completo com imports/main (Codeforces/AtCoder)"
-            #'cp/org-copy
+            #'contest-copy
             'cp/org-button-copy-face)
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
             "Solution"
             "[F4] Copiar apenas class/func Solution sem main() (LeetCode)"
-            #'cp/org-copy-solution
+            #'contest-copy-solution
             'cp/org-button-copy-face)))
          (extra-chips
           (when full-p
@@ -565,39 +635,45 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                     (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
                     lang
                     "[F5] Trocar linguagem da solução (C-c C-p l)"
-                    #'cp/org-switch-language)
+                    #'contest-switch-language)
+                   (cp/org--make-chip
+                    (funcall icon #'nerd-icons-codicon "nf-cod-edit" 'cp/org-button-face "E")
+                    "Code"
+                    "[F6] Editar solução no modo nativo (LSP/Tree-sitter; C-c ')"
+                    #'contest-edit-code)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "+")
                     (if raw-tty "+Case" "Case")
-                    "[F6] Adicionar caso de teste (C-c C-p +)"
-                    #'cp/org-add-case)
+                    "[F7] Adicionar caso de teste (C-c C-p +)"
+                    #'contest-add-case)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face "-")
                     (if raw-tty "-Case" "Case")
-                    "[F7] Remover último caso de teste (C-c C-p -)"
-                    #'cp/org-remove-case)
+                    "[F8] Remover último caso de teste (C-c C-p -)"
+                    #'contest-remove-case)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face "~")
                     "Clear"
-                    "[F8] Limpar seção de saída obtida (C-c C-p k)"
-                    #'cp/org-clear-output)
+                    "[F9] Limpar seção de saída obtida (C-c C-p k)"
+                    #'contest-clear-output)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
                     "Reset"
-                    "[F9] Reiniciar notebook completo | Só código (C-u <f9>)"
-                    #'cp/org-reset)
+                    "[F10] Reiniciar notebook completo | Só código (C-u <f10>)"
+                    #'contest-reset)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face "|")
                     "Split"
-                    "[F10] Alternar janela dividida para Saída Obtida"
-                    #'cp/org-toggle-split)
+                    "[F11] Alternar janela dividida para Saída Obtida"
+                    #'contest-toggle-split)
                    (cp/org--status-chip raw-tty)))))
          (chips (append core-chips extra-chips)))
     (mapconcat #'identity chips sep)))
 
-(defun cp/org-ui-refresh ()
-  "Refresh virtual toolbar overlays and pinned header-line in current CP buffer."
-  (when (bound-and-true-p cp/org-ui-mode)
+(defun contest-ui-refresh ()
+  "Refresh virtual toolbar overlays and pinned header-line in Contest buffer."
+  (when (or (derived-mode-p 'contest-mode)
+            (bound-and-true-p cp/org-ui-mode))
     (cp/org-ui-clear-overlays)
     (setq header-line-format (concat " " (cp/org--toolbar-string 'full)))
     (when-let* ((bounds (cp--org-solution-bounds))
@@ -619,11 +695,13 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                           (format "Run #%s" id)
                           (format "Executar apenas caso %s" id)
                           (let ((cid id))
-                            (lambda () (cp/org-run cid)))
+                            (lambda () (contest-run cid)))
                           'cp/org-button-run-face)))
               (overlay-put ov 'cp-org-ui t)
               (overlay-put ov 'before-string (concat chip " "))
               (push ov cp/org--ui-overlays))))))))
+
+(defalias 'cp/org-ui-refresh #'contest-ui-refresh)
 
 (defun cp/org-copy (&optional solution-only)
   "Copy solution source code to clipboard; strip driver when SOLUTION-ONLY."
@@ -808,7 +886,7 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
                         (skip-chars-forward " \t\n")
                         (delete-region ws-start (point))
                         (unless (or (eobp) (= ws-start (point-min)))
-                          (insert (if (looking-at "^[ \t]*#\\+NAME:\\|^\\*[ \t]+")
+                          (insert (if (looking-at "[ \t]*#\\+NAME:\\|\\*[ \t]+")
                                       "\n\n"
                                     "\n"))))
                       (setq deleted t)))))))))
@@ -880,22 +958,23 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
 (defun cp/org--follow-link (path)
   "Dispatch custom `cp:' Org link PATH actions."
   (cond
-   ((string= path "run") (cp/org-run))
-   ((string-prefix-p "run:" path) (cp/org-run (substring path 4)))
-   ((string= path "copy") (cp/org-copy nil))
-   ((string= path "copy-solution") (cp/org-copy t))
-   ((string= path "lang") (call-interactively #'cp/org-switch-language))
-   ((string= path "add-case") (cp/org-add-case))
-   ((string= path "remove-case") (cp/org-remove-case))
-   ((string= path "reset") (call-interactively #'cp/org-reset))
-   ((string= path "clear") (cp/org-clear-output))
-   ((string= path "split") (cp/org-toggle-split))
+   ((string= path "run") (contest-run))
+   ((string-prefix-p "run:" path) (contest-run (substring path 4)))
+   ((string= path "copy") (contest-copy nil))
+   ((string= path "copy-solution") (contest-copy t))
+   ((string= path "lang") (call-interactively #'contest-switch-language))
+   ((string= path "edit") (contest-edit-code))
+   ((string= path "add-case") (contest-add-case))
+   ((string= path "remove-case") (contest-remove-case))
+   ((string= path "reset") (call-interactively #'contest-reset))
+   ((string= path "clear") (contest-clear-output))
+   ((string= path "split") (contest-toggle-split))
    (t (user-error "Ação cp: desconhecida: %s" path))))
 
 (defun cp/org--link-help (_window _object pos)
   "Return dynamic tooltip help for `cp:' Org link at POS."
   (when-let* ((link (get-text-property pos 'htmlize-link)))
-    (format "Ação CP Org: %s" (plist-get link :uri))))
+    (format "Ação Contest: %s" (plist-get link :uri))))
 
 (with-eval-after-load 'org
   (org-link-set-parameters
@@ -906,46 +985,222 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
    :help-echo #'cp/org--link-help
    :export (lambda (_path _desc _backend) "")))
 
+(defun contest-edit-code ()
+  "Open `* Solução' block in its native language major mode (LSP/Tree-sitter)."
+  (interactive)
+  (let ((bounds (cp--org-solution-bounds)))
+    (unless bounds
+      (user-error "Nenhum bloco #+begin_src encontrado em * Solução"))
+    (unless (and (>= (point) (plist-get bounds :begin-pos))
+                 (<= (point) (plist-get bounds :end-pos)))
+      (goto-char (plist-get bounds :code-beg)))
+    (call-interactively #'org-edit-special)))
+
+(defalias 'contest-copy #'cp/org-copy)
+(defalias 'contest-copy-solution #'cp/org-copy-solution)
+(defalias 'contest-switch-language #'cp/org-switch-language)
+(defalias 'contest-add-case #'cp/org-add-case)
+(defalias 'contest-remove-case #'cp/org-remove-case)
+(defalias 'contest-clear-output #'cp/org-clear-output)
+(defalias 'contest-reset #'cp/org-reset)
+(defalias 'contest-reset-solution #'cp/org-reset-solution)
+(defalias 'contest-toggle-split #'cp/org-toggle-split)
+
+(defun contest--apply-keybindings (map)
+  "Populate Contest notebook keybindings in keymap MAP."
+  (define-key map (kbd "<f2>")  #'contest-run)
+  (define-key map (kbd "<f3>")  #'contest-copy)
+  (define-key map (kbd "<f4>")  #'contest-copy-solution)
+  (define-key map (kbd "<f5>")  #'contest-switch-language)
+  (define-key map (kbd "<f6>")  #'contest-edit-code)
+  (define-key map (kbd "<f7>")  #'contest-add-case)
+  (define-key map (kbd "<f8>")  #'contest-remove-case)
+  (define-key map (kbd "<f9>")  #'contest-clear-output)
+  (define-key map (kbd "<f10>") #'contest-reset)
+  (define-key map (kbd "<f11>") #'contest-toggle-split)
+  (define-key map (kbd "C-c C-p r") #'contest-run)
+  (define-key map (kbd "C-c C-p y") #'contest-copy)
+  (define-key map (kbd "C-c C-p Y") #'contest-copy-solution)
+  (define-key map (kbd "C-c C-p l") #'contest-switch-language)
+  (define-key map (kbd "C-c C-p e") #'contest-edit-code)
+  (define-key map (kbd "C-c C-p +") #'contest-add-case)
+  (define-key map (kbd "C-c C-p -") #'contest-remove-case)
+  (define-key map (kbd "C-c C-p k") #'contest-clear-output)
+  map)
+
+(defvar contest-mode-map
+  (contest--apply-keybindings (make-sparse-keymap))
+  "Keymap active in `contest-mode' buffers.")
+
 (defvar cp/org-ui-mode-map
-  (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "<f2>")  #'cp/org-run)
-    (define-key map (kbd "<f3>")  #'cp/org-copy)
-    (define-key map (kbd "<f4>")  #'cp/org-copy-solution)
-    (define-key map (kbd "<f5>")  #'cp/org-switch-language)
-    (define-key map (kbd "<f6>")  #'cp/org-add-case)
-    (define-key map (kbd "<f7>")  #'cp/org-remove-case)
-    (define-key map (kbd "<f8>")  #'cp/org-clear-output)
-    (define-key map (kbd "<f9>")  #'cp/org-reset)
-    (define-key map (kbd "<f10>") #'cp/org-toggle-split)
-    (define-key map (kbd "C-c C-p r") #'cp/org-run)
-    (define-key map (kbd "C-c C-p y") #'cp/org-copy)
-    (define-key map (kbd "C-c C-p Y") #'cp/org-copy-solution)
-    (define-key map (kbd "C-c C-p l") #'cp/org-switch-language)
-    (define-key map (kbd "C-c C-p +") #'cp/org-add-case)
-    (define-key map (kbd "C-c C-p -") #'cp/org-remove-case)
-    (define-key map (kbd "C-c C-p k") #'cp/org-clear-output)
-    map)
+  (contest--apply-keybindings (make-sparse-keymap))
   "Keymap active when `cp/org-ui-mode' is enabled.")
 
+(defun contest--cleanup-ui ()
+  "Clear Contest toolbar overlays and restore previous `header-line-format'."
+  (cp/org-ui-clear-overlays)
+  (if cp/org--saved-header-line-p
+      (setq header-line-format cp/org--saved-header-line)
+    (kill-local-variable 'header-line-format))
+  (setq cp/org--saved-header-line-p nil
+        cp/org--saved-header-line nil))
+
+(define-derived-mode contest-mode org-mode "Contest"
+  "Major mode derived from `org-mode' for programming contest notebooks."
+  :keymap contest-mode-map
+  (setq-local indent-tabs-mode nil)
+  (setq-local tab-width 4)
+  (setq-local org-src-tab-acts-natively t)
+  (setq-local org-src-preserve-indentation t)
+  (setq-local org-edit-src-content-indentation 0)
+  (setq-local org-src-window-setup 'split-window-below)
+  (setq-local cp/org--saved-header-line-p (local-variable-p 'header-line-format))
+  (setq-local cp/org--saved-header-line header-line-format)
+  (add-hook 'change-major-mode-hook #'contest--cleanup-ui nil t)
+  (contest-ui-refresh))
+
+(add-to-list 'auto-mode-alist '("\\.contest\\.org\\'" . contest-mode))
+
+(defun contest-src--parent-buffer ()
+  "Return live parent Contest buffer for the active `org-src' edit buffer."
+  (when-let* ((parent (and (fboundp 'org-src-source-buffer)
+                           (ignore-errors (org-src-source-buffer)))))
+    (when (and (buffer-live-p parent)
+               (with-current-buffer parent
+                 (or (derived-mode-p 'contest-mode)
+                     (bound-and-true-p cp/org-ui-mode))))
+      parent)))
+
+(defun contest-src--refresh-header ()
+  "Render compact Contest toolbar in the active `org-src' edit buffer."
+  (when (bound-and-true-p contest-src-edit-mode)
+    (let* ((parent (contest-src--parent-buffer))
+           (raw-tty (cp/org--raw-tty-p))
+           (sep (if raw-tty " " "  "))
+           (status (when (buffer-live-p parent)
+                     (buffer-local-value 'cp/org--last-status parent)))
+           (icon (lambda (fn name face fb)
+                   (cp/org--icon fn name face raw-tty fb)))
+           (chips
+            (list
+             (cp/org--make-chip
+              (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
+              "Run"
+              "[F2] Salvar e executar casos de teste"
+              #'contest-src-run
+              'cp/org-button-run-face)
+             (cp/org--make-chip
+              (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
+              "Copy"
+              "[F3] Salvar e copiar código completo"
+              #'contest-src-copy
+              'cp/org-button-copy-face)
+             (cp/org--make-chip
+              (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
+              "Solution"
+              "[F4] Salvar e copiar apenas Solution"
+              #'contest-src-copy-solution
+              'cp/org-button-copy-face)
+             (cp/org--make-chip
+              (funcall icon #'nerd-icons-codicon "nf-cod-check" 'cp/org-button-face "v")
+              "Done"
+              "[F6] Salvar e voltar ao caderno Contest (C-c ')"
+              #'org-edit-src-exit)
+             (let ((cp/org--last-status status))
+               (cp/org--status-chip raw-tty)))))
+      (setq header-line-format (concat " " (mapconcat #'identity chips sep))))))
+
+(defun contest-src--sync-to-parent (parent)
+  "Sync current `org-src' buffer back to PARENT without prompting if unvisited."
+  (if (buffer-file-name parent)
+      (org-edit-src-save)
+    (cl-letf (((symbol-function 'save-buffer) #'ignore))
+      (org-edit-src-save))))
+
+(defun contest-src-run (&optional case-id)
+  "Sync current edit buffer to parent Contest notebook and run CASE-ID."
+  (interactive)
+  (let ((parent (contest-src--parent-buffer)))
+    (unless parent
+      (user-error "Buffer atual não está associado a um caderno Contest"))
+    (contest-src--sync-to-parent parent)
+    (prog1 (with-current-buffer parent
+             (contest-run case-id))
+      (contest-src--refresh-header))))
+
+(defun contest-src-copy (&optional solution-only)
+  "Sync edit buffer to parent Contest notebook and copy code to clipboard."
+  (interactive "P")
+  (let ((parent (contest-src--parent-buffer)))
+    (unless parent
+      (user-error "Buffer atual não está associado a um caderno Contest"))
+    (contest-src--sync-to-parent parent)
+    (with-current-buffer parent
+      (contest-copy solution-only))))
+
+(defun contest-src-copy-solution ()
+  "Sync edit buffer and copy only class/function Solution to clipboard."
+  (interactive)
+  (contest-src-copy t))
+
+(defvar contest-src-edit-mode-map
+  (let ((map (make-sparse-keymap)))
+    (define-key map (kbd "<f2>") #'contest-src-run)
+    (define-key map (kbd "<f3>") #'contest-src-copy)
+    (define-key map (kbd "<f4>") #'contest-src-copy-solution)
+    (define-key map (kbd "<f6>") #'org-edit-src-exit)
+    (define-key map (kbd "C-c C-p r") #'contest-src-run)
+    map)
+  "Keymap active in `contest-src-edit-mode' native solution edit buffers.")
+
+(defvar-local contest-src--saved-header-line nil
+  "Previous `header-line-format' saved before `contest-src-edit-mode'.")
+
+(defvar-local contest-src--saved-header-line-p nil
+  "Non-nil when `contest-src--saved-header-line' captured a local value.")
+
+(define-minor-mode contest-src-edit-mode
+  "Minor mode bridging native `org-src' code buffers with their Contest notebook."
+  :lighter " Contest-Src"
+  :keymap contest-src-edit-mode-map
+  (if contest-src-edit-mode
+      (progn
+        (setq-local contest-src--saved-header-line-p (local-variable-p 'header-line-format)
+                    contest-src--saved-header-line header-line-format)
+        (contest-src--refresh-header))
+    (if contest-src--saved-header-line-p
+        (setq header-line-format contest-src--saved-header-line)
+      (kill-local-variable 'header-line-format))
+    (setq contest-src--saved-header-line-p nil
+          contest-src--saved-header-line nil)))
+
+(defun contest--maybe-enable-src-edit-mode ()
+  "Enable `contest-src-edit-mode' when editing a `contest-mode' solution block."
+  (when (contest-src--parent-buffer)
+    (contest-src-edit-mode 1)))
+
+(add-hook 'org-src-mode-hook #'contest--maybe-enable-src-edit-mode)
+
 (define-minor-mode cp/org-ui-mode
-  "Minor mode providing clickable virtual Run/Copy toolbars in Org CP buffers."
-  :lighter " CP-UI"
+  "Minor mode providing clickable Contest toolbars in plain `org-mode' buffers."
+  :lighter " Contest-UI"
   :keymap cp/org-ui-mode-map
   (if cp/org-ui-mode
       (progn
+        (setq-local indent-tabs-mode nil)
+        (setq-local tab-width 4)
+        (setq-local org-src-tab-acts-natively t)
+        (setq-local org-src-preserve-indentation t)
+        (setq-local org-edit-src-content-indentation 0)
         (setq cp/org--saved-header-line-p (local-variable-p 'header-line-format)
               cp/org--saved-header-line header-line-format)
-        (cp/org-ui-refresh))
-    (cp/org-ui-clear-overlays)
-    (if cp/org--saved-header-line-p
-        (setq header-line-format cp/org--saved-header-line)
-      (kill-local-variable 'header-line-format))
-    (setq cp/org--saved-header-line-p nil
-          cp/org--saved-header-line nil)))
+        (contest-ui-refresh))
+    (contest--cleanup-ui)))
 
 (defun cp/org-maybe-enable-ui ()
-  "Enable `cp/org-ui-mode' when current Org buffer matches a CP notebook."
+  "Enable `cp/org-ui-mode' when a plain `org-mode' buffer is a CP notebook."
   (when (and (derived-mode-p 'org-mode)
+             (not (derived-mode-p 'contest-mode))
              (not cp/org-ui-mode)
              (save-excursion
                (goto-char (point-min))
@@ -959,71 +1214,65 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
 
 (add-hook 'org-mode-hook #'cp/org-maybe-enable-ui)
 
-(defun cp/org (&optional lang)
-  "Open universal LeetCode/CP Org notebook prompting for LANG interactively."
+(defun contest (&optional lang)
+  "Open multi-language Contest notebook prompting for LANG interactively."
   (interactive
-   (list (completing-read "Linguagem (Lit Code / Org): "
+   (list (completing-read "Linguagem (Contest): "
                           (mapcar #'car cp/org-languages-alist)
                           nil t nil nil "python")))
   (let* ((target-lang (or (cp--normalize-org-lang (or lang "python"))
                           "python"))
-         (buf (get-buffer-create "*cp-org*")))
+         (buf (get-buffer-create "*contest*")))
     (with-current-buffer buf
-      (when (and (not (derived-mode-p 'org-mode))
-                 (fboundp 'org-mode))
-        (org-mode))
+      (unless (derived-mode-p 'contest-mode)
+        (contest-mode))
       (when (or (zerop (buffer-size))
                 (and lang
                      (called-interactively-p 'any)
-                     (y-or-n-p "Buffer *cp-org* já possui conteúdo. Substituir template? ")))
+                     (y-or-n-p "Buffer *contest* já possui conteúdo. Substituir template? ")))
         (erase-buffer)
         (insert (cp--org-template-string target-lang))
-        (setq cp/org--last-status nil))
-      (cp/org-ui-mode 1)
+        (setq cp/org--last-status nil)
+        (contest-ui-refresh))
       (goto-char (point-min))
       (when (re-search-forward "^#\\+begin_src " nil t)
         (forward-line 1)))
     (switch-to-buffer buf)
     buf))
 
-(defalias 'leetcode #'cp/org)
+(defalias 'cp/org #'contest)
+(defalias 'leetcode #'contest)
 
-(defun cp--org-run-single-case (case-spec spec bin src in-file exe)
-  "Execute one CASE-SPEC using SPEC, BIN, SRC, IN-FILE, and optional EXE."
+(defun cp--org-run-single-case (case-spec spec bin src _in-file exe)
+  "Execute one CASE-SPEC using SPEC, BIN, SRC, and optional EXE."
   (let* ((id (plist-get case-spec :id))
          (input-data (or (plist-get case-spec :input) ""))
          (expected-raw (plist-get case-spec :expected))
-         (status 'ok)
-         (elapsed-ms 0.0)
-         (exit-code 0)
-         (actual ""))
-    (with-temp-buffer
-      (let ((out-buf (current-buffer)))
-        (with-temp-file in-file
-          (insert input-data)
-          (unless (string-suffix-p "\n" input-data)
-            (insert "\n")))
-        (let* ((runner-cmd (if (eq (plist-get spec :mode) 'runner) bin exe))
-               (rargs (when (eq (plist-get spec :mode) 'runner)
-                        (append (plist-get spec :runner-args) (list src))))
-               (t0 (float-time)))
-          (setq exit-code (apply #'call-process runner-cmd in-file out-buf nil rargs)
-                elapsed-ms (* 1000.0 (- (float-time) t0))
-                actual (buffer-string)))))
-    (if (not (zerop exit-code))
-        (setq status 're)
-      (when (and expected-raw
-                 (not (string-empty-p (cp--normalize-output expected-raw))))
-        (setq status
-              (if (string= (cp--normalize-output actual)
-                           (cp--normalize-output expected-raw))
-                  'ac
-                'wa))))
+         (runner-cmd (if (eq (plist-get spec :mode) 'runner) bin exe))
+         (rargs (when (eq (plist-get spec :mode) 'runner)
+                  (append (plist-get spec :runner-args) (list src))))
+         (run-res (cp--run-process-with-timeout
+                   runner-cmd rargs input-data contest/timeout-seconds))
+         (timed-out (plist-get run-res :timed-out))
+         (exit-code (plist-get run-res :exit-code))
+         (elapsed-ms (plist-get run-res :elapsed-ms))
+         (actual (or (plist-get run-res :output) ""))
+         (status 'ok))
+    (cond
+     (timed-out (setq status 'tle))
+     ((not (zerop exit-code)) (setq status 're))
+     ((and expected-raw
+           (not (string-empty-p (cp--normalize-output expected-raw))))
+      (setq status
+            (if (string= (cp--normalize-output actual)
+                         (cp--normalize-output expected-raw))
+                'ac
+              'wa))))
     (list :id id :status status :elapsed-ms elapsed-ms :exit-code exit-code
           :actual actual :expected expected-raw)))
 
-(defun cp/org-run (&optional case-id)
-  "Execute solution src block inside current Org buffer for CASE-ID or all cases."
+(defun contest-run (&optional case-id)
+  "Execute solution src block in current Contest buffer for CASE-ID or all cases."
   (interactive)
   (let ((sol (cp--org-extract-solution)))
     (unless sol
@@ -1045,7 +1294,6 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
                           (user-error "Caso de teste '%s' não encontrado" case-id))
                     all-cases))
            (src (make-temp-file "cp-org-" nil (plist-get spec :ext)))
-           (in-file (make-temp-file "cp-org-in-" nil ".txt"))
            (exe (when (eq (plist-get spec :mode) 'compiled)
                   (make-temp-file "cp-org-bin-" nil
                                   (if (eq system-type 'windows-nt) ".exe" ".out"))))
@@ -1055,10 +1303,12 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
            (results nil))
       (unwind-protect
           (progn
-            (with-temp-file src (insert code))
+            (let ((coding-system-for-write 'utf-8-unix))
+              (with-temp-file src (insert code)))
             (when (eq (plist-get spec :mode) 'compiled)
               (with-temp-buffer
-                (let* ((flags (append (plist-get spec :flags)
+                (let* ((coding-system-for-read 'utf-8)
+                       (flags (append (plist-get spec :flags)
                                       (when (cp--sanitizer-supported-p bin lang)
                                         (plist-get spec :unix-flags))
                                       (list src "-o" exe)))
@@ -1069,15 +1319,15 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
                           compile-out (buffer-string))))))
             (unless compile-failed
               (dolist (c cases)
-                (push (cp--org-run-single-case c spec bin src in-file exe) results))
+                (push (cp--org-run-single-case c spec bin src nil exe) results))
               (setq results (nreverse results))))
         (ignore-errors (when (file-exists-p src) (delete-file src)))
-        (ignore-errors (when (file-exists-p in-file) (delete-file in-file)))
         (ignore-errors (when (and exe (file-exists-p exe)) (delete-file exe))))
       (let* ((total (length cases))
              (overall-status
               (cond
                (compile-failed 'ce)
+               ((seq-some (lambda (r) (eq (plist-get r :status) 'tle)) results) 'tle)
                ((seq-some (lambda (r) (eq (plist-get r :status) 're)) results) 're)
                ((seq-some (lambda (r) (eq (plist-get r :status) 'wa)) results) 'wa)
                ((seq-every-p (lambda (r) (eq (plist-get r :status) 'ac)) results) 'ac)
@@ -1101,17 +1351,23 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
                                         :elapsed-ms total-ms
                                         :passed passed
                                         :total total))
-        (cp/org-ui-refresh)
-        (message "CP Org (%s): %s (%.2f ms)" lang (upcase (symbol-name overall-status)) total-ms)
+        (contest-ui-refresh)
+        (message "Contest (%s): %s (%.2f ms)" lang (upcase (symbol-name overall-status)) total-ms)
         (list :status overall-status :lang lang :elapsed-ms total-ms :exit-code exit-code
               :passed passed :total total
               :actual actual :expected expected-raw :cases results)))))
 
+(defalias 'cp/org-run #'contest-run)
+
 (defun cp/compile-and-run ()
-  "Run Org CP buffer in-place or compile/execute source file with `in.txt'."
+  "Run Contest notebook, active `org-src' edit buffer, or standalone source file."
   (interactive)
-  (if (derived-mode-p 'org-mode)
-      (cp/org-run)
+  (cond
+   ((bound-and-true-p contest-src-edit-mode)
+    (contest-src-run))
+   ((derived-mode-p 'org-mode)
+    (contest-run))
+   (t
     (unless buffer-file-name
       (user-error "Buffer has no associated file"))
     (save-buffer)
@@ -1151,7 +1407,7 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
               (goto-char (point-max))
               (insert (format "\n[compile failed with exit %s]\n" compile-exit))))))
       (display-buffer out-buf '((display-buffer-reuse-window display-buffer-below-selected)
-                                (window-height . 0.3))))))
+                                (window-height . 0.3)))))))
 
 (defalias 'cp/run #'cp/compile-and-run)
 
@@ -1218,11 +1474,14 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
 
 (when (bound-and-true-p cp/enable)
   (global-set-key (kbd "<f9>") #'cp/compile-and-run)
-  (global-set-key (kbd "C-c C-p o") #'cp/org)
+  (global-set-key (kbd "C-c C-p o") #'contest)
   (global-set-key (kbd "C-c C-p r") #'cp/compile-and-run)
-  (global-set-key (kbd "C-c C-p y") #'cp/org-copy)
-  (global-set-key (kbd "C-c C-p l") #'cp/org-switch-language)
-  (global-set-key (kbd "C-c C-p +") #'cp/org-add-case)
+  (global-set-key (kbd "C-c C-p y") #'contest-copy)
+  (global-set-key (kbd "C-c C-p l") #'contest-switch-language)
+  (global-set-key (kbd "C-c C-p e") #'contest-edit-code)
+  (global-set-key (kbd "C-c C-p +") #'contest-add-case)
+  (global-set-key (kbd "C-c C-p -") #'contest-remove-case)
+  (global-set-key (kbd "C-c C-p k") #'contest-clear-output)
   (global-set-key (kbd "C-c C-p w") #'cp/workspace)
   (global-set-key (kbd "C-c C-p n") #'cp/new-problem)
   (global-set-key (kbd "C-c C-p i") #'cp/insert-snippet))

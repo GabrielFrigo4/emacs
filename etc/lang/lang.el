@@ -45,7 +45,10 @@
   :ensure (:type git :host github :repo "immerrr/lua-mode" :branch "master")
   :defer t
   :custom (lua-indent-level 4)
-  :hook (lua-mode . (lambda () (setq indent-tabs-mode t))))
+  :hook (lua-mode . (lambda () (setq-local indent-tabs-mode t))))
+
+(when treesit/enable
+  (add-hook 'lua-ts-mode-hook (lambda () (setq-local indent-tabs-mode t))))
 (use-package elixir-mode
   :ensure (:type git :host github :repo "emacsmirror/elixir-mode" :branch "master")
   :defer t)

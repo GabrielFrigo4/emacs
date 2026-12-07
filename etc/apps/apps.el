@@ -328,7 +328,7 @@ Falls back cleanly to `doc-view-mode' without hijacking buffers when absent."
       (when (window-live-p win)
         (let ((buf (window-buffer win)))
           (with-current-buffer buf
-            (when (eq major-mode 'nov-mode)
+            (when (derived-mode-p 'nov-mode)
               (let ((cur-w (window-body-width win))
                     (prev-w (window-parameter win 'nov--last-width)))
                 (unless (eql cur-w prev-w)

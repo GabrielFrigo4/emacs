@@ -1037,8 +1037,8 @@
       (test-guards/assert (member "Reader" apps-titles))
       (test-guards/assert (member "Manual" apps-titles)
                           "Dashboard must show unified Manual button in row 2")
-      (test-guards/assert (member "LeetCode" tools-titles)
-                          "Dashboard must show LeetCode button in row 3")
+      (test-guards/assert (member "Contest" tools-titles)
+                          "Dashboard must show Contest button in row 3")
       (test-guards/assert (member "Remote" tools-titles)
                           "Dashboard must show Remote button in row 3")
       (dolist (row rows)
@@ -1275,16 +1275,18 @@
                           ("rs" . "rust") ("go" . "go") ("hs" . "haskell")
                           ("js" . "javascript") ("ts" . "typescript") ("lua" . "lua")))
             (test-guards/assert (string= (cp--normalize-org-lang (car pair)) (cdr pair))
-                                "cp--normalize-org-lang must normalize LeetCode aliases"))
+                                "cp--normalize-org-lang must normalize Contest aliases"))
           (test-guards/assert (eq (indirect-function 'leetcode) (indirect-function 'cp/org)))
           (when (or (executable-find "python3") (executable-find "python"))
             (unwind-protect
                 (progn
                   (cl-letf ((global-display-line-numbers-mode nil))
                     (cp/org "python"))
-                  (with-current-buffer "*cp-org*"
+                  (with-current-buffer "*contest*"
+                    (test-guards/assert (derived-mode-p 'contest-mode)
+                                        "cp/org must open a contest-mode notebook")
                     (test-guards/assert (derived-mode-p 'org-mode)
-                                        "cp/org must open an org-mode notebook")
+                                        "cp/org must inherit from org-mode")
                     (erase-buffer)
                     (insert "#+TITLE: Test\n* Entrada\n#+NAME: input\n#+begin_example\n2 3\n#+end_example\n"
                             "* Saída Esperada\n#+NAME: expected\n#+begin_example\n5\n#+end_example\n"
@@ -1306,7 +1308,7 @@
                     (let ((res-re (cp/org-run)))
                       (test-guards/assert (eq (plist-get res-re :status) 're)
                                           "Non-zero exit must produce RE"))))
-              (when-let* ((cb (get-buffer "*cp-org*")))
+              (when-let* ((cb (get-buffer "*contest*")))
                 (let ((kill-buffer-query-functions nil))
                   (kill-buffer cb)))))
           (let* ((vault-root (expand-file-name "vault" tmp-root))
