@@ -9,6 +9,7 @@
 (defvar cp/org--last-status)
 (defvar cp/org-ui-mode)
 (defvar cp/org-ui-mode-map)
+(defvar nerd-icons-font-family)
 
 (declare-function cp--normalize-org-lang "etc/tools/cp")
 (declare-function cp--normalize-output "etc/tools/cp")
