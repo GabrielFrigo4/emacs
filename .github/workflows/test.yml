@@ -75,14 +75,20 @@ jobs:
                   EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                   EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
 
+            - name: Resolve Windows Emacs Paths
+              shell: msys2 {0}
+              run: |
+                  printf 'EMACS_WIN=%s\n' "$(cygpath -w "$(command -v emacs)")" >> "${GITHUB_ENV}"
+                  printf 'CLIENT_WIN=%s\n' "$(cygpath -w "$(command -v emacsclient)")" >> "${GITHUB_ENV}"
+
             - name: Run Windows --fg-daemon Live Smoke Test
               shell: pwsh
               run: |
                   $ErrorActionPreference = "Stop"
                   Remove-Item Env:TERM -ErrorAction SilentlyContinue
                   $env:EMACS_OFFLINE_TEST = "1"
-                  $emacs = "C:\msys64\ucrt64\bin\emacs.exe"
-                  $client = "C:\msys64\ucrt64\bin\emacsclient.exe"
+                  $emacs = $env:EMACS_WIN
+                  $client = $env:CLIENT_WIN
                   $proc = Start-Process -FilePath $emacs -ArgumentList @("-Q", "--fg-daemon=ci-w32", "-l", "early-init.el", "-l", "init.el") -WindowStyle Hidden -PassThru
                   try {
                       $ready = $false
