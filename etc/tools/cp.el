@@ -541,20 +541,20 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
           (list
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
-            (if raw-tty "Run F5" "Run [F5]")
-            "Executar casos de teste (<f5> / <f9> / C-c C-p r)"
+            (if raw-tty "Run F2" "Run [F2]")
+            "Executar casos de teste (<f2> / C-c C-p r)"
             #'cp/org-run
             'cp/org-button-run-face)
            (cp/org--make-chip
             (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
-            (if raw-tty "Copy F6" "Copy [F6]")
-            "Copiar código completo com imports/main (<f6> / Codeforces)"
+            (if raw-tty "Copy F3" "Copy [F3]")
+            "Copiar código completo com imports/main (<f3> / Codeforces/AtCoder)"
             #'cp/org-copy
             'cp/org-button-copy-face)
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
-            (if raw-tty "Solution F7" "Solution [F7]")
-            "Copiar apenas class/func Solution sem main() (<f7> / LeetCode)"
+            (if raw-tty "Solution F4" "Solution [F4]")
+            "Copiar apenas class/func Solution sem main() (<f4> / LeetCode)"
             #'cp/org-copy-solution
             'cp/org-button-copy-face)))
          (extra-chips
@@ -563,28 +563,33 @@ Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff, or BODY
                   (list
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
-                    (format (if raw-tty "%s F8" "%s [F8]") lang)
-                    "Trocar linguagem da solução (<f8> / C-c C-p l)"
+                    (format (if raw-tty "%s F5" "%s [F5]") lang)
+                    "Trocar linguagem da solução (<f5> / C-c C-p l)"
                     #'cp/org-switch-language)
                    (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "")
-                    (if raw-tty "+Case F10" "Case [F10]")
-                    "Adicionar caso de teste (<f10>) | Remover último (S-<f10>)"
+                    (funcall icon #'nerd-icons-codicon "nf-cod-add" 'cp/org-button-face "+")
+                    (if raw-tty "+Case F6" "Case [F6]")
+                    "Adicionar caso de teste (<f6> / C-c C-p +)"
                     #'cp/org-add-case)
                    (cp/org--make-chip
-                    (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
-                    (if raw-tty "Reset F4" "Reset [F4]")
-                    "Reiniciar notebook completo (<f4>) | Só código (C-u <f4>)"
-                    #'cp/org-reset)
+                    (funcall icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face "-")
+                    (if raw-tty "-Case F7" "Case [F7]")
+                    "Remover último caso de teste (<f7> / C-c C-p -)"
+                    #'cp/org-remove-case)
                    (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-clear_all" 'cp/org-button-face "~")
-                    (if raw-tty "Clear F3" "Clear [F3]")
-                    "Limpar seção de saída obtida (<f3> / C-c C-p k)"
+                    (if raw-tty "Clear F8" "Clear [F8]")
+                    "Limpar seção de saída obtida (<f8> / C-c C-p k)"
                     #'cp/org-clear-output)
                    (cp/org--make-chip
+                    (funcall icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face "!")
+                    (if raw-tty "Reset F9" "Reset [F9]")
+                    "Reiniciar notebook completo (<f9>) | Só código (C-u <f9>)"
+                    #'cp/org-reset)
+                   (cp/org--make-chip
                     (funcall icon #'nerd-icons-codicon "nf-cod-split_horizontal" 'cp/org-button-face "|")
-                    (if raw-tty "Split F12" "Split [F12]")
-                    "Alternar janela dividida para Saída Obtida (<f12>)"
+                    (if raw-tty "Split F10" "Split [F10]")
+                    "Alternar janela dividida para Saída Obtida (<f10>)"
                     #'cp/org-toggle-split)
                    (cp/org--status-chip raw-tty)))))
          (chips (append core-chips extra-chips)))
@@ -903,15 +908,15 @@ Creates FALLBACK-HEADING at `point-max' when missing.  Returns example body pos.
 
 (defvar cp/org-ui-mode-map
   (let ((map (make-sparse-keymap)))
-    (define-key map (kbd "<f3>")  #'cp/org-clear-output)
-    (define-key map (kbd "<f4>")  #'cp/org-reset)
-    (define-key map (kbd "<f5>")  #'cp/org-run)
-    (define-key map (kbd "<f6>")  #'cp/org-copy)
-    (define-key map (kbd "<f7>")  #'cp/org-copy-solution)
-    (define-key map (kbd "<f8>")  #'cp/org-switch-language)
-    (define-key map (kbd "<f10>") #'cp/org-add-case)
-    (define-key map (kbd "S-<f10>") #'cp/org-remove-case)
-    (define-key map (kbd "<f12>") #'cp/org-toggle-split)
+    (define-key map (kbd "<f2>")  #'cp/org-run)
+    (define-key map (kbd "<f3>")  #'cp/org-copy)
+    (define-key map (kbd "<f4>")  #'cp/org-copy-solution)
+    (define-key map (kbd "<f5>")  #'cp/org-switch-language)
+    (define-key map (kbd "<f6>")  #'cp/org-add-case)
+    (define-key map (kbd "<f7>")  #'cp/org-remove-case)
+    (define-key map (kbd "<f8>")  #'cp/org-clear-output)
+    (define-key map (kbd "<f9>")  #'cp/org-reset)
+    (define-key map (kbd "<f10>") #'cp/org-toggle-split)
     (define-key map (kbd "C-c C-p r") #'cp/org-run)
     (define-key map (kbd "C-c C-p y") #'cp/org-copy)
     (define-key map (kbd "C-c C-p Y") #'cp/org-copy-solution)
