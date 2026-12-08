@@ -145,7 +145,7 @@ batch: test-lint
 clean:
 	echo "🧹 Limpando artefatos temporários e de compilação..."
 	rm -rf var tmp eln-cache tree-sitter elpa auto-save-list tramp 2> "/dev/null" || true
-	find . -type f \( -name "*.elc" -o -name "*.eln" -o -name "*~" -o -name "#*#" -o -name "*.tmp" -o -name "*.log" \) -exec rm -f {} + 2> "/dev/null" || true
+	find . -type f \( -name "*.elc" -o -name "*.eln" -o -name "*~" -o -name "$$(printf '\043*\043')" -o -name "*.tmp" -o -name "*.log" \) -exec rm -f {} + 2> "/dev/null" || true
 	echo "  ✅ Ambiente limpo e higienizado!"
 
 audit:
@@ -162,9 +162,11 @@ format: indent prettier
 prettier:
 	echo "🎨 Formatando documentações e configurações com Prettier..."
 	if command -v prettier > "/dev/null" 2>&1; then \
-		MSYS_NO_PATHCONV=1 find . -path './.git' -prune -o -path './var' -prune -o -path './elpaca' -prune -o -type f \( -name '*.md' -o -name '*.json' -o -name '*.jsonc' -o -name '*.yml' -o -name '*.yaml' -o -name '*.html' -o -name '*.css' \) -exec prettier --write {} + 2> "/dev/null" || true; \
+		prettier --write --ignore-unknown .; \
 	elif command -v npx > "/dev/null" 2>&1; then \
-		MSYS_NO_PATHCONV=1 find . -path './.git' -prune -o -path './var' -prune -o -path './elpaca' -prune -o -type f \( -name '*.md' -o -name '*.json' -o -name '*.jsonc' -o -name '*.yml' -o -name '*.yaml' -o -name '*.html' -o -name '*.css' \) -exec npx --yes prettier --write {} + 2> "/dev/null" || true; \
+		npx --yes prettier --write --ignore-unknown .; \
+	else \
+		echo "⚠️ Prettier não encontrado no PATH."; \
 	fi
 
 indent:

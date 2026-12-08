@@ -134,10 +134,12 @@ jobs:
               uses: vmactions/freebsd-vm@v1
               with:
                   release: "15"
+                  mem: "4096"
+                  cpu: "4"
                   usesh: true
                   envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
                   run: |
-                      pkg install -y emacs-nox python3 gmake
+                      pkg install -r FreeBSD-ports -y emacs-nox python3
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
 

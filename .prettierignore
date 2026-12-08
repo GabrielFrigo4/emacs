@@ -1,0 +1,15 @@
+.git/
+.venv/
+.cache/
+node_modules/
+var/
+tmp/
+build/
+dist/
+Open Source/
+OSS/
+elpaca/
+elpa/
+eln-cache/
+tree-sitter/
+usr/local/
