@@ -1399,9 +1399,8 @@ suppressing minibuffer write messages."
               candidates)))
 
 (defun aweshell--windows-pwsh ()
-  "Return preferred PowerShell executable path (`pwsh' before `powershell')."
-  (or (executable-find "pwsh")
-      (executable-find "powershell")))
+  "Return PowerShell executable path (`pwsh')."
+  (executable-find "pwsh"))
 
 (defun aweshell--ps-quote (arg)
   "Quote ARG cleanly inside PowerShell single quotes."
@@ -1466,7 +1465,11 @@ When INCLUDE-VAULT is non-nil, dot-source `vault.ps1' when present.
 When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
   (let* ((repo (aweshell--resolve-shell-repo))
          (vault (and include-vault (aweshell--resolve-vault-repo)))
-         (profile (and repo (expand-file-name "target/windows/powershell/profile.ps1" repo)))
+         (archive-lib (and repo (expand-file-name "target/windows/powershell/lib/archive.ps1" repo)))
+         (profile (if (and (member ps-fn '("Invoke-MakeArchive" "Invoke-ExtractArchive"))
+                           archive-lib (file-exists-p archive-lib))
+                      archive-lib
+                    (and repo (expand-file-name "target/windows/powershell/profile.ps1" repo))))
          (vault-ps (and vault (expand-file-name "vault.ps1" vault)))
          (flat (mapcar (lambda (x)
                          (let ((s (format "%s" x)))
@@ -1491,7 +1494,7 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
     (if (eq system-type 'windows-nt)
         (let ((pwsh (aweshell--windows-pwsh)))
           (if (not pwsh)
-              (message "PowerShell (`pwsh` ou `powershell`) não encontrado no PATH.")
+              (message "PowerShell (`pwsh`) não encontrado no PATH.")
             (let* ((ps-cmd (aweshell--build-windows-ps-cmd ps-fn args include-vault ps-map-flags-p))
                    (ps-args (list "-NoLogo" "-NoProfile" "-ExecutionPolicy" "Bypass" "-Command" ps-cmd)))
               (if use-visual

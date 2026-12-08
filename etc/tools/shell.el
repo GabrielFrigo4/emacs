@@ -43,7 +43,6 @@
   (setq eat-shell (if (eq system-type 'windows-nt)
                       (or (executable-find "pwsh")
                           (executable-find "nu")
-                          (executable-find "powershell")
                           (executable-find "cmd")
                           "cmd.exe")
                     (or (executable-find "zsh")
@@ -149,7 +148,7 @@
 
 (defun shell/open-windows-terminal (&optional dir command)
   "Open native Windows Terminal (`wt.exe') at DIR running optional COMMAND.
-Falls back to visible `pwsh', `powershell', or `cmd.exe' when `wt.exe' is absent."
+Falls back to visible `pwsh' or `cmd.exe' when `wt.exe' is absent."
   (interactive)
   (let* ((target-dir (expand-file-name (or dir default-directory)))
          (win-dir (if (and (eq system-type 'windows-nt)
@@ -157,7 +156,7 @@ Falls back to visible `pwsh', `powershell', or `cmd.exe' when `wt.exe' is absent
                       (convert-standard-filename target-dir)
                     target-dir))
          (wt (shell--resolve-windows-terminal))
-         (pwsh (or (executable-find "pwsh") (executable-find "powershell")))
+         (pwsh (executable-find "pwsh"))
          (cmd-bin (or pwsh (executable-find "cmd") "cmd.exe"))
          (has-cmd (and (stringp command) (not (string-empty-p command)))))
     (if wt
@@ -544,7 +543,6 @@ Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
               (funcall show-fn buf)
               (if (eq system-type 'windows-nt)
                   (let ((win-shell (or (executable-find "pwsh")
-                                       (executable-find "powershell")
                                        (executable-find "cmd")
                                        "cmd.exe")))
                     (if (string-match-p "pwsh\\|powershell" (downcase (file-name-nondirectory win-shell)))

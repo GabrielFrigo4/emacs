@@ -7,7 +7,7 @@ MAKEFLAGS += --no-print-directory -s
 # Makefile: Emacs Lisp Suite
 # ----------------------------------------------------------------
 
-.PHONY: help hooks test batch test-filter test-guards test-suites indent format prettier ci upmodes treesit update clean audit
+.PHONY: help hooks test batch test-filter test-guards test-suites indent format prettier ci upmodes treesit update clean audit actions actions-logs actions-rerun
 
 ### ================================
 ### HELP & DOCUMENTATION
@@ -37,6 +37,9 @@ help:
 	sec "Tree-sitter & Gramáticas:"; \
 	cmd "treesit"        "Instala e compila as gramáticas Tree-sitter essenciais"; \
 	echo ""
+	@printf "  \033[1;32m%-16s\033[0m %s\n" "actions" "Exibe o status dos últimos runs do GitHub Actions (gh)"
+	@printf "  \033[1;32m%-16s\033[0m %s\n" "actions-logs" "Exibe os logs de falha dos últimos runs no GitHub Actions"
+	@printf "  \033[1;32m%-16s\033[0m %s\n" "actions-rerun" "Re-executa apenas jobs falhos/cancelados no GitHub Actions"
 
 ### ================================
 ### GIT HOOKS & PERMISSIONS
@@ -176,3 +179,21 @@ indent:
 
 ci: test
 	echo "🚀 Emacs 100% pronto para produção!"
+
+actions:
+	@command -v gh > "/dev/null" 2>&1 || { printf '❌ GitHub CLI (gh) não encontrado no PATH.\n' >&2; exit 1; }
+	@for id in $$(gh run list --limit 2 --json databaseId --jq '.[].databaseId'); do \
+		gh run view "$$id"; \
+	done
+
+actions-logs:
+	@command -v gh > "/dev/null" 2>&1 || { printf '❌ GitHub CLI (gh) não encontrado no PATH.\n' >&2; exit 1; }
+	@for id in $$(gh run list --limit 2 --json databaseId,conclusion --jq '.[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .databaseId'); do \
+		gh run view "$$id" --log-failed; \
+	done
+
+actions-rerun:
+	@command -v gh > "/dev/null" 2>&1 || { printf '❌ GitHub CLI (gh) não encontrado no PATH.\n' >&2; exit 1; }
+	@for id in $$(gh run list --limit 2 --json databaseId,conclusion --jq '.[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .databaseId'); do \
+		gh run rerun "$$id" --failed; \
+	done
