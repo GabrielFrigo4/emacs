@@ -127,19 +127,16 @@ jobs:
               with:
                   submodules: recursive
 
-            - name: Refresh APT Package Index
-              run: sudo apt update
-
             - name: Run Offline Emacs Validation in FreeBSD
               uses: vmactions/freebsd-vm@v1
               with:
                   release: "15"
-                  mem: "4096"
-                  cpu: "4"
                   usesh: true
+                  cache-after-prepare: true
                   envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
-                  run: |
+                  prepare: |
                       pkg install -r FreeBSD-ports -y emacs-nox python3
+                  run: |
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
 
@@ -152,17 +149,16 @@ jobs:
               with:
                   submodules: recursive
 
-            - name: Refresh APT Package Index
-              run: sudo apt update
-
             - name: Run Offline Emacs Validation in OpenBSD
               uses: vmactions/openbsd-vm@v1
               with:
                   usesh: true
+                  cache-after-prepare: true
                   envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
-                  run: |
+                  prepare: |
                       pkg_add -I emacs--no_x11
                       pkg_add -I python%3 || true
+                  run: |
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
 
@@ -175,15 +171,13 @@ jobs:
               with:
                   submodules: recursive
 
-            - name: Refresh APT Package Index
-              run: sudo apt update
-
             - name: Run Offline Emacs Validation in NetBSD
               uses: vmactions/netbsd-vm@v1
               with:
                   usesh: true
+                  cache-after-prepare: true
                   envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
-                  run: |
+                  prepare: |
                       export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
                       _arch="$(uname -m)"
                       _rel="$(uname -r | cut -d. -f1,2)"
@@ -191,5 +185,7 @@ jobs:
                       _fallback="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All"
                       export PKG_PATH="${_conf_path:+${_conf_path};}${_fallback}"
                       pkg_add emacs-nox11 || pkg_add emacs30-nox11 || pkg_add emacs29-nox11 || pkg_add emacs
+                  run: |
+                      export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
