@@ -543,7 +543,7 @@ Optional DISPLAY-FN overrides `pop-to-buffer-same-window'."
               (funcall show-fn buf)
               (if (eq system-type 'windows-nt)
                   (let ((win-shell (or (executable-find "pwsh")
-                                       (executable-find "cmd")
+                                                    (executable-find "cmd")
                                        "cmd.exe")))
                     (if (string-match-p "pwsh\\|powershell" (downcase (file-name-nondirectory win-shell)))
                         (eat-exec buf buf-name win-shell nil (list "-NoLogo" "-Command" cmd-str))

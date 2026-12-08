@@ -1909,7 +1909,7 @@ between the end of the left zone and the start of the right zone."
                    (contest-debug nil target-id backend)))))
              raw-tty))))
       (contest--apply-block-overlays)
-      (contest--highlight-output-verdicts))))
+  (contest--highlight-output-verdicts))))
 
 (defalias 'cp/org-ui-refresh #'contest-ui-refresh)
 

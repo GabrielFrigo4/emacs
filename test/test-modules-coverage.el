@@ -132,7 +132,7 @@
     (should (string= (aweshell--ps-map-flag "--no-config") "-NoConfig"))
     (should (string= (aweshell--ps-quote "a'b") "'a''b'"))
     (dolist (fn '(eshell/upwsl eshell/upget eshell/upscp eshell/upcho eshell/upwin
-                               eshell/vault-lock eshell/vault-unlock eshell/hist eshell/hg eshell/upman))
+                  eshell/vault-lock eshell/vault-unlock eshell/hist eshell/hg eshell/upman))
       (should (fboundp fn))))
   (when (require 'aweshell-theme nil t)
     (should-not (string= (face-attribute 'aweshell/theme-delimiter-face :foreground nil t) "black"))

@@ -368,9 +368,9 @@ visual class is simultaneously displaying `*dashboard*'."
                                 (interface/resolve-nerd-icons-font)
                                 "Symbols Nerd Font"))
                (merged `(:inherit (,face interface/dashboard-button-face)
-                                  :family ,icon-family
-                                  :height 1.05
-                                  :weight normal)))
+                         :family ,icon-family
+                         :height 1.05
+                         :weight normal)))
           (propertize icon 'face merged 'font-lock-face merged))
       "")))
 

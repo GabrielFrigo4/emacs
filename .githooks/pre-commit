@@ -152,7 +152,7 @@ if prettier_targets:
     npx_bin = shutil.which("npx")
     if prettier_bin:
         prettier_cmd = (
-            [shutil.which("pwsh") or shutil.which("powershell") or "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", prettier_bin]
+            [shutil.which("pwsh") or "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", prettier_bin]
             if prettier_bin.lower().endswith(".ps1")
             else [prettier_bin]
         )

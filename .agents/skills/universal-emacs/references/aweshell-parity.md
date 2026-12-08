@@ -19,7 +19,7 @@ O **Aweshell** não é um emulador de terminal desacoplado. Ele é o embaixador 
 
 2. **Ponte Multiplataforma (`UNIX` + `Windows`):**
     - No Linux e FreeBSD, funções declaradas no Eshell carregam dinamicamente `$SHELL_REPO_DIR/shell.sh` (e `$VAULT_DIR/vault.sh` quando aplicável), despachando comandos de consulta inline no buffer e fluxos interativos/`sudo`/`doas` via `eat`/`vterm`/`ansi-term`.
-    - No Windows (`windows-nt`), o Aweshell despacha via `pwsh` (fallback `powershell`) carregando `target/windows/powershell/profile.ps1` (e `vault.ps1`), abrindo comandos visuais via `conhost.exe --feature pty` (`eat`).
+    - No Windows (`windows-nt`), o Aweshell despacha via `pwsh` carregando `target/windows/powershell/profile.ps1` (e `vault.ps1`), abrindo comandos visuais via `conhost.exe --feature pty` (`eat`).
     - Comandos cobertos: `upall`, `upstp`/`setup`/`setup-run`, `upsh`, `uprc`, `uped`, `upvt`, `upagy`, `upext`, `upmodes`, `upsys`, `cleansys`, `upgit`, `psgit`, `resh`, `bsh`, `cleancache`, `make-archive`/`mkar`/`mk*`, `extract-archive`/`extract`/`x`, `upwf`, `upnet`, `net-switch`, `pf-*`, `mount-device`/`umount-device`, `vault-*`, `runtime`/`rt`, `agy-*`, `linux-compat`, `fb`/`lx`/`ob`/`nb`, `lt`/`lr`/`lar`/`llr`.
 
 3. **Paridade VCS (`Git` & `Got`):**

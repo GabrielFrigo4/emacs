@@ -1,6 +1,6 @@
 # Contest Mode (`etc/tools/cp.el`)
 
-Ambiente integrado de programação competitiva e resolução de problemas (**Codeforces, AtCoder, CSES, LeetCode, Advent of Code, Beecrowd, Judge0, ICPC/OBI/SBC, USACO, Kattis, SPOJ**) no GNU Emacs, construído sobre `org-mode` com execução assíncrona, _timeout_ TLE/MLE, isolamento de `stderr`, múltiplos casos de teste pareados e _debugging_ em runtime.
+Ambiente integrado de programação competitiva e resolução de problemas (**Codeforces, AtCoder, CSES, LeetCode, Advent of Code, Beecrowd, Judge0, ICPC/OBI/SBC, USACO, Kattis, SPOJ**) no GNU Emacs, construído sobre `org-mode` com execução assíncrona, *timeout* TLE/MLE, isolamento de `stderr`, múltiplos casos de teste pareados e *debugging* em runtime.
 
 ---
 
@@ -64,43 +64,41 @@ flowchart LR
     RunNoop -->|"Mesmo código submetido"| SubNoop
 ```
 
-- **`Run` (`<f2>`):** execução **limpa** (idêntica ao juiz online). Se houver chamadas `dbg(...)` no código, um _stub_ no-op (`((void)0)` em C/C++, `macro_rules! ldbg!` vazia em Rust, `def dbg(*_): pass` em Python, etc.) é injetado automaticamente — zero erro de compilação/execução e zero _overhead_.
+- **`Run` (`<f2>`):** execução **limpa** (idêntica ao juiz online). Se houver chamadas `dbg(...)` no código, um *stub* no-op (`((void)0)` em C/C++, `macro_rules! ldbg!` vazia em Rust, `def dbg(*_): pass` em Python, etc.) é injetado automaticamente — zero erro de compilação/execução e zero *overhead*.
 - **`Trace` (`<f3>`):** cria automaticamente a seção `* Debug` (se ainda não existir), compila com `-DLOCAL` / `--cfg local` e `LOCAL=1`, e captura toda a saída de `dbg(...)` em `Debug (stderr):` sem sujar o `AC`/`WA`.
-- **`Copy` (`<f5>`) e `Solution` (`<f6>`):** copiam para o clipboard com o mesmo guard no-op (apenas quando `dbg` aparece sem definição local), avisando no minibuffer quando o _stub_ foi incluído.
+- **`Copy` (`<f5>`) e `Solution` (`<f6>`):** copiam para o clipboard com o mesmo guard no-op (apenas quando `dbg` aparece sem definição local), avisando no minibuffer quando o *stub* foi incluído.
 
 ---
 
 ## Atalhos de Teclado
 
-| Tecla   | `C-c C-p`         | Ação                                                                                    | Disponível no `F7` |
-| :------ | :---------------- | :-------------------------------------------------------------------------------------- | :----------------: |
-| `<f2>`  | `C-c C-p r`       | **`Run`** — executar modo limpo (clique direito: todas as soluções)                     |        Sim         |
-| `<f3>`  | `C-c C-p g`       | **`Trace`** — executar com `* Debug` (clique direito: todas as soluções)                |        Sim         |
-| `<f4>`  | `C-c C-p d`       | **`Debug`** — debugger interativo (clique direito ou `C-u`: escolher motor)             |        Sim         |
-| `<f5>`  | `C-c C-p y`       | **`Copy`** — copiar código completo (clique direito: todas em Markdown)                 |        Sim         |
-| `<f6>`  | `C-c C-p Y`       | **`Solution`** — copiar apenas `Solution` (clique direito: todas em Markdown)           |        Sim         |
-| `<f7>`  | `C-c C-p e`       | **`Code` / `Done`** — editar no modo nativo (LSP/Tree-sitter)                           |       Volta        |
-| `<f8>`  | `C-c C-p l`       | Trocar linguagem / toolchain (`linguagem (binário)`, clique direito: adicionar solução) |         —          |
-| `<f9>`  | `C-c C-p +`       | Adicionar `** Caso N`                                                                   |         —          |
-| `<f10>` | `C-c C-p k`       | Limpar `* Saída`                                                                        |         —          |
-| —       | `C-c C-p x`       | Cancelar execução assíncrona ativa (ou clicar em `Running...`)                          |         —          |
-| `<f11>` | `C-c C-p` —       | Reiniciar caderno (clique direito ou `C-u`: só código)                                  |         —          |
-| `<f12>` | —                 | Dividir janela em `* Saída`                                                             |         —          |
-| —       | `C-c C-p -`       | Remover último caso de teste                                                            |         —          |
-| —       | `C-c C-p s` / `S` | Adicionar / remover solução alternativa                                                 |         —          |
-| —       | `C-c C-p t` / `T` | Iniciar/pausar cronômetro (clique direito: zerar)                                       |         —          |
+| Tecla | `C-c C-p` | Ação | Disponível no `F7` |
+| :--- | :--- | :--- | :---: |
+| `<f2>` | `C-c C-p r` | **`Run`** — executar modo limpo (clique direito: todas as soluções) | Sim |
+| `<f3>` | `C-c C-p g` | **`Trace`** — executar com `* Debug` (clique direito: todas as soluções) | Sim |
+| `<f4>` | `C-c C-p d` | **`Debug`** — debugger interativo (clique direito ou `C-u`: escolher motor) | Sim |
+| `<f5>` | `C-c C-p y` | **`Copy`** — copiar código completo (clique direito: todas em Markdown) | Sim |
+| `<f6>` | `C-c C-p Y` | **`Solution`** — copiar apenas `Solution` (clique direito: todas em Markdown) | Sim |
+| `<f7>` | `C-c C-p e` | **`Code` / `Done`** — editar no modo nativo (LSP/Tree-sitter) | Volta |
+| `<f8>` | `C-c C-p l` | Trocar linguagem / toolchain (`linguagem (binário)`, clique direito: adicionar solução) | — |
+| `<f9>` | `C-c C-p +` | Adicionar `** Caso N` | — |
+| `<f10>` | `C-c C-p k` | Limpar `* Saída` | — |
+| — | `C-c C-p x` | Cancelar execução assíncrona ativa (ou clicar em `Running...`) | — |
+| `<f11>` | `C-c C-p` — | Reiniciar caderno (clique direito ou `C-u`: só código) | — |
+| `<f12>` | — | Dividir janela em `* Saída` | — |
+| — | `C-c C-p -` | Remover último caso de teste | — |
+| — | `C-c C-p s` / `S` | Adicionar / remover solução alternativa | — |
+| — | `C-c C-p t` / `T` | Iniciar/pausar cronômetro (clique direito: zerar) | — |
 
 ---
 
 ## Linguagens e Cascata de Debuggers
 
-Suporta **10 linguagens** com templates _Fast I/O_ prontos em `cp/org-languages-alist`:
-
+Suporta **10 linguagens** com templates *Fast I/O* prontos em `cp/org-languages-alist`:
 - **Compiladas:** `cpp` (`g++` → `clang++` → `c++` → `CC` em UNIX, `-std=c++23 -O2`, template enxuto com `#include <bits/stdc++.h>` e fallback automático via `-I` para Clang/libc++ com a **intersecção exata C++23 entre GCC `bits/stdc++.h` e LLVM `libc++`** — 92 headers padrão, incluindo `<regex>`, `<thread>`, `<atomic>`, `<filesystem>`, `<bit>`, `<ranges>`, `<expected>`, `<random>` e `<complex>`), `c` (`gcc` → `clang` → `cc`, `-std=c23`), `rust` (`rustc -O --cfg local`), `go` (`go build -o`, compilação fora do TLE).
 - **Interpretadas / VM:** `python` (`python3` → `python` → `pypy3` → `pypy`), `java` (`java`), `javascript` (`bun` → `deno` → `node`), `typescript` (`bun` → `deno` → `tsx` → `ts-node` → `node --experimental-strip-types`), `lua` (`luajit` → `lua`), `haskell` (`runghc` → `runhaskell` → `ghc`).
 
-Cascata de _debugging_ interativo (`contest-debug`, `<f4>`):
-
+Cascata de *debugging* interativo (`contest-debug`, `<f4>`):
 1. `dape` (`lldb-dap`, `gdb -i=dap`, `debugpy`, `dlv`) — pausa automática na entrada (`stopOnEntry` / `stopAtBeginningOfMainSubprogram`).
 2. `realgud` (`realgud--lldb`, `realgud:gdb`, `realgud:pdb`, `realgud:node-inspect`).
 3. `gud` (`gdb`, `pdb`, `jdb`).
@@ -111,7 +109,6 @@ Cascata de _debugging_ interativo (`contest-debug`, `<f4>`):
 ## Barra Superior Responsiva (3 Zonas)
 
 Tanto o caderno `*contest*` quanto o buffer de edição (`<f7>`) organizam o `header-line-format` em **3 zonas** (ações à esquerda, contexto centralizado no vão livre e estado ancorado à direita) em todos os níveis:
-
 1. **`ultra`:** rótulos completos + linguagem com toolchain (`cpp (g++)`, `python (pypy3)`) + contexto com ícones (`título · [ícone] N casos · [ícone] M sols`) + `00:00` + `AC 42.0ms`.
 2. **`wide`:** rótulos completos + linguagem completa (+ contadores com ícones quando há espaço) + `00:00` + `AC 42.0ms`.
 3. **`compact`:** mesmos rótulos fixos (`Run`, `Trace`, `Debug`, `Copy`, `Solution`) + divisores estreitos + linguagem curta (`py`, `c++`, `rs`) + contadores com ícones quando couber + status curto (`AC`, `WA`, `RTE`, `TLE`, `MLE`).
