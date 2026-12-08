@@ -17,7 +17,7 @@
 | **Common Lisp & Elisp**      | 🟢 Estável  | REPLs interativos (SLIME / IELM) com atalhos de avaliação rápida                            |
 | **Aweww (LSP da Web)**       | 🟢 Estável  | Arquitetura Dual-Engine com hidratação Chromium-first por SO, fallback eww nativo e doctor  |
 | **Player Multimídia MPV**    | 🟢 Estável  | Streaming de áudio/YouTube via `mpv` com JSON-IPC e proteção anti-zumbi                     |
-| **Suíte de 4 Terminais**     | 🟢 Estável  | Aweshell, Eat (in-place & standalone), Vterm e Term com integração Evil e _ui_*             |
+| **Suíte de 4 Terminais**     | 🟢 Estável  | Aweshell, Eat (in-place & standalone), Vterm e Term com integração Evil e _ui_\*            |
 | **Ergonomia no Terminal**    | 🟢 Estável  | `xterm-mouse-mode`, respostas curtas (`use-short-answers t`) e blindagem                    |
 | **Robustez & Resiliência**   | 🟢 Estável  | Isolamento de módulos com `condition-case` e boot limpo batch < 0.5s                        |
 | **Quality Gates**            | 🟢 Aprovado | Inicialização headless e batch 100% validada via `make test`                                |

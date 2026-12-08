@@ -162,9 +162,9 @@ format: indent prettier
 prettier:
 	echo "🎨 Formatando documentações e configurações com Prettier..."
 	if command -v prettier > "/dev/null" 2>&1; then \
-		prettier --write "**/*.{md,json,jsonc,yml,yaml,html,css}" 2> "/dev/null" || true; \
+		MSYS_NO_PATHCONV=1 find . -path './.git' -prune -o -path './var' -prune -o -path './elpaca' -prune -o -type f \( -name '*.md' -o -name '*.json' -o -name '*.jsonc' -o -name '*.yml' -o -name '*.yaml' -o -name '*.html' -o -name '*.css' \) -exec prettier --write {} + 2> "/dev/null" || true; \
 	elif command -v npx > "/dev/null" 2>&1; then \
-		npx --yes prettier --write "**/*.{md,json,jsonc,yml,yaml,html,css}" 2> "/dev/null" || true; \
+		MSYS_NO_PATHCONV=1 find . -path './.git' -prune -o -path './var' -prune -o -path './elpaca' -prune -o -type f \( -name '*.md' -o -name '*.json' -o -name '*.jsonc' -o -name '*.yml' -o -name '*.yaml' -o -name '*.html' -o -name '*.css' \) -exec npx --yes prettier --write {} + 2> "/dev/null" || true; \
 	fi
 
 indent:

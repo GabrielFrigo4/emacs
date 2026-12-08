@@ -177,8 +177,8 @@
   (let ((iface-file (expand-file-name
                      "etc/init/interface.el"
                      (expand-file-name ".." (file-name-directory (or load-file-name buffer-file-name
-                                                                    (locate-library "test-dashboard-ui")
-                                                                    default-directory))))))
+                                                                     (locate-library "test-dashboard-ui")
+                                                                     default-directory))))))
     (when (file-exists-p iface-file)
       (with-temp-buffer
         (insert-file-contents iface-file)

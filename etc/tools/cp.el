@@ -3,6 +3,9 @@
 ;; Module: Competitive Programming Runner & Contest Mode
 ;; ----------------------------------------------------------------
 
+(require 'cl-lib)
+(require 'subr-x)
+
 (autoload 'org-edit-special "org-src" nil t)
 (autoload 'org-edit-src-save "org-src" nil t)
 (autoload 'org-edit-src-exit "org-src" nil t)
@@ -19,10 +22,22 @@
 (declare-function org-link-set-parameters "ol" (type &rest parameters))
 (declare-function face-remap-add-relative "face-remap" (face &rest specs))
 (declare-function face-remap-remove-relative "face-remap" (cookie))
+(defvar vertico-sort-function)
+(defvar vertico-preselect)
 
 (defcustom contest/timeout-seconds 3.0
   "Maximum execution time in seconds per test case before TLE."
   :type 'number
+  :group 'tools)
+
+(defcustom contest/memory-limit-mb 256
+  "Maximum resident memory in MiB per test case before MLE (nil disables)."
+  :type '(choice (const :tag "Unlimited" nil) integer)
+  :group 'tools)
+
+(defcustom contest/stack-size-mb 256
+  "Stack size in MiB requested for compiled C/C++ binaries."
+  :type 'integer
   :group 'tools)
 
 (defcustom contest/default-language "python"
@@ -60,7 +75,7 @@
   '(("python"
      :aliases ("py" "python3")
      :ext ".py"
-     :bins ("python3" "python")
+     :bins ("python3" "python" "pypy3" "pypy")
      :mode runner
      :dbg-call-re "\\bdbg[ \t]*("
      :dbg-def-re "^[ \t]*def[ \t]+dbg\\b"
@@ -71,7 +86,7 @@
     ("cpp"
      :aliases ("c++" "cc" "cxx")
      :ext ".cpp"
-     :bins ("g++" "clang++")
+     :bins ("g++" "clang++" "c++" "CC")
      :mode compiled
      :flags ("-std=c++23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
      :debug-flags ("-std=c++23" "-g" "-O0" "-Wall" "-Wextra" "-DLOCAL")
@@ -85,7 +100,7 @@
     ("c"
      :aliases ()
      :ext ".c"
-     :bins ("gcc" "clang")
+     :bins ("gcc" "clang" "cc")
      :mode compiled
      :flags ("-std=c23" "-O2" "-Wall" "-Wextra" "-DLOCAL")
      :debug-flags ("-std=c23" "-g" "-O0" "-Wall" "-Wextra" "-DLOCAL")
@@ -124,8 +139,7 @@
      :aliases ("golang")
      :ext ".go"
      :bins ("go")
-     :mode runner
-     :runner-args ("run")
+     :mode compiled
      :dbg-call-re "\\bdbg[ \t]*("
      :dbg-def-re "^[ \t]*func[ \t]+dbg\\b"
      :dbg-noop-run "func dbg(_ ...any) {}"
@@ -135,14 +149,14 @@
     ("haskell"
      :aliases ("hs")
      :ext ".hs"
-     :bins ("runghc")
+     :bins ("runghc" "runhaskell" "ghc")
      :mode runner
      :debug-starter "import Debug.Trace (trace)"
      :starter "main :: IO ()\nmain = do\n    contents <- getContents\n    let _tokens = words contents\n    pure ()")
     ("javascript"
      :aliases ("js")
      :ext ".js"
-     :bins ("bun" "node")
+     :bins ("bun" "deno" "node")
      :mode runner
      :dbg-call-re "\\bdbg[ \t]*("
      :dbg-def-re "\\b\\(?:const\\|let\\|var\\|function\\)[ \t]+dbg\\b"
@@ -153,7 +167,7 @@
     ("typescript"
      :aliases ("ts")
      :ext ".ts"
-     :bins ("bun" "tsx")
+     :bins ("bun" "deno" "tsx" "ts-node" "node")
      :mode runner
      :dbg-call-re "\\bdbg[ \t]*("
      :dbg-def-re "\\b\\(?:const\\|let\\|var\\|function\\)[ \t]+dbg\\b"
@@ -215,18 +229,255 @@
           (push (cons key ok) cp--sanitizer-cache)
           ok)))))
 
+(defvar-local contest--toolchain-overrides nil
+  "Buffer-local alist mapping canonical language name to explicit binary path.")
+
+(defvar contest--language-history nil
+  "Minibuffer history for Contest unified language and toolchain selector.")
+
+(defun contest--candidate-bins (lang-spec)
+  "Return platform-safe binary candidate list for LANG-SPEC."
+  (let ((bins (plist-get (cdr lang-spec) :bins)))
+    (if (eq system-type 'windows-nt)
+        (seq-remove (lambda (b) (string= b "CC")) bins)
+      bins)))
+
 (defun cp--resolve-language-binary (lang-spec)
-  "Resolve first installed compiler or interpreter binary for LANG-SPEC."
+  "Resolve active compiler or interpreter binary for LANG-SPEC."
   (let* ((canon (car lang-spec))
+         (buf-override (cdr (assoc canon contest--toolchain-overrides)))
          (override (cond ((string= canon "cpp") cp/cpp-compiler)
                          ((string= canon "c") cp/c-compiler)
                          (t nil))))
-    (or override
-        (seq-some #'executable-find (plist-get (cdr lang-spec) :bins)))))
+    (or (and buf-override (or (executable-find buf-override)
+                              (and (file-executable-p buf-override) buf-override)))
+        override
+        (seq-some #'executable-find (contest--candidate-bins lang-spec)))))
 
-(defun cp--run-process-with-timeout (cmd args input-data &optional timeout-seconds)
-  "Execute CMD with ARGS feeding INPUT-DATA under TIMEOUT-SECONDS limit."
+(defun contest--active-toolchain-label (lang)
+  "Return short lowercase binary name for active toolchain of LANG, or nil."
+  (when-let* ((entry (assoc lang cp/org-languages-alist))
+              (bin (cp--resolve-language-binary entry)))
+    (contest--bin-basename bin)))
+
+(defun contest--resolve-all-binaries (lang-spec)
+  "Return deduplicated list of `(NAME . PATH)' for all installed bins of LANG-SPEC."
+  (let ((seen nil)
+        (found nil))
+    (dolist (cand (contest--candidate-bins lang-spec))
+      (when-let* ((path (executable-find cand)))
+        (let ((real (or (ignore-errors (file-truename path)) path)))
+          (unless (member real seen)
+            (push real seen)
+            (push (cons cand path) found)))))
+    (nreverse found)))
+
+(defun contest--language-toolchain-candidates ()
+  "Build ordered alist of `(LABEL . (LANG . BIN))' for unified F8 selector.
+Installed toolchains appear first, sorted lexicographically by language and
+by canonical `:bins' priority within each language; uninstalled languages
+appear at the bottom."
+  (let ((sorted-entries (sort (copy-sequence cp/org-languages-alist)
+                              (lambda (a b) (string< (car a) (car b)))))
+        (installed nil)
+        (missing nil))
+    (dolist (entry sorted-entries)
+      (let* ((lang (car entry))
+             (bins (contest--resolve-all-binaries entry)))
+        (if bins
+            (dolist (pair bins)
+              (push (cons (format "%s (%s)" lang (car pair))
+                          (cons lang (cdr pair)))
+                    installed))
+          (push (cons (format "%s (não encontrado)" lang)
+                      (cons lang nil))
+                missing))))
+    (append (nreverse installed) (nreverse missing))))
+
+(defun contest--read-language-and-toolchain (prompt &optional default-lang)
+  "Prompt with PROMPT for a unified `lang (toolchain)' pair, returning `(LANG . BIN)'."
+  (let* ((cands (contest--language-toolchain-candidates))
+         (labels (mapcar #'car cands))
+         (table (lambda (str pred action)
+                  (if (eq action 'metadata)
+                      '(metadata (display-sort-function . identity)
+                                 (cycle-sort-function . identity))
+                    (complete-with-action action labels str pred))))
+         (def-label (when default-lang
+                      (let ((tc (contest--active-toolchain-label default-lang)))
+                        (or (and tc (seq-find (lambda (l)
+                                                (string= l (format "%s (%s)" default-lang tc)))
+                                              labels))
+                            (seq-find (lambda (l)
+                                        (string-prefix-p (concat default-lang " ") l))
+                                      labels)))))
+         (prompt-str (format-prompt (string-trim-right prompt ":?[ 	]*") def-label))
+         (raw-choice (let ((vertico-sort-function nil)
+                           (vertico-preselect 'prompt)
+                           (history-add-new-input nil))
+                       (completing-read prompt-str table nil nil nil
+                                        'contest--language-history nil)))
+         (choice (if (string-empty-p (string-trim raw-choice))
+                     def-label
+                   raw-choice))
+         (hit (cdr (assoc choice cands))))
+    (unless hit
+      (user-error "Opção de linguagem/toolchain inválida: %s" choice))
+    hit))
+
+(defun contest--c-family-stack-flags (lang)
+  "Return platform linker flags reserving `contest/stack-size-mb' for C/C++ LANG."
+  (when (and (member lang '("c" "cpp"))
+             (integerp contest/stack-size-mb)
+             (> contest/stack-size-mb 0))
+    (let ((bytes (* contest/stack-size-mb 1024 1024)))
+      (cond
+       ((eq system-type 'windows-nt)
+        (list (format "-Wl,--stack,%d" bytes)))
+       ((eq system-type 'darwin)
+        (list (format "-Wl,-stack_size,0x%x" bytes)))
+       (t nil)))))
+
+(defun contest--bin-basename (bin)
+  "Return lowercase executable base name without extension for BIN."
+  (if (and (stringp bin) (not (string-empty-p bin)))
+      (downcase (file-name-base bin))
+    ""))
+
+(defun contest--effective-mode (lang spec bin)
+  "Return effective execution mode (`compiled' or `runner') for LANG, SPEC, BIN."
+  (cond
+   ((and (string= lang "haskell")
+         (string= (contest--bin-basename bin) "ghc"))
+    'compiled)
+   (t (plist-get spec :mode))))
+
+(defvar contest--cpp-bits-cache nil
+  "Cached alist mapping C++ compiler paths to non-nil when `<bits/stdc++.h>' exists.")
+
+(defun contest--cpp-bits-fallback-content ()
+  "Return exact GCC `bits/stdc++.h' and Clang `libc++' C++23 header intersection."
+  (concat
+   "#pragma once\n"
+   "#include <algorithm>\n#include <any>\n#include <array>\n#include <atomic>\n"
+   "#include <barrier>\n#include <bit>\n#include <bitset>\n#include <cassert>\n"
+   "#include <cctype>\n#include <cerrno>\n#include <cfenv>\n#include <cfloat>\n"
+   "#include <charconv>\n#include <chrono>\n#include <cinttypes>\n#include <climits>\n"
+   "#include <clocale>\n#include <cmath>\n#include <compare>\n#include <complex>\n"
+   "#include <concepts>\n#include <condition_variable>\n#include <csetjmp>\n#include <csignal>\n"
+   "#include <cstdarg>\n#include <cstddef>\n#include <cstdint>\n#include <cstdio>\n"
+   "#include <cstdlib>\n#include <cstring>\n#include <ctime>\n#include <cwchar>\n"
+   "#include <cwctype>\n#include <deque>\n#include <exception>\n#include <expected>\n"
+   "#include <filesystem>\n#include <forward_list>\n#include <fstream>\n"
+   "#include <functional>\n#include <future>\n#include <initializer_list>\n#include <iomanip>\n"
+   "#include <ios>\n#include <iosfwd>\n#include <iostream>\n#include <istream>\n"
+   "#include <iterator>\n#include <latch>\n#include <limits>\n#include <list>\n"
+   "#include <locale>\n#include <map>\n#include <memory>\n#include <mutex>\n"
+   "#include <new>\n#include <numbers>\n#include <numeric>\n#include <optional>\n"
+   "#include <ostream>\n#include <queue>\n#include <random>\n#include <ranges>\n"
+   "#include <ratio>\n#include <regex>\n#include <scoped_allocator>\n#include <semaphore>\n"
+   "#include <set>\n#include <shared_mutex>\n#include <source_location>\n#include <span>\n"
+   "#include <sstream>\n#include <stack>\n#include <stdexcept>\n#include <stop_token>\n"
+   "#include <streambuf>\n#include <string>\n#include <string_view>\n#include <syncstream>\n"
+   "#include <system_error>\n#include <thread>\n#include <tuple>\n#include <type_traits>\n"
+   "#include <typeindex>\n#include <typeinfo>\n#include <unordered_map>\n#include <unordered_set>\n"
+   "#include <utility>\n#include <valarray>\n#include <variant>\n#include <vector>\n"
+   "#include <version>\n"))
+
+(defun contest--cpp-has-bits-p (compiler)
+  "Return non-nil when COMPILER natively provides `<bits/stdc++.h>'."
+  (let ((cached (assoc compiler contest--cpp-bits-cache)))
+    (if cached
+        (cdr cached)
+      (let ((src (make-temp-file "cp-bits-" nil ".cpp"))
+            (ok nil))
+        (unwind-protect
+            (progn
+              (with-temp-file src (insert "#include <bits/stdc++.h>\nint main(){return 0;}\n"))
+              (setq ok (zerop (call-process compiler nil nil nil "-fsyntax-only" src))))
+          (ignore-errors (when (file-exists-p src) (delete-file src))))
+        (push (cons compiler ok) contest--cpp-bits-cache)
+        ok))))
+
+(defun contest--cpp-bits-include-flags (lang bin)
+  "Return `-I' fallback include flags when C++ LANG compiler BIN lacks `<bits/stdc++.h>'."
+  (when (and (string= lang "cpp")
+             bin
+             (not (contest--cpp-has-bits-p bin)))
+    (let* ((inc-dir (expand-file-name "contest-cpp-include" temporary-file-directory))
+           (bits-dir (expand-file-name "bits" inc-dir))
+           (header (expand-file-name "stdc++.h" bits-dir)))
+      (unless (file-directory-p bits-dir)
+        (make-directory bits-dir t))
+      (unless (file-exists-p header)
+        (let ((coding-system-for-write 'utf-8-unix))
+          (with-temp-file header
+            (insert (contest--cpp-bits-fallback-content)))))
+      (list (concat "-I" inc-dir)))))
+
+(defun contest--build-compile-args (lang spec bin src exe)
+  "Return compiler argument list for LANG using SPEC, BIN, SRC, and EXE."
+  (cond
+   ((string= lang "go")
+    (list "build" "-o" exe src))
+   ((and (string= lang "haskell")
+         (string= (contest--bin-basename bin) "ghc"))
+    (list "-O2" "-o" exe src))
+   (t
+    (append (plist-get spec :flags)
+            (contest--cpp-bits-include-flags lang bin)
+            (contest--c-family-stack-flags lang)
+            (when (cp--sanitizer-supported-p bin lang)
+              (plist-get spec :unix-flags))
+            (list src "-o" exe)))))
+
+(defun contest--build-runner-args (lang spec bin src)
+  "Return interpreter argument list for LANG using SPEC, BIN, and SRC."
+  (let ((base (contest--bin-basename bin)))
+    (cond
+     ((string= base "deno")
+      (list "run" "--allow-all" src))
+     ((and (string= lang "typescript")
+           (string= base "node"))
+      (list "--no-warnings" "--experimental-strip-types" src))
+     (t
+      (append (plist-get spec :runner-args) (list src))))))
+
+(defun contest--process-rss-kb (pid)
+  "Return resident set size in KiB for PID, or nil when unavailable."
+  (when (and (integerp pid) (> pid 0))
+    (let ((proc-status (format "/proc/%d/status" pid)))
+      (cond
+       ((file-readable-p proc-status)
+        (ignore-errors
+          (with-temp-buffer
+            (insert-file-contents proc-status)
+            (when (re-search-forward "^VmRSS:[ \t]+\\([0-9]+\\)[ \t]+kB" nil t)
+              (string-to-number (match-string 1))))))
+       ((and (not (eq system-type 'windows-nt))
+             (executable-find "ps"))
+        (ignore-errors
+          (with-temp-buffer
+            (when (zerop (call-process "ps" nil t nil "-o" "rss=" "-p" (number-to-string pid)))
+              (let ((s (string-trim (buffer-string))))
+                (when (string-match-p "\\`[0-9]+\\'" s)
+                  (string-to-number s)))))))
+       (t nil)))))
+
+(defun contest--stderr-oom-p (stderr-str)
+  "Return non-nil when STDERR-STR indicates an out-of-memory failure."
+  (and (stringp stderr-str)
+       (let ((case-fold-search t))
+         (string-match-p
+          "std::bad_alloc\\|MemoryError\\|OutOfMemoryError\\|cannot allocate memory\\|out of memory\\|allocation of .* failed"
+          stderr-str))))
+
+(defun cp--run-process-with-timeout (cmd args input-data &optional timeout-seconds memory-limit-mb)
+  "Execute CMD with ARGS feeding INPUT-DATA under TIMEOUT-SECONDS and MEMORY-LIMIT-MB."
   (let* ((timeout (or timeout-seconds contest/timeout-seconds 3.0))
+         (mem-mb (if (numberp memory-limit-mb) memory-limit-mb contest/memory-limit-mb))
+         (mem-limit-kb (when (and (numberp mem-mb) (> mem-mb 0))
+                         (* mem-mb 1024)))
          (coding-system-for-read 'utf-8)
          (coding-system-for-write 'utf-8-unix)
          (process-environment (append '("PYTHONUTF8=1"
@@ -241,6 +492,8 @@
          (err-buf (generate-new-buffer " *contest-runner-err*"))
          (t0 (float-time))
          (timed-out nil)
+         (memory-exceeded nil)
+         (peak-rss-kb 0)
          (exit-code 0)
          (elapsed-ms 0.0)
          (err-proc nil)
@@ -267,16 +520,25 @@
               (process-send-eof proc)))
           (while (and proc
                       (process-live-p proc)
+                      (not memory-exceeded)
                       (< (- (float-time) t0) timeout))
             (accept-process-output proc 0.02)
             (when (and err-proc (process-live-p err-proc))
-              (accept-process-output err-proc 0.005)))
+              (accept-process-output err-proc 0.005))
+            (when (and mem-limit-kb (process-live-p proc))
+              (when-let* ((rss (contest--process-rss-kb (process-id proc))))
+                (when (> rss peak-rss-kb)
+                  (setq peak-rss-kb rss))
+                (when (> rss mem-limit-kb)
+                  (setq memory-exceeded t)
+                  (ignore-errors (delete-process proc))
+                  (accept-process-output nil 0.02)))))
           (setq elapsed-ms (* 1000.0 (- (float-time) t0)))
-          (when (and proc (process-live-p proc))
+          (when (and proc (not memory-exceeded) (process-live-p proc))
             (setq timed-out t)
             (ignore-errors (delete-process proc))
             (accept-process-output nil 0.02))
-          (when (and proc (not timed-out))
+          (when (and proc (not timed-out) (not memory-exceeded))
             (accept-process-output proc 0.005)
             (setq exit-code (process-exit-status proc))
             (let ((err-deadline (+ (float-time) 0.05)))
@@ -284,11 +546,19 @@
                           (process-live-p err-proc)
                           (< (float-time) err-deadline))
                 (accept-process-output err-proc 0.005))))
-          (list :timed-out timed-out
-                :exit-code (if timed-out -1 exit-code)
-                :elapsed-ms elapsed-ms
-                :output (with-current-buffer out-buf (buffer-string))
-                :stderr (with-current-buffer err-buf (buffer-string))))
+          (let ((stderr-str (with-current-buffer err-buf (buffer-string))))
+            (when (and (not timed-out)
+                       (not memory-exceeded)
+                       (not (zerop exit-code))
+                       (contest--stderr-oom-p stderr-str))
+              (setq memory-exceeded t))
+            (list :timed-out timed-out
+                  :memory-exceeded memory-exceeded
+                  :peak-rss-kb peak-rss-kb
+                  :exit-code (if (or timed-out memory-exceeded) -1 exit-code)
+                  :elapsed-ms elapsed-ms
+                  :output (with-current-buffer out-buf (buffer-string))
+                  :stderr stderr-str)))
       (when (and proc (process-live-p proc))
         (ignore-errors (delete-process proc)))
       (when (and err-proc (process-live-p err-proc))
@@ -423,7 +693,7 @@
                :box (:line-width (-1 . -1) :color "#7a2e38")
                :weight bold))
     (t (:foreground "red" :weight bold)))
-  "Face for WA/CE/RE status badge in Contest buffers."
+  "Face for WA/CE/RTE status badge in Contest buffers."
   :group 'tools)
 
 (defface cp/org-divider-face
@@ -436,6 +706,15 @@
 (defvar-local cp/org--last-status nil
   "Plist storing the latest `cp/org-run' result for the current buffer.")
 
+(defvar contest--run-seq 0
+  "Monotonic sequence counter identifying active async Contest runs.")
+
+(defvar-local contest--active-run nil
+  "Active asynchronous Contest execution state plist, or nil.")
+
+(defvar contest/sync-execution nil
+  "When non-nil, wait for asynchronous Contest runs before returning.")
+
 (defvar-local cp/org--ui-overlays nil
   "List of virtual toolbar overlays active in the current Org CP buffer.")
 
@@ -444,6 +723,22 @@
 
 (defvar-local cp/org--saved-header-line-p nil
   "Non-nil when `cp/org--saved-header-line' captured a buffer-local value.")
+
+(defconst contest--output-heading-re
+  "^\\*[ \t]+Sa[ií]da\\(?:[ \t]+Obtida\\)?[ \t]*$"
+  "Regexp matching the Contest output heading without matching `* Saída Esperada'.")
+
+(defconst contest--cases-heading-re
+  "^\\*[ \t]+Casos\\(?:[ \t]+de[ \t]+Teste\\)?\\b"
+  "Regexp matching the Contest test cases heading.")
+
+(defconst contest--worst-case-status
+  '(:status ac :elapsed-ms 99.9)
+  "Reference status plist for single-case responsive toolbar breakpoints.")
+
+(defconst contest--worst-case-multi-status
+  '(:status ac :elapsed-ms 99.9 :passed 9 :total 9)
+  "Reference status plist for multi-case responsive toolbar breakpoints.")
 
 (defvar-local contest--ui-revision 0
   "Monotonic revision counter invalidating responsive header-line cache.")
@@ -494,62 +789,108 @@
                (buffer-substring-no-properties beg (match-beginning 0))
                "\n"))))))))
 
-(defun cp--org-extract-test-cases ()
-  "Extract paired `case-N-in/out' or legacy `input*/expected*' blocks."
+(defun contest--extract-subtree-cases ()
+  "Extract `** Caso N' subtrees under `* Casos' using positional example blocks."
   (save-excursion
-    (goto-char (point-min))
     (let ((case-fold-search t)
-          (name-re "^[ \t]*#\\+NAME:[ \t]*\\(?:case[-_]?\\([A-Za-z0-9]+\\)[-_]in\\|input\\([-_]?[A-Za-z0-9]+\\)?\\)[ \t]*$")
           (cases nil))
-      (while (re-search-forward name-re nil t)
-        (let* ((name-pos (match-beginning 0))
-               (paired-id (match-string 1))
-               (suffix (or (match-string 2) ""))
-               (raw-id (or paired-id
-                           (replace-regexp-in-string "\\`[-_]+" "" suffix)))
-               (clean-id (if (string-empty-p raw-id) "1" raw-id))
-               (heading-pos
-                (save-excursion
-                  (goto-char name-pos)
-                  (let ((bound (save-excursion (forward-line -2) (line-beginning-position))))
-                    (when (re-search-backward
-                           (format "^\\*+[ \t]+Caso[ \t]+%s\\b.*$" (regexp-quote clean-id))
-                           bound t)
-                      (match-beginning 0))))))
-          (forward-line 1)
-          (when (looking-at "^[ \t]*#\\+begin_\\(example\\|src\\)\\(?:[ \t].*\\)?$")
-            (let ((end-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote (match-string 1))))
-                  (beg (progn (forward-line 1) (point))))
-              (when (re-search-forward end-re nil t)
-                (let* ((input-str (string-trim-right
-                                   (buffer-substring-no-properties beg (match-beginning 0))
-                                   "\n"))
-                       (exp-str
-                        (cond
-                         (paired-id
-                          (or (cp--org-extract-named-block (concat "case-" clean-id "-out"))
-                              (cp--org-extract-named-block (concat "case_" clean-id "_out"))
-                              (cp--org-extract-named-block (concat "expected-" clean-id))
-                              (cp--org-extract-named-block (concat "expected_" clean-id))))
-                         ((string-empty-p suffix)
-                          (or (cp--org-extract-named-block "expected")
-                              (cp--org-extract-named-block "expected-1")
-                              (cp--org-extract-named-block "expected_1")))
-                         (t
-                          (or (cp--org-extract-named-block (concat "expected" suffix))
-                              (cp--org-extract-named-block (concat "expected-" clean-id))
-                              (cp--org-extract-named-block (concat "expected_" clean-id))
-                              (cp--org-extract-named-block (concat "expected" clean-id)))))))
-                  (push (list :id (if (string-empty-p clean-id) "default" clean-id)
-                              :name (if paired-id
-                                        (concat "case-" clean-id "-in")
-                                      (concat "input" suffix))
-                              :pos name-pos
-                              :heading-pos (or heading-pos name-pos)
-                              :input input-str
-                              :expected exp-str)
-                        cases)))))))
+      (goto-char (point-min))
+      (when (re-search-forward contest--cases-heading-re nil t)
+        (let ((sec-beg (min (point-max) (1+ (line-end-position))))
+              (sec-end (if (re-search-forward "^\\*[ \t]+" nil t)
+                           (match-beginning 0)
+                         (point-max))))
+          (goto-char sec-beg)
+          (while (re-search-forward "^\\*\\*+[ \t]+Caso[ \t]+\\([A-Za-z0-9]+\\)\\b.*$" sec-end t)
+            (let* ((heading-pos (match-beginning 0))
+                   (case-id (match-string 1))
+                   (sub-beg (min sec-end (1+ (line-end-position))))
+                   (sub-end (save-excursion
+                              (goto-char sub-beg)
+                              (if (re-search-forward "^\\*\\{1,2\\}[ \t]+" sec-end t)
+                                  (match-beginning 0)
+                                sec-end)))
+                   (blocks nil))
+              (save-excursion
+                (goto-char sub-beg)
+                (while (re-search-forward "^[ \t]*#\\+begin_\\(example\\|src\\)\\(?:[ \t].*\\)?$" sub-end t)
+                  (let* ((block-type (match-string 1))
+                         (end-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote block-type)))
+                         (body-beg (progn (forward-line 1) (point))))
+                    (when (re-search-forward end-re sub-end t)
+                      (push (string-trim-right
+                             (buffer-substring-no-properties body-beg (match-beginning 0))
+                             "\n")
+                            blocks)))))
+              (setq blocks (nreverse blocks))
+              (when blocks
+                (push (list :id case-id
+                            :name (concat "case-" case-id "-in")
+                            :pos heading-pos
+                            :heading-pos heading-pos
+                            :input (nth 0 blocks)
+                            :expected (nth 1 blocks))
+                      cases))
+              (goto-char sub-end)))))
       (nreverse cases))))
+
+(defun cp--org-extract-test-cases ()
+  "Extract `** Caso N' subtrees or legacy `case-N-in/out' and `input*/expected*' blocks."
+  (or (contest--extract-subtree-cases)
+      (save-excursion
+        (goto-char (point-min))
+        (let ((case-fold-search t)
+              (name-re "^[ \t]*#\\+NAME:[ \t]*\\(?:case[-_]?\\([A-Za-z0-9]+\\)[-_]in\\|input\\([-_]?[A-Za-z0-9]+\\)?\\)[ \t]*$")
+              (cases nil))
+          (while (re-search-forward name-re nil t)
+            (let* ((name-pos (match-beginning 0))
+                   (paired-id (match-string 1))
+                   (suffix (or (match-string 2) ""))
+                   (raw-id (or paired-id
+                               (replace-regexp-in-string "\\`[-_]+" "" suffix)))
+                   (clean-id (if (string-empty-p raw-id) "1" raw-id))
+                   (heading-pos
+                    (save-excursion
+                      (goto-char name-pos)
+                      (let ((bound (save-excursion (forward-line -2) (line-beginning-position))))
+                        (when (re-search-backward
+                               (format "^\\*+[ \t]+Caso[ \t]+%s\\b.*$" (regexp-quote clean-id))
+                               bound t)
+                          (match-beginning 0))))))
+              (forward-line 1)
+              (when (looking-at "^[ \t]*#\\+begin_\\(example\\|src\\)\\(?:[ \t].*\\)?$")
+                (let ((end-re (format "^[ \t]*#\\+end_%s[ \t]*$" (regexp-quote (match-string 1))))
+                      (beg (progn (forward-line 1) (point))))
+                  (when (re-search-forward end-re nil t)
+                    (let* ((input-str (string-trim-right
+                                       (buffer-substring-no-properties beg (match-beginning 0))
+                                       "\n"))
+                           (exp-str
+                            (cond
+                             (paired-id
+                              (or (cp--org-extract-named-block (concat "case-" clean-id "-out"))
+                                  (cp--org-extract-named-block (concat "case_" clean-id "_out"))
+                                  (cp--org-extract-named-block (concat "expected-" clean-id))
+                                  (cp--org-extract-named-block (concat "expected_" clean-id))))
+                             ((string-empty-p suffix)
+                              (or (cp--org-extract-named-block "expected")
+                                  (cp--org-extract-named-block "expected-1")
+                                  (cp--org-extract-named-block "expected_1")))
+                             (t
+                              (or (cp--org-extract-named-block (concat "expected" suffix))
+                                  (cp--org-extract-named-block (concat "expected-" clean-id))
+                                  (cp--org-extract-named-block (concat "expected_" clean-id))
+                                  (cp--org-extract-named-block (concat "expected" clean-id)))))))
+                      (push (list :id (if (string-empty-p clean-id) "default" clean-id)
+                                  :name (if paired-id
+                                            (concat "case-" clean-id "-in")
+                                          (concat "input" suffix))
+                                  :pos name-pos
+                                  :heading-pos (or heading-pos name-pos)
+                                  :input input-str
+                                  :expected exp-str)
+                            cases)))))))
+          (nreverse cases)))))
 
 (defun cp--org-extract-solutions ()
   "Extract ordered list of solution `#+begin_src' blocks in current buffer."
@@ -574,19 +915,29 @@
                           (downcase raw-lang)))
                (name nil)
                (name-pos nil)
+               (heading-pos nil)
+               (heading-id nil)
                (code-beg (progn (forward-line 1) (point))))
           (save-excursion
             (goto-char begin-pos)
             (when (zerop (forward-line -1))
               (when (looking-at "^[ \t]*#\\+NAME:[ \t]*\\([^ \t\n]+\\)[ \t]*$")
                 (setq name (match-string 1)
-                      name-pos (match-beginning 0)))))
+                      name-pos (match-beginning 0))))
+            (goto-char (or name-pos begin-pos))
+            (skip-chars-backward " \t\n")
+            (beginning-of-line)
+            (when (and (>= (point) sec-beg)
+                       (looking-at "^\\*\\*+[ \t]+Solu[cç][aã]o[ \t]+\\([A-Za-z0-9]+\\)\\b.*$"))
+              (setq heading-pos (match-beginning 0)
+                    heading-id (match-string 1))))
           (when (re-search-forward "^[ \t]*#\\+end_src[ \t]*$" sec-end t)
             (setq idx (1+ idx))
             (let* ((end-pos (match-end 0))
                    (code-end (match-beginning 0))
-                   (raw-id (when name
-                             (replace-regexp-in-string "\\`sol[-_]?" "" name t)))
+                   (raw-id (or heading-id
+                               (when name
+                                 (replace-regexp-in-string "\\`sol[-_]?" "" name t))))
                    (id (if (and raw-id (not (string-empty-p raw-id)))
                            raw-id
                          (number-to-string idx))))
@@ -596,6 +947,7 @@
                           :raw-lang raw-lang
                           :name name
                           :name-pos name-pos
+                          :heading-pos heading-pos
                           :begin-pos begin-pos
                           :code-beg code-beg
                           :code-end code-end
@@ -753,22 +1105,23 @@ Returns (RESULT-CODE . INJECTED-P)."
     diff))
 
 (defun cp--org-update-output-section (status elapsed-ms actual expected &optional body-override stderr-str)
-  "Update or insert `* Saída Obtida' in current Contest buffer cleanly.
+  "Update or insert `* Saída' in current Contest buffer cleanly.
 Records judge STATUS, ELAPSED-MS duration, ACTUAL output, EXPECTED diff,
 BODY-OVERRIDE, or STDERR-STR debug stream."
   (let* ((label (pcase status
                   ('ac "AC (Accepted)")
                   ('wa "WA (Wrong Answer)")
                   ('ce "CE (Compile Error)")
-                  ('re "RE (Runtime Error)")
+                  ('rte "RTE (Runtime Error)")
                   ('tle "TLE (Time Limit Exceeded)")
+                  ('mle "MLE (Memory Limit Exceeded)")
                   (_ "OK (Executed)")))
          (trimmed-err (string-trim-right (or stderr-str "") "\n"))
          (wa-diff (when (eq status 'wa)
                     (cp--org-wa-diff-summary actual expected)))
          (body (or body-override
                    (concat
-                    (format "* Saída Obtida\nStatus: %s | Tempo: %.2f ms\n\n" label elapsed-ms)
+                    (format "* Saída\nStatus: %s | Tempo: %.2f ms\n\n" label elapsed-ms)
                     "#+begin_example\n"
                     (string-trim-right (or actual "") "\n")
                     "\n#+end_example\n"
@@ -785,7 +1138,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                       "")))))
     (save-excursion
       (goto-char (point-min))
-      (if (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b.*$" nil t)
+      (if (let ((case-fold-search t))
+            (re-search-forward contest--output-heading-re nil t))
           (let ((start (match-beginning 0))
                 (end (if (re-search-forward "^\\*[ \t]+" nil t)
                          (match-beginning 0)
@@ -804,41 +1158,46 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
         (with-selected-window win
           (goto-char (point-min))
           (when (let ((case-fold-search t))
-                  (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b" nil t))
+                  (re-search-forward contest--output-heading-re nil t))
             (beginning-of-line)
             (recenter 0)))))))
 
-(defun cp--org-format-multi-case-body (status passed total total-ms results)
-  "Format `* Saída Obtida' body for multi-case run with RESULTS."
+(defun cp--org-format-multi-case-body (status passed total total-ms results &optional sol-label)
+  "Format `* Saída' body for multi-case run with RESULTS and optional SOL-LABEL."
   (let* ((head-label (pcase status
                        ('ac (format "AC (Accepted %d/%d)" passed total))
                        ('wa (format "WA (Wrong Answer %d/%d)" passed total))
                        ('ce "CE (Compile Error)")
-                       ('re (format "RE (Runtime Error %d/%d)" passed total))
+                       ('rte (format "RTE (Runtime Error %d/%d)" passed total))
                        ('tle (format "TLE (Time Limit Exceeded %d/%d)" passed total))
+                       ('mle (format "MLE (Memory Limit Exceeded %d/%d)" passed total))
                        (_ (format "OK (%d/%d)" passed total))))
-         (chunks (list (format "* Saída Obtida\nStatus: %s | Tempo: %.2f ms\n\n"
-                               head-label total-ms))))
+         (header (format "* Saída\n%sStatus: %s | Tempo: %.2f ms\n\n"
+                         (if sol-label (concat sol-label " | ") "")
+                         head-label total-ms))
+         (case-blocks nil))
     (dolist (res results)
-      (let ((id (plist-get res :id))
-            (st (plist-get res :status))
-            (ms (plist-get res :elapsed-ms))
-            (act (string-trim-right (or (plist-get res :actual) "") "\n"))
-            (err-s (string-trim-right (or (plist-get res :stderr) "") "\n"))
-            (exp (plist-get res :expected)))
-        (push (format "** Caso %s: %s (%.2f ms)\n#+begin_example\n%s\n#+end_example\n"
-                      id (upcase (symbol-name st)) ms act)
-              chunks)
-        (when (and (eq st 'wa) exp)
-          (push (format "Esperado:\n#+begin_example\n%s\n#+end_example\n"
-                        (string-trim-right exp "\n"))
-                chunks)
-          (when-let* ((wa-diff (cp--org-wa-diff-summary act exp)))
-            (push (format "Diff: %s\n" wa-diff) chunks)))
-        (unless (string-empty-p err-s)
-          (push (format "Debug (stderr):\n#+begin_example\n%s\n#+end_example\n" err-s)
-                chunks))))
-    (apply #'concat (nreverse chunks))))
+      (let* ((id (plist-get res :id))
+             (st (plist-get res :status))
+             (ms (plist-get res :elapsed-ms))
+             (act (string-trim-right (or (plist-get res :actual) "") "\n"))
+             (err-s (string-trim-right (or (plist-get res :stderr) "") "\n"))
+             (exp (plist-get res :expected))
+             (wa-diff (when (and (eq st 'wa) exp)
+                        (cp--org-wa-diff-summary act exp))))
+        (push (concat
+               (format "** Caso %s: %s (%.2f ms)\n#+begin_example\n%s\n#+end_example\n"
+                       id (upcase (symbol-name st)) ms act)
+               (if (and (eq st 'wa) exp)
+                   (concat (format "\nEsperado:\n#+begin_example\n%s\n#+end_example\n"
+                                   (string-trim-right exp "\n"))
+                           (if wa-diff (format "\nDiff: %s\n" wa-diff) ""))
+                 "")
+               (if (not (string-empty-p err-s))
+                   (format "\nDebug (stderr):\n#+begin_example\n%s\n#+end_example\n" err-s)
+                 ""))
+              case-blocks)))
+    (concat header (mapconcat #'identity (nreverse case-blocks) "\n"))))
 
 (defun cp/org-ui-clear-overlays ()
   "Remove all virtual toolbar overlays from current buffer."
@@ -855,39 +1214,55 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
 
 (defun cp/org--icon (fn name face raw-tty fallback)
   "Render Nerd Icon via FN for NAME and FACE unless RAW-TTY; else FALLBACK."
-  (if (and (not raw-tty) (display-graphic-p) (fboundp fn))
-      (let* ((nerd-icons-scale-factor 1.0)
-             (glyph (funcall fn name :v-adjust -0.02))
-             (icon-family (or (bound-and-true-p nerd-icons-font-family)
-                              (and (fboundp 'interface/resolve-nerd-icons-font)
-                                   (interface/resolve-nerd-icons-font))
-                              "Symbols Nerd Font"))
-             (merged (list :inherit face
-                           :family icon-family
-                           :height 1.05
-                           :weight 'normal)))
-        (propertize glyph 'face merged 'font-lock-face merged))
-    (propertize fallback 'face face)))
+  (let ((glyph (when (and (not raw-tty) (display-graphic-p) (fboundp fn))
+                 (let ((nerd-icons-scale-factor 1.0))
+                   (ignore-errors (funcall fn name :v-adjust -0.02))))))
+    (if (and (stringp glyph) (not (string-empty-p glyph)))
+        (let* ((icon-family (or (bound-and-true-p nerd-icons-font-family)
+                                (and (fboundp 'interface/resolve-nerd-icons-font)
+                                     (interface/resolve-nerd-icons-font))
+                                "Symbols Nerd Font"))
+               (merged (list :inherit face
+                             :family icon-family
+                             :height 1.05
+                             :weight 'normal)))
+          (propertize glyph 'face merged 'font-lock-face merged))
+      (propertize fallback 'face face))))
 
-(defun cp/org--make-chip (icon text help action &optional face)
-  "Build clickable propertized toolbar chip ICON + TEXT with HELP, ACTION, and FACE."
+(defun cp/org--make-chip (icon text help action &optional face secondary-action)
+  "Build clickable propertized toolbar chip ICON + TEXT with HELP, ACTION, and FACE.
+When SECONDARY-ACTION is non-nil, bind right-click (`mouse-3') to invoke it."
   (let* ((chip-face (or face 'cp/org-button-face))
          (map (make-sparse-keymap))
          (has-icon (and (stringp icon) (not (string-empty-p icon))))
          (has-text (and (stringp text) (not (string-empty-p text))))
-         (invoke (lambda ()
-                   (if (commandp action)
-                       (call-interactively action)
-                     (funcall action))))
+         (invoke-target (lambda (target prefix)
+                          (let ((current-prefix-arg prefix))
+                            (if (commandp target)
+                                (call-interactively target)
+                              (funcall target)))))
+         (down-invoker (lambda (_event)
+                         (interactive "e")
+                         (setq prefix-arg current-prefix-arg)))
          (mouse-invoker (lambda (event)
                           (interactive "e")
-                          (when-let* ((win (posn-window (event-start event))))
-                            (when (window-live-p win)
-                              (select-window win)))
-                          (funcall invoke)))
+                          (let ((prefix current-prefix-arg))
+                            (when-let* ((win (posn-window (event-start event))))
+                              (when (window-live-p win)
+                                (select-window win)))
+                            (funcall invoke-target action prefix))))
+         (right-invoker (when secondary-action
+                          (lambda (event)
+                            (interactive "e")
+                            (when-let* ((win (posn-window (event-start event))))
+                              (when (window-live-p win)
+                                (select-window win)))
+                            (funcall invoke-target
+                                     secondary-action
+                                     (when (eq secondary-action action) '(4))))))
          (kbd-invoker (lambda ()
                         (interactive)
-                        (funcall invoke)))
+                        (funcall invoke-target action current-prefix-arg)))
          (chip (concat
                 (propertize " " 'face chip-face)
                 (if has-icon icon "")
@@ -897,8 +1272,15 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                 (if has-text
                     (propertize (concat text " ") 'face chip-face)
                   (propertize " " 'face chip-face)))))
+    (define-key map [down-mouse-1] down-invoker)
+    (define-key map [header-line down-mouse-1] down-invoker)
     (define-key map [mouse-1] mouse-invoker)
     (define-key map [header-line mouse-1] mouse-invoker)
+    (when right-invoker
+      (define-key map [down-mouse-3] #'ignore)
+      (define-key map [header-line down-mouse-3] #'ignore)
+      (define-key map [mouse-3] right-invoker)
+      (define-key map [header-line mouse-3] right-invoker))
     (define-key map (kbd "RET") kbd-invoker)
     (define-key map (kbd "<return>") kbd-invoker)
     (add-text-properties 0 (length chip)
@@ -926,32 +1308,48 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                    text
                    help
                    #'contest-run
-                   face))))
+                   face
+                   #'contest-toggle-split))))
     (cond
+     ((eq st 'running)
+      (cp/org--make-chip
+       (cp/org--icon #'nerd-icons-codicon "nf-cod-sync" 'cp/org-status-warn-face raw-tty "...")
+       (if compact-p "..." "Running...")
+       "[C-c C-p x] Executando em segundo plano — clique para cancelar (clique direito: dividir saída)"
+       #'contest-cancel-run
+       'cp/org-status-warn-face
+       #'contest-toggle-split))
      ((null st)
       (funcall badge 'cp/org-button-face #'nerd-icons-codicon "nf-cod-circle" "*"
-               "Idle"
-               "[F2] Status — nenhuma execução registrada"))
+               "--"
+               "[F2] Status — nenhuma execução registrada (clique direito: dividir saída)"))
      ((memq st '(ac ok))
       (funcall badge 'cp/org-status-ac-face #'nerd-icons-codicon "nf-cod-pass_filled" "OK"
                (if compact-p
                    (upcase (symbol-name st))
                  (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))
-               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar"
+               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar (clique direito: dividir saída)"
                        (upcase (symbol-name st)) count-str ms)))
      ((eq st 'tle)
-      (funcall badge 'cp/org-status-warn-face #'nerd-icons-codicon "nf-cod-clock" "TLE"
+      (funcall badge 'cp/org-status-warn-face #'nerd-icons-codicon "nf-cod-watch" "TLE"
                (if compact-p
                    "TLE"
                  (format "TLE%s %.1fms" count-str ms))
-               (format "[F2] Tempo limite excedido%s em %.1fms — clique para reexecutar"
+               (format "[F2] Tempo limite excedido%s em %.1fms — clique para reexecutar (clique direito: dividir saída)"
                        count-str ms)))
+     ((eq st 'mle)
+      (funcall badge 'cp/org-status-warn-face #'nerd-icons-codicon "nf-cod-warning" "MLE"
+               (if compact-p
+                   "MLE"
+                 (format "MLE%s %.1fms" count-str ms))
+               (format "[F2] Limite de memória excedido%s (%s MiB) — clique para reexecutar (clique direito: dividir saída)"
+                       count-str (or contest/memory-limit-mb "?")))) 
      (t
       (funcall badge 'cp/org-status-err-face #'nerd-icons-codicon "nf-cod-error" "ERR"
                (if compact-p
                    (upcase (symbol-name st))
                  (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))
-               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar"
+               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar (clique direito: dividir saída)"
                        (upcase (symbol-name st)) count-str ms))))))
 
 (defun contest--timer-current-seconds ()
@@ -1030,15 +1428,78 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
     ("rust" "rs")
     (_ lang)))
 
-(defun cp/org--toolbar-string (&optional tier)
-  "Render responsive Contest top header-line toolbar for TIER."
-  (let* ((tier (pcase tier ('compact 'compact) ('icons 'icons) (_ 'wide)))
-         (wide-p (eq tier 'wide))
+(defun contest--buffer-title ()
+  "Return Org `#+TITLE:' of current Contest buffer, or nil when generic."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((case-fold-search t))
+      (when (re-search-forward "^#\\+TITLE:[ \t]*\\(.+\\)$" (min (point-max) 512) t)
+        (let ((title (string-trim (match-string-no-properties 1))))
+          (unless (or (string-empty-p title) (string= title "Problema"))
+            title))))))
+
+(defun contest--center-context-meta (&optional raw-tty)
+  "Return subtle metadata string (title, iconized case/solution counts) for ultra center zone."
+  (let* ((title (contest--buffer-title))
+         (case-count (length (cp--org-extract-test-cases)))
+         (sol-count (length (cp--org-extract-solutions)))
+         (case-icon (cp/org--icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-divider-face raw-tty "C:"))
+         (sol-icon (cp/org--icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-divider-face raw-tty "S:"))
+         (sep (propertize " · " 'face 'cp/org-divider-face))
+         (parts nil))
+    (when title
+      (push (propertize (if (> (length title) 22)
+                            (concat (substring title 0 21) "…")
+                          title)
+                        'face 'cp/org-divider-face)
+            parts))
+    (when (> case-count 0)
+      (push (concat case-icon
+                    (propertize (format " %d %s" case-count (if (= case-count 1) "caso" "casos"))
+                                'face 'cp/org-divider-face))
+            parts))
+    (when (> sol-count 0)
+      (push (concat sol-icon
+                    (propertize (format " %d %s" sol-count (if (= sol-count 1) "sol" "sols"))
+                                'face 'cp/org-divider-face))
+            parts))
+    (when parts
+      (concat (propertize "  ·  " 'face 'cp/org-divider-face)
+              (mapconcat #'identity (nreverse parts) sep)))))
+
+(defun contest--center-compact-counts (&optional raw-tty)
+  "Return compact iconized case/solution counters for non-ultra tiers when space allows."
+  (let* ((case-count (length (cp--org-extract-test-cases)))
+         (sol-count (length (cp--org-extract-solutions)))
+         (case-icon (cp/org--icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-divider-face raw-tty "C"))
+         (sol-icon (cp/org--icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-divider-face raw-tty "S"))
+         (parts nil))
+    (when (> case-count 0)
+      (push (concat case-icon (propertize (format " %d" case-count) 'face 'cp/org-divider-face))
+            parts))
+    (when (> sol-count 0)
+      (push (concat sol-icon (propertize (format " %d" sol-count) 'face 'cp/org-divider-face))
+            parts))
+    (when parts
+      (concat (propertize "  " 'face 'cp/org-divider-face)
+              (mapconcat #'identity (nreverse parts)
+                         (propertize "  " 'face 'cp/org-divider-face))))))
+
+(defun contest--toolbar-zones (&optional tier)
+  "Return plist (:left :center :right :sep) for Contest toolbar at TIER."
+  (let* ((tier (pcase tier ('ultra 'ultra) ('compact 'compact) ('icons 'icons) (_ 'wide)))
+         (wide-p (memq tier '(ultra wide)))
+         (ultra-p (eq tier 'ultra))
          (narrow-p (eq tier 'icons))
          (raw-tty (cp/org--raw-tty-p))
          (sol (cp--org-extract-solution))
          (lang (or (car sol) "none"))
-         (lang-label (if wide-p lang (contest--short-lang lang)))
+         (tc-label (contest--active-toolchain-label lang))
+         (lang-label (cond
+                      ((and ultra-p tc-label (not (string= tc-label lang)))
+                       (format "%s (%s)" lang tc-label))
+                      (wide-p lang)
+                      (t (contest--short-lang lang))))
          (sp " ")
          (sep (cond (raw-tty " | ")
                     (wide-p (concat "  " (propertize "│" 'face 'cp/org-divider-face) "  "))
@@ -1051,59 +1512,150 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                     (if contest--timer-running 'cp/org-button-run-face 'cp/org-button-face)
                     "T")
            (unless narrow-p (contest--timer-formatted))
-           "[C-c C-p t] Cronômetro — pausar/retomar (C-u: zerar)"
+           "[C-c C-p t] Cronômetro — pausar/retomar (clique direito: zerar)"
            #'contest-timer-toggle
-           (if contest--timer-running 'cp/org-button-run-face 'cp/org-button-face)))
+           (if contest--timer-running 'cp/org-button-run-face 'cp/org-button-face)
+           #'contest-timer-reset))
          (run-group
           (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
             (unless narrow-p "Run")
-            "[F2] Executar solução — modo limpo (juiz)"
+            "[F2] Executar solução — modo limpo (clique direito: todas as soluções)"
             #'contest-run
-            'cp/org-button-run-face)
+            'cp/org-button-run-face
+            #'contest-run-all)
            sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face "T")
             (unless narrow-p "Trace")
-            "[F3] Executar Trace (dbg) — injeta * Debug e exibe stderr"
+            "[F3] Executar Trace (dbg) — injeta * Debug (clique direito: todas as soluções)"
             #'contest-run-debug
-            'cp/org-button-dbg-face)
+            'cp/org-button-dbg-face
+            #'contest-run-debug-all)
            sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-debug-face "D")
             (unless narrow-p "Debug")
-            "[F4] Debugger interativo — pausa na entrada (C-u: escolher motor)"
+            "[F4] Debugger interativo — pausa na entrada (clique direito: escolher motor)"
             #'contest-debug
-            'cp/org-button-debug-face)))
+            'cp/org-button-debug-face
+            #'contest-debug)))
          (copy-group
           (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
             (unless narrow-p "Copy")
-            "[F5] Copiar código completo — Codeforces / AtCoder"
+            "[F5] Copiar código completo — Codeforces / AtCoder (clique direito: todas em Markdown)"
             #'contest-copy
-            'cp/org-button-copy-face)
+            'cp/org-button-copy-face
+            #'contest-copy-all)
            sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
             (unless narrow-p "Solution")
-            "[F6] Copiar apenas Solution — LeetCode (sem main)"
+            "[F6] Copiar apenas Solution — LeetCode sem main (clique direito: todas em Markdown)"
             #'contest-copy-solution
-            'cp/org-button-copy-face)))
-         (lang-group
+            'cp/org-button-copy-face
+            #'contest-copy-all-solutions)))
+         (lang-chip
           (cp/org--make-chip
            (funcall icon #'nerd-icons-mdicon "nf-md-swap_horizontal" 'cp/org-button-face "<>")
            lang-label
-           "[F8] Trocar linguagem — altera bloco * Solução (C-c C-p l)"
-           #'contest-switch-language))
+           (if tc-label
+               (format "[F8] Trocar linguagem / toolchain (%s) — altera * Solução (clique direito: adicionar solução)"
+                       tc-label)
+             "[F8] Trocar linguagem / toolchain — altera * Solução (clique direito: adicionar solução)")
+           #'contest-switch-language
+           nil
+           #'contest-add-solution))
+         (center-group
+          (if ultra-p
+              (concat lang-chip (or (contest--center-context-meta raw-tty) ""))
+            lang-chip))
+         (center-extra
+          (unless ultra-p
+            (contest--center-compact-counts raw-tty)))
          (state-group
           (concat timer-chip sp (cp/org--status-chip raw-tty tier))))
-    (mapconcat #'identity (list run-group copy-group lang-group state-group) sep)))
+    (list :left (concat run-group sep copy-group)
+          :center center-group
+          :center-extra center-extra
+          :right state-group
+          :sep sep)))
+
+(defun cp/org--toolbar-string (&optional tier)
+  "Render responsive Contest top header-line toolbar for TIER."
+  (let ((zones (contest--toolbar-zones tier)))
+    (mapconcat #'identity
+               (list (plist-get zones :left)
+                     (plist-get zones :center)
+                     (plist-get zones :right))
+               (plist-get zones :sep))))
 
 (defun contest--rendered-columns (str)
   "Return display column width of rendered toolbar string STR."
   (string-width str))
+
+(defun contest--tier-min-columns (tier)
+  "Return minimum display columns required for 3-zone layout at TIER."
+  (let* ((zones (contest--toolbar-zones tier))
+         (lw (contest--rendered-columns (plist-get zones :left)))
+         (cw (contest--rendered-columns (plist-get zones :center)))
+         (rw (contest--rendered-columns (plist-get zones :right))))
+    (+ 1 lw 2 cw 2 rw 1)))
+
+(defun contest--choose-toolbar-tier (avail render-fn &optional tiers)
+  "Choose stable responsive toolbar tier for AVAIL columns using RENDER-FN.
+Evaluates TIERS (default `(ultra wide compact icons)') against
+`contest--worst-case-status' and a fixed timer so clicking the status badge
+or running code never shifts toolbar tiers."
+  (let ((chosen 'icons)
+        (found nil)
+        (cp/org--last-status (if (> (length (cp--org-extract-test-cases)) 1)
+                                 contest--worst-case-multi-status
+                               contest--worst-case-status))
+        (contest--timer-elapsed 0.0)
+        (contest--timer-running nil)
+        (contest--timer-started-at nil))
+    (dolist (tier (or tiers '(ultra wide compact icons)))
+      (unless found
+        (let ((needed (if (eq render-fn #'contest--tier-min-columns)
+                          (contest--tier-min-columns tier)
+                        (contest--rendered-columns (concat " " (funcall render-fn tier))))))
+          (when (or (eq tier 'icons)
+                    (<= needed avail))
+            (setq chosen tier
+                  found t)))))
+    chosen))
+
+(defun contest--format-3zone-header (avail tier)
+  "Format Contest header-line for AVAIL columns at TIER with 3-zone alignment.
+Applies left / center / right layout across ALL tiers (`ultra', `wide',
+`compact', and `icons'), centering the middle zone inside the free gap
+between the end of the left zone and the start of the right zone."
+  (let* ((zones (contest--toolbar-zones tier))
+         (left (plist-get zones :left))
+         (base-center (plist-get zones :center))
+         (center-extra (plist-get zones :center-extra))
+         (right (plist-get zones :right))
+         (lw (contest--rendered-columns left))
+         (rw (contest--rendered-columns right))
+         (left-end (+ 1 lw))
+         (right-start (- avail rw 1))
+         (free-gap (- right-start left-end))
+         (center-with-extra (if center-extra (concat base-center center-extra) base-center))
+         (cw-extra (contest--rendered-columns center-with-extra))
+         (center (if (and center-extra (>= free-gap (+ cw-extra 2)))
+                     center-with-extra
+                   base-center))
+         (cw (contest--rendered-columns center)))
+    (if (>= free-gap (+ cw 2))
+        (let* ((center-col (+ left-end (/ (- free-gap cw) 2)))
+               (pad-center (propertize " " 'display `(space :align-to ,center-col)))
+               (pad-right (propertize " " 'display `(space :align-to ,right-start))))
+          (concat " " left pad-center center pad-right right))
+      (concat " " left " " center " " right))))
 
 (defun contest--header-line-eval ()
   "Return cached width-adaptive header-line string for the current window."
@@ -1112,13 +1664,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
          (key (list avail raw-tty contest--ui-revision)))
     (if (equal key (car contest--toolbar-cache))
         (cdr contest--toolbar-cache)
-      (let ((chosen nil))
-        (dolist (tier '(wide compact icons))
-          (unless chosen
-            (let ((rendered (concat " " (cp/org--toolbar-string tier))))
-              (when (or (eq tier 'icons)
-                        (<= (contest--rendered-columns rendered) avail))
-                (setq chosen rendered)))))
+      (let* ((tier (contest--choose-toolbar-tier avail #'contest--tier-min-columns))
+             (chosen (contest--format-3zone-header avail tier)))
         (setq contest--toolbar-cache (cons key chosen))
         chosen))))
 
@@ -1132,6 +1679,83 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (overlay-put ov 'after-string (concat (if raw-tty "  " "   ") body))
       (push ov cp/org--ui-overlays)
       ov)))
+
+(defun contest--apply-block-overlays ()
+  "Display semantic labels (`input', `expected', `output', `stderr') on example blocks."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((case-fold-search t)
+          (section 'none))
+      (while (not (eobp))
+        (cond
+         ((looking-at "^\\*[ \t]+")
+          (setq section
+                (cond
+                 ((looking-at contest--cases-heading-re) 'cases)
+                 ((looking-at "^\\*[ \t]+Entrada\\b") 'input)
+                 ((looking-at "^\\*[ \t]+Sa[ií]da[ \t]+Esperada\\b") 'expected)
+                 ((looking-at contest--output-heading-re) 'output)
+                 (t 'other))))
+         ((and (memq section '(cases input expected output))
+               (looking-at "^[ \t]*#\\+begin_example[ \t]*$"))
+          (let* ((beg-bol (line-beginning-position))
+                 (beg-eol (line-end-position))
+                 (prev-line (save-excursion
+                              (forward-line -1)
+                              (while (and (not (bobp))
+                                          (looking-at "^[ \t]*\\(?:#\\+NAME:.*\\)?$"))
+                                (forward-line -1))
+                              (string-trim (buffer-substring-no-properties
+                                            (line-beginning-position)
+                                            (line-end-position)))))
+                 (label (cond
+                         ((string-match-p "\\`Entrada:?\\'" prev-line) "input")
+                         ((string-match-p "\\`Esperado:?\\'" prev-line) "expected")
+                         ((string-match-p "\\`Debug (stderr):?\\'" prev-line) "stderr")
+                         ((eq section 'input) "input")
+                         ((eq section 'expected) "expected")
+                         ((eq section 'output) "output")
+                         (t "input")))
+                 (ov-beg (make-overlay beg-bol beg-eol)))
+            (overlay-put ov-beg 'cp-org-block-ui t)
+            (overlay-put ov-beg 'priority 100)
+            (overlay-put ov-beg 'display (propertize label 'face 'cp/org-divider-face))
+            (push ov-beg cp/org--ui-overlays)
+            (when (re-search-forward "^[ \t]*#\\+end_example[ \t]*$" nil t)
+              (let ((ov-end (make-overlay (match-beginning 0) (match-end 0))))
+                (overlay-put ov-end 'cp-org-block-ui t)
+                (overlay-put ov-end 'priority 100)
+                (overlay-put ov-end 'display (propertize "───" 'face 'cp/org-divider-face))
+                (push ov-end cp/org--ui-overlays))))))
+        (forward-line 1)))))
+
+(defun contest--highlight-output-verdicts ()
+  "Apply subtle semantic color overlays to verdicts inside `* Saída'."
+  (save-excursion
+    (goto-char (point-min))
+    (let ((case-fold-search t))
+      (when (re-search-forward contest--output-heading-re nil t)
+        (let ((sec-end (save-excursion
+                         (if (re-search-forward "^\\*[ \t]+" nil t)
+                             (match-beginning 0)
+                           (point-max))))
+              (case-fold-search nil))
+          (while (re-search-forward
+                  "\\(?:Status: \\|Caso [A-Za-z0-9]+: \\|Solu[cç][aã]o [A-Za-z0-9]+ ([^)]+): \\)\\(\\(?:AC\\|OK\\|WA\\|CE\\|RTE\\|TLE\\|MLE\\)\\(?: ([^)]+)\\)?\\)"
+                  sec-end t)
+            (let* ((verdict (match-string-no-properties 1))
+                   (face (cond
+                          ((or (string-prefix-p "AC" verdict)
+                               (string-prefix-p "OK" verdict))
+                           'cp/org-status-ac-face)
+                          ((or (string-prefix-p "TLE" verdict)
+                               (string-prefix-p "MLE" verdict))
+                           'cp/org-status-warn-face)
+                          (t 'cp/org-status-err-face)))
+                   (ov (make-overlay (match-beginning 1) (match-end 1))))
+              (overlay-put ov 'cp-org-ui t)
+              (overlay-put ov 'face face)
+              (push ov cp/org--ui-overlays))))))))
 
 (defun contest-ui-refresh ()
   "Refresh responsive header-line toolbar and contextual heading overlays."
@@ -1156,7 +1780,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
           (case-fold-search t))
       (save-excursion
         (goto-char (point-min))
-        (when (re-search-forward "^\\*[ \t]+\\(?:Casos de Teste\\|Entrada\\)\\b.*$" nil t)
+        (when (re-search-forward "^\\*[ \t]+\\(?:Casos\\(?:[ \t]+de[ \t]+Teste\\)?\\|Entrada\\)\\b.*$" nil t)
           (contest--make-heading-overlay
            (line-end-position)
            (list
@@ -1191,13 +1815,15 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
               (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-remove" 'cp/org-button-face raw-tty "-")
                "Sol"
-               "[C-c C-p S] Remover solução — remove última alternativa"
+               "[C-c C-p S] Remover solução — remove a última alternativa"
                #'contest-remove-solution))
             (cp/org--make-chip
              (cp/org--icon #'nerd-icons-codicon "nf-cod-discard" 'cp/org-button-face raw-tty "!")
              "Reset"
-             "[F11] Reiniciar caderno — recria template (C-u: só código)"
-             #'contest-reset))
+             "[F11] Reiniciar caderno — recria template (clique direito: só código)"
+             #'contest-reset
+             nil
+             #'contest-reset-solution))
            raw-tty))
         (goto-char (point-min))
         (when (re-search-forward "^\\*[ \t]+Debug\\b.*$" nil t)
@@ -1212,7 +1838,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
              'cp/org-button-dbg-face))
            raw-tty))
         (goto-char (point-min))
-        (when (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b.*$" nil t)
+        (when (re-search-forward contest--output-heading-re nil t)
           (contest--make-heading-overlay
            (line-end-position)
            (list
@@ -1245,14 +1871,14 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
               (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face raw-tty "T")
                (format "Trace #%s" id)
-               (format "[Mouse-1] Executar caso %s com Trace (dbg)" id)
+               (format "[Mouse-1] Executar caso %s com Trace (dbg) — saída em stderr" id)
                (lambda () (contest-run-debug cid))
                'cp/org-button-dbg-face))
              raw-tty))))
       (when (> (length sols) 1)
         (dolist (s sols)
           (let* ((sid (plist-get s :id))
-                 (bpos (plist-get s :begin-pos))
+                 (bpos (or (plist-get s :heading-pos) (plist-get s :begin-pos)))
                  (eol (save-excursion (goto-char bpos) (line-end-position)))
                  (target-id sid))
             (contest--make-heading-overlay
@@ -1273,10 +1899,17 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
               (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-debug-face raw-tty "D")
                (format "Debug #%s" sid)
-               (format "[Mouse-1] Depurar solução %s — debugger interativo" sid)
+               (format "[Mouse-1] Depurar solução %s — debugger interativo (clique direito: escolher motor)" sid)
                (lambda () (contest-debug nil target-id))
-               'cp/org-button-debug-face))
-             raw-tty)))))))
+               'cp/org-button-debug-face
+               (lambda ()
+                 (let ((backend (intern (completing-read "Debugger backend: "
+                                                         '("auto" "dape" "gud" "realgud" "terminal")
+                                                         nil t nil nil "auto"))))
+                   (contest-debug nil target-id backend)))))
+             raw-tty))))
+      (contest--apply-block-overlays)
+      (contest--highlight-output-verdicts))))
 
 (defalias 'cp/org-ui-refresh #'contest-ui-refresh)
 
@@ -1318,6 +1951,43 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
   (interactive)
   (cp/org-copy t))
 
+(defun contest-copy-all (&optional solution-only)
+  "Copy all solution blocks formatted as clean Markdown to clipboard.
+When SOLUTION-ONLY is non-nil, strip local harness from each solution."
+  (interactive "P")
+  (let ((sols (cp--org-extract-solutions)))
+    (unless sols
+      (user-error "Nenhum bloco #+begin_src encontrado em * Solução"))
+    (let* ((title (contest--buffer-title))
+           (fence (make-string 3 ?`))
+           (sections
+            (mapcar
+             (lambda (s)
+               (let* ((sid (plist-get s :id))
+                      (lang (plist-get s :lang))
+                      (raw (string-trim-right (plist-get s :code) "\n"))
+                      (stripped (if solution-only (cp--org-strip-harness lang raw) raw))
+                      (text (car (contest--ensure-dbg-noop lang stripped 'copy))))
+                 (format "## Solução %s (%s)\n\n%s%s\n%s\n%s"
+                         sid lang fence lang text fence)))
+             sols))
+           (md (concat (if title (format "# %s\n\n" title) "")
+                       (mapconcat #'identity sections "\n\n")
+                       "\n")))
+      (kill-new md)
+      (when (and (display-graphic-p) (fboundp 'gui-set-selection))
+        (ignore-errors (gui-set-selection 'CLIPBOARD md)))
+      (message "Contest: %d %s em Markdown (%d chars)"
+               (length sols)
+               (if (= (length sols) 1) "solução copiada" "soluções copiadas")
+               (length md))
+      md)))
+
+(defun contest-copy-all-solutions ()
+  "Copy all stripped `Solution' blocks formatted as Markdown to clipboard."
+  (interactive)
+  (contest-copy-all t))
+
 (defun contest--title-from-filename (file)
   "Derive clean problem title from FILE name, falling back to \"Problema\"."
   (if (and file (not (string-empty-p file)))
@@ -1346,12 +2016,14 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
      (concat "#+TITLE: %s\n"
              "#+CONTEST: t\n\n"
              "* Enunciado\n\n"
-             "* Casos de Teste\n"
-             "** Caso 1\n"
-             "#+NAME: case-1-in\n#+begin_example\n\n#+end_example\n"
-             "#+NAME: case-1-out\n#+begin_example\n\n#+end_example\n\n"
-             "* Solução\n#+begin_src %s\n%s\n#+end_src\n\n"
-             "* Saída Obtida\n")
+             "* Casos\n\n"
+             "** Caso 1\n\n"
+             "Entrada:\n#+begin_example\n\n#+end_example\n\n"
+             "Esperado:\n#+begin_example\n\n#+end_example\n\n"
+             "* Solução\n\n"
+             "** Solução 1\n\n"
+             "#+begin_src %s\n%s\n#+end_src\n\n"
+             "* Saída\n")
      clean-title
      target-lang
      starter)))
@@ -1385,20 +2057,26 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
         (insert heading-line "\n" block-text "\n")
         sec-start))))
 
-(defun cp/org-switch-language (&optional lang)
-  "Switch the `* Solução' source block to LANG, auto-healing missing sections."
+(defun cp/org-switch-language (&optional lang bin)
+  "Switch `* Solução' to LANG and optional BIN toolchain, preserving code on toolchain-only change."
   (interactive
-   (list (completing-read "Trocar linguagem: "
-                          (mapcar #'car cp/org-languages-alist)
-                          nil t nil nil "python")))
+   (let ((pair (contest--read-language-and-toolchain
+                "Linguagem / toolchain: "
+                (or (car (cp--org-extract-solution)) contest/default-language "python"))))
+     (list (car pair) (cdr pair))))
   (let* ((target-lang (or (cp--normalize-org-lang (or lang "python"))
                           "python"))
          (spec (cdr (assoc target-lang cp/org-languages-alist)))
          (_ (unless spec
               (user-error "Linguagem '%s' não registrada em cp/org-languages-alist" lang)))
          (starter (or (plist-get spec :starter) ""))
-         (bounds (cp--org-solution-bounds)))
+         (bounds (cp--org-solution-bounds))
+         (same-lang-p (and bounds (string= (plist-get bounds :lang) target-lang))))
+    (when bin
+      (setf (alist-get target-lang contest--toolchain-overrides nil nil #'string=) bin))
     (cond
+     ((and same-lang-p bin)
+      nil)
      (bounds
       (save-excursion
         (goto-char (plist-get bounds :begin-pos))
@@ -1416,22 +2094,27 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (save-excursion
         (cp--org-insert-section-in-order
          "* Solução"
-         (format "#+begin_src %s\n%s\n#+end_src" target-lang starter)
-         '("^\\*[ \t]+Debug\\b" "^\\*[ \t]+Sa[ií]da Obtida\\b")))))
+         (format "\n** Solução 1\n\n#+begin_src %s\n%s\n#+end_src" target-lang starter)
+         (list "^\\*[ \t]+Debug\\b" contest--output-heading-re)))))
     (setq cp/org--last-status nil)
     (contest-ui-refresh)
-    (message "Contest: linguagem alterada para %s" target-lang)
+    (let ((tc (contest--active-toolchain-label target-lang)))
+      (if (and same-lang-p tc)
+          (message "Contest: toolchain de %s alterado para %s" target-lang tc)
+        (if (and tc (not (string= tc target-lang)))
+            (message "Contest: linguagem alterada para %s (%s)" target-lang tc)
+          (message "Contest: linguagem alterada para %s" target-lang))))
     target-lang))
 
-(defun contest-add-solution (&optional lang)
-  "Append an alternative `sol-N' solution block in `* Solução' for LANG."
+(defun contest-add-solution (&optional lang bin)
+  "Append an alternative `sol-N' solution block in `* Solução' for LANG and optional BIN."
   (interactive
-   (list (completing-read "Linguagem da solução extra: "
-                          (mapcar #'car cp/org-languages-alist)
-                          nil t nil nil
-                          (or (car (cp--org-extract-solution))
-                              contest/default-language
-                              "python"))))
+   (let ((pair (contest--read-language-and-toolchain
+                "Linguagem / toolchain da solução extra: "
+                (or (car (cp--org-extract-solution))
+                    contest/default-language
+                    "python"))))
+     (list (car pair) (cdr pair))))
   (let* ((fallback-lang (or (car (cp--org-extract-solution))
                             contest/default-language
                             "python"))
@@ -1441,6 +2124,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
          (_ (unless spec
               (user-error "Linguagem '%s' não registrada em cp/org-languages-alist" lang)))
          (starter (or (plist-get spec :starter) ""))
+         (_ (when bin
+              (setf (alist-get target-lang contest--toolchain-overrides nil nil #'string=) bin)))
          (sols (cp--org-extract-solutions))
          (max-idx (max 1 (length sols))))
     (dolist (s sols)
@@ -1449,8 +2134,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
           (setq max-idx (max max-idx (string-to-number id))))))
     (let* ((next-idx (if (null sols) 1 (1+ max-idx)))
            (sol-name (format "sol-%d" next-idx))
-           (block (format "#+NAME: %s\n#+begin_src %s\n%s\n#+end_src"
-                          sol-name target-lang starter))
+           (block (format "** Solução %d\n\n#+begin_src %s\n%s\n#+end_src"
+                          next-idx target-lang starter))
            (cursor-pos nil))
       (save-excursion
         (goto-char (point-min))
@@ -1475,7 +2160,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
                   (setq cursor-pos (point)))))
           (let ((sec-start (cp--org-insert-section-in-order
                             "* Solução" block
-                            '("^\\*[ \t]+Debug\\b" "^\\*[ \t]+Sa[ií]da Obtida\\b"))))
+                            (list "^\\*[ \t]+Debug\\b" contest--output-heading-re))))
             (goto-char sec-start)
             (when (search-forward "#+begin_src" nil t)
               (forward-line 1)
@@ -1484,7 +2169,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
         (goto-char cursor-pos))
       (setq cp/org--last-status nil)
       (contest-ui-refresh)
-      (message "Contest: solução %s (%s) adicionada" sol-name target-lang)
+      (message "Contest: Solução %d (%s) adicionada" next-idx target-lang)
       sol-name)))
 
 (defun contest-remove-solution ()
@@ -1495,7 +2180,8 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
       (user-error "Mantendo pelo menos 1 solução no notebook"))
     (let* ((last-sol (car (last sols)))
            (last-id (plist-get last-sol :id))
-           (beg (or (plist-get last-sol :name-pos)
+           (beg (or (plist-get last-sol :heading-pos)
+                    (plist-get last-sol :name-pos)
                     (plist-get last-sol :begin-pos)))
            (end (min (point-max) (1+ (plist-get last-sol :end-pos)))))
       (save-excursion
@@ -1532,7 +2218,7 @@ BODY-OVERRIDE, or STDERR-STR debug stream."
              (pos nil))
         (save-excursion
           (setq pos (cp--org-insert-section-in-order
-                     "* Debug" block '("^\\*[ \t]+Sa[ií]da Obtida\\b"))))
+                     "* Debug" block (list contest--output-heading-re))))
         pos))))
 
 (defun contest-toggle-debug-inject ()
@@ -1599,22 +2285,22 @@ When CODE-ONLY is non-nil (prefix argument), reset only the `* Solução' block.
       lang)))
 
 (defun cp/org-clear-output ()
-  "Clear `* Saída Obtida' contents when present and reset cached judge badge."
+  "Clear `* Saída' contents when present and reset cached judge badge."
   (interactive)
   (let ((has-output-section
          (save-excursion
            (goto-char (point-min))
            (let ((case-fold-search t))
-             (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b" nil t)))))
+             (re-search-forward contest--output-heading-re nil t)))))
     (if has-output-section
         (progn
-          (cp--org-update-output-section 'ok 0.0 "" nil "* Saída Obtida\n")
+          (cp--org-update-output-section 'ok 0.0 "" nil "* Saída\n")
           (setq cp/org--last-status nil)
           (contest-ui-refresh)
           (message "CP Org: saída limpa"))
       (setq cp/org--last-status nil)
       (contest-ui-refresh)
-      (message "Contest: nenhuma seção * Saída Obtida para limpar"))))
+      (message "Contest: nenhuma seção * Saída para limpar"))))
 
 (defun cp--org-append-block-in-section (heading-re block-text fallback-heading &optional following-res)
   "Append BLOCK-TEXT cleanly under HEADING-RE section with normalized spacing.
@@ -1683,7 +2369,7 @@ Returns example body position."
       deleted)))
 
 (defun contest--delete-case-subtree (id)
-  "Delete `** Caso ID' subtree under `* Casos de Teste' cleanly; return non-nil if found."
+  "Delete `** Caso ID' subtree under `* Casos' cleanly; return non-nil if found."
   (save-excursion
     (let ((case-fold-search t))
       (goto-char (point-min))
@@ -1714,7 +2400,7 @@ Returns example body position."
                        (and (progn (goto-char (point-min))
                                    (re-search-forward "^\\*[ \t]+Entrada\\b" nil t))
                             (not (progn (goto-char (point-min))
-                                        (re-search-forward "^\\*[ \t]+Casos de Teste\\b" nil t))))))))
+                                        (re-search-forward contest--cases-heading-re nil t))))))))
     (dolist (c cases)
       (let ((id (plist-get c :id)))
         (when (string-match "\\`[0-9]+\\'" id)
@@ -1730,15 +2416,15 @@ Returns example body position."
               (setq cursor-pos
                     (cp--org-append-block-in-section
                      "^\\*[ \t]+Entrada\\b.*$" in-block "* Entrada"
-                     '("^\\*[ \t]+Sa[ií]da Esperada\\b"
-                       "^\\*[ \t]+Solu[cç][aã]o\\b"
-                       "^\\*[ \t]+Debug\\b"
-                       "^\\*[ \t]+Sa[ií]da Obtida\\b")))
+                     (list "^\\*[ \t]+Sa[ií]da Esperada\\b"
+                           "^\\*[ \t]+Solu[cç][aã]o\\b"
+                           "^\\*[ \t]+Debug\\b"
+                           contest--output-heading-re)))
               (cp--org-append-block-in-section
                "^\\*[ \t]+Sa[ií]da Esperada\\b.*$" exp-block "* Saída Esperada"
-               '("^\\*[ \t]+Solu[cç][aã]o\\b"
-                 "^\\*[ \t]+Debug\\b"
-                 "^\\*[ \t]+Sa[ií]da Obtida\\b")))
+               (list "^\\*[ \t]+Solu[cç][aã]o\\b"
+                     "^\\*[ \t]+Debug\\b"
+                     contest--output-heading-re)))
             (when (and (called-interactively-p 'any) cursor-pos)
               (goto-char cursor-pos))
             (cp/org-ui-refresh)
@@ -1746,20 +2432,20 @@ Returns example body position."
             (cons in-name exp-name))
         (let* ((in-name (format "case-%d-in" next-idx))
                (out-name (format "case-%d-out" next-idx))
-               (pair-block (format "** Caso %d\n#+NAME: %s\n#+begin_example\n\n#+end_example\n#+NAME: %s\n#+begin_example\n\n#+end_example"
-                                   next-idx in-name out-name))
+               (pair-block (format "** Caso %d\n\nEntrada:\n#+begin_example\n\n#+end_example\n\nEsperado:\n#+begin_example\n\n#+end_example"
+                                   next-idx))
                (cursor-pos nil))
           (save-excursion
             (setq cursor-pos
                   (cp--org-append-block-in-section
-                   "^\\*[ \t]+Casos de Teste\\b.*$" pair-block "* Casos de Teste"
-                   '("^\\*[ \t]+Solu[cç][aã]o\\b"
-                     "^\\*[ \t]+Debug\\b"
-                     "^\\*[ \t]+Sa[ií]da Obtida\\b"))))
+                   (concat contest--cases-heading-re ".*$") pair-block "* Casos"
+                   (list "^\\*[ \t]+Solu[cç][aã]o\\b"
+                         "^\\*[ \t]+Debug\\b"
+                         contest--output-heading-re))))
           (when (and (called-interactively-p 'any) cursor-pos)
             (goto-char cursor-pos))
           (cp/org-ui-refresh)
-          (message "Contest: caso %d adicionado (%s / %s)" next-idx in-name out-name)
+          (message "Contest: Caso %d adicionado" next-idx)
           (cons in-name out-name))))))
 
 (defun cp/org-remove-case ()
@@ -1786,7 +2472,7 @@ Returns example body position."
       last-id)))
 
 (defun cp/org-toggle-split ()
-  "Toggle split window focused on `* Saída Obtida' for the current Org buffer."
+  "Toggle split window focused on `* Saída' for the current Org buffer."
   (interactive)
   (let* ((buf (current-buffer))
          (wins (get-buffer-window-list buf nil t)))
@@ -1801,7 +2487,7 @@ Returns example body position."
         (with-selected-window out-win
           (goto-char (point-min))
           (when (let ((case-fold-search t))
-                  (re-search-forward "^\\*[ \t]+Sa[ií]da Obtida\\b" nil t))
+                  (re-search-forward contest--output-heading-re nil t))
             (beginning-of-line)
             (recenter 0)))))))
 
@@ -1888,6 +2574,7 @@ Returns example body position."
   (define-key map (kbd "C-c C-p s") #'contest-add-solution)
   (define-key map (kbd "C-c C-p S") #'contest-remove-solution)
   (define-key map (kbd "C-c C-p k") #'contest-clear-output)
+  (define-key map (kbd "C-c C-p x") #'contest-cancel-run)
   (define-key map (kbd "C-c C-p t") #'contest-timer-toggle)
   (define-key map (kbd "C-c C-p T") #'contest-timer-reset)
   map)
@@ -1902,6 +2589,7 @@ Returns example body position."
 
 (defun contest--cleanup-ui ()
   "Clear Contest toolbar overlays, stop timers, and restore `header-line-format'."
+  (contest--cancel-active-run t)
   (contest--timer-stop-object)
   (setq contest--timer-running nil
         contest--toolbar-cache nil)
@@ -1928,7 +2616,7 @@ Returns example body position."
   (setq-local cp/org--saved-header-line-p (local-variable-p 'header-line-format))
   (setq-local cp/org--saved-header-line header-line-format)
   (add-hook 'change-major-mode-hook #'contest--cleanup-ui nil t)
-  (add-hook 'kill-buffer-hook #'contest--timer-stop-object nil t)
+  (add-hook 'kill-buffer-hook #'contest--cleanup-ui nil t)
   (when (and contest/auto-template
              buffer-file-name
              (zerop (buffer-size))
@@ -1964,60 +2652,108 @@ Returns example body position."
                      (bound-and-true-p cp/org-ui-mode))))
       parent)))
 
-(defun contest-src--toolbar-string (&optional tier)
-  "Render responsive Contest toolbar string for `org-src' edit buffer at TIER."
+(defun contest-src--toolbar-zones (&optional tier status-override)
+  "Return plist (:left :center :right :sep) for `org-src' edit toolbar at TIER.
+When STATUS-OVERRIDE is non-nil, render the status badge using it."
   (let* ((tier (pcase tier ('compact 'compact) ('icons 'icons) (_ 'wide)))
          (wide-p (eq tier 'wide))
          (narrow-p (eq tier 'icons))
          (parent (contest-src--parent-buffer))
          (raw-tty (cp/org--raw-tty-p))
+         (sp " ")
          (sep (cond (raw-tty " | ")
-                    (wide-p "  ")
-                    (t " ")))
-         (status (when (buffer-live-p parent)
-                   (buffer-local-value 'cp/org--last-status parent)))
+                    (wide-p (concat "  " (propertize "│" 'face 'cp/org-divider-face) "  "))
+                    (t (concat " " (propertize "│" 'face 'cp/org-divider-face) " "))))
+         (status (or status-override
+                     (when (buffer-live-p parent)
+                       (buffer-local-value 'cp/org--last-status parent))))
          (icon (lambda (fn name face fb)
                  (cp/org--icon fn name face raw-tty fb)))
-         (chips
-          (list
+         (run-group
+          (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-play" 'cp/org-button-run-face ">")
             (unless narrow-p "Run")
-            "[F2] Salvar e executar — modo limpo (juiz)"
+            "[F2] Salvar e executar — modo limpo (clique direito: todas as soluções)"
             #'contest-src-run
-            'cp/org-button-run-face)
+            'cp/org-button-run-face
+            #'contest-src-run-all)
+           sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-beaker" 'cp/org-button-dbg-face "T")
             (unless narrow-p "Trace")
-            "[F3] Salvar e executar Trace (dbg) — injeta * Debug e exibe stderr"
+            "[F3] Salvar e executar Trace (dbg) — injeta * Debug (clique direito: todas as soluções)"
             #'contest-src-run-debug
-            'cp/org-button-dbg-face)
+            'cp/org-button-dbg-face
+            #'contest-src-run-debug-all)
+           sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-debug-face "D")
             (unless narrow-p "Debug")
-            "[F4] Salvar e depurar — pausa na entrada (C-u: escolher motor)"
+            "[F4] Salvar e depurar — pausa na entrada (clique direito: escolher motor)"
             #'contest-src-debug
-            'cp/org-button-debug-face)
+            'cp/org-button-debug-face
+            #'contest-src-debug)))
+         (copy-group
+          (concat
            (cp/org--make-chip
             (funcall icon #'nerd-icons-mdicon "nf-md-content_copy" 'cp/org-button-copy-face "#")
             (unless narrow-p "Copy")
-            "[F5] Salvar e copiar código completo — Codeforces / AtCoder"
+            "[F5] Salvar e copiar código completo — Codeforces / AtCoder (clique direito: todas em Markdown)"
             #'contest-src-copy
-            'cp/org-button-copy-face)
+            'cp/org-button-copy-face
+            #'contest-src-copy-all)
+           sp
            (cp/org--make-chip
             (funcall icon #'nerd-icons-codicon "nf-cod-code" 'cp/org-button-copy-face "{}")
             (unless narrow-p "Solution")
-            "[F6] Salvar e copiar Solution — LeetCode (sem main)"
+            "[F6] Salvar e copiar Solution — LeetCode sem main (clique direito: todas em Markdown)"
             #'contest-src-copy-solution
-            'cp/org-button-copy-face)
-           (cp/org--make-chip
-            (funcall icon #'nerd-icons-codicon "nf-cod-check" 'cp/org-button-face "v")
-            (unless narrow-p "Done")
-            "[F7] Concluir edição — volta ao caderno Contest (C-c ')"
-            #'org-edit-src-exit)
-           (let ((cp/org--last-status status))
-             (cp/org--status-chip raw-tty tier)))))
-    (mapconcat #'identity chips sep)))
+            'cp/org-button-copy-face
+            #'contest-src-copy-all-solutions)))
+         (center-group
+          (cp/org--make-chip
+           (funcall icon #'nerd-icons-codicon "nf-cod-check" 'cp/org-button-face "v")
+           (unless narrow-p "Done")
+           "[F7] Concluir edição — volta ao caderno Contest (C-c ')"
+           #'org-edit-src-exit))
+         (right-group
+          (let ((cp/org--last-status status))
+            (cp/org--status-chip raw-tty tier))))
+    (list :left (concat run-group sep copy-group)
+          :center center-group
+          :right right-group
+          :sep sep)))
+
+(defun contest-src--toolbar-string (&optional tier status-override)
+  "Render responsive Contest toolbar string for `org-src' edit buffer at TIER.
+When STATUS-OVERRIDE is non-nil, render the status badge using it instead of
+reading the parent buffer status."
+  (let ((zones (contest-src--toolbar-zones tier status-override)))
+    (mapconcat #'identity
+               (list (plist-get zones :left)
+                     (plist-get zones :center)
+                     (plist-get zones :right))
+               (plist-get zones :sep))))
+
+(defun contest-src--format-3zone-header (avail tier)
+  "Format `org-src' header-line for AVAIL columns at TIER in 3 aligned zones."
+  (let* ((zones (contest-src--toolbar-zones tier))
+         (left (plist-get zones :left))
+         (center (plist-get zones :center))
+         (right (plist-get zones :right))
+         (lw (contest--rendered-columns left))
+         (cw (contest--rendered-columns center))
+         (rw (contest--rendered-columns right))
+         (left-end (+ 1 lw))
+         (right-start (- avail rw 1))
+         (free-gap (- right-start left-end)))
+    (if (>= free-gap (+ cw 2))
+        (let* ((center-col (+ left-end (/ (- free-gap cw) 2)))
+               (pad-center (propertize " " 'display `(space :align-to ,center-col)))
+               (pad-right (propertize " " 'display `(space :align-to ,right-start))))
+          (concat " " left pad-center center pad-right right))
+      (concat " " left " " center " " right))))
 
 (defun contest-src--header-line-eval ()
   "Return cached width-adaptive header-line string for `contest-src-edit-mode'."
@@ -2030,13 +2766,16 @@ Returns example body position."
            (key (list avail raw-tty status)))
       (if (equal key (car contest-src--toolbar-cache))
           (cdr contest-src--toolbar-cache)
-        (let ((chosen nil))
-          (dolist (tier '(wide compact icons))
-            (unless chosen
-              (let ((rendered (concat " " (contest-src--toolbar-string tier))))
-                (when (or (eq tier 'icons)
-                          (<= (contest--rendered-columns rendered) avail))
-                  (setq chosen rendered)))))
+        (let* ((tier (contest--choose-toolbar-tier
+                      avail
+                      (lambda (candidate-tier)
+                        (let* ((z (contest-src--toolbar-zones candidate-tier contest--worst-case-status))
+                               (lw (contest--rendered-columns (plist-get z :left)))
+                               (cw (contest--rendered-columns (plist-get z :center)))
+                               (rw (contest--rendered-columns (plist-get z :right))))
+                          (make-string (+ 1 lw 2 cw 2 rw) ?x)))
+                      '(wide compact icons)))
+               (chosen (contest-src--format-3zone-header avail tier)))
           (setq contest-src--toolbar-cache (cons key chosen))
           chosen)))))
 
@@ -2065,34 +2804,40 @@ Returns example body position."
 (defun contest-src-run (&optional case-id)
   "Sync current edit buffer to parent Contest notebook and run CASE-ID cleanly."
   (interactive)
-  (let ((parent (contest-src--parent-buffer)))
+  (let ((parent (contest-src--parent-buffer))
+        (src-buf (current-buffer)))
     (unless parent
       (user-error "Buffer atual não está associado a um caderno Contest"))
     (contest-src--sync-to-parent parent)
     (prog1 (with-current-buffer parent
-             (contest-run case-id))
+             (contest-run case-id nil nil src-buf))
       (contest-src--refresh-header))))
 
 (defun contest-src-run-debug (&optional case-id)
   "Sync edit buffer and run CASE-ID with `* Debug' injected."
   (interactive)
-  (let ((parent (contest-src--parent-buffer)))
+  (let ((parent (contest-src--parent-buffer))
+        (src-buf (current-buffer)))
     (unless parent
       (user-error "Buffer atual não está associado a um caderno Contest"))
     (contest-src--sync-to-parent parent)
     (prog1 (with-current-buffer parent
-             (contest-run-debug case-id))
+             (contest-run-debug case-id nil src-buf))
       (contest-src--refresh-header))))
 
 (defun contest-src-debug (&optional case-id)
   "Sync current edit buffer to parent Contest notebook and launch debugger for CASE-ID."
   (interactive)
-  (let ((parent (contest-src--parent-buffer)))
+  (let ((parent (contest-src--parent-buffer))
+        (prefix current-prefix-arg))
     (unless parent
       (user-error "Buffer atual não está associado a um caderno Contest"))
     (contest-src--sync-to-parent parent)
     (with-current-buffer parent
-      (contest-debug case-id))))
+      (if prefix
+          (let ((current-prefix-arg prefix))
+            (call-interactively #'contest-debug))
+        (contest-debug case-id)))))
 
 (defun contest-src-copy (&optional solution-only)
   "Sync edit buffer to parent Contest notebook and copy code to clipboard."
@@ -2104,10 +2849,48 @@ Returns example body position."
     (with-current-buffer parent
       (contest-copy solution-only))))
 
+(defun contest-src-run-all ()
+  "Sync edit buffer to parent Contest notebook and run all solutions."
+  (interactive)
+  (let ((parent (contest-src--parent-buffer))
+        (src-buf (current-buffer)))
+    (unless parent
+      (user-error "Buffer atual não está associado a um caderno Contest"))
+    (contest-src--sync-to-parent parent)
+    (prog1 (with-current-buffer parent (contest-run-all nil src-buf))
+      (contest-src--refresh-header))))
+
+(defun contest-src-run-debug-all ()
+  "Sync edit buffer to parent Contest notebook and run all solutions with Trace."
+  (interactive)
+  (let ((parent (contest-src--parent-buffer))
+        (src-buf (current-buffer)))
+    (unless parent
+      (user-error "Buffer atual não está associado a um caderno Contest"))
+    (contest-src--sync-to-parent parent)
+    (prog1 (with-current-buffer parent (contest-run-debug-all src-buf))
+      (contest-src--refresh-header))))
+
 (defun contest-src-copy-solution ()
   "Sync edit buffer and copy only class/function Solution to clipboard."
   (interactive)
   (contest-src-copy t))
+
+(defun contest-src-copy-all (&optional solution-only)
+  "Sync edit buffer to parent Contest notebook and copy all solutions as Markdown.
+When SOLUTION-ONLY is non-nil, strip local harness from each solution."
+  (interactive "P")
+  (let ((parent (contest-src--parent-buffer)))
+    (unless parent
+      (user-error "Buffer atual não está associado a um caderno Contest"))
+    (contest-src--sync-to-parent parent)
+    (with-current-buffer parent
+      (contest-copy-all solution-only))))
+
+(defun contest-src-copy-all-solutions ()
+  "Sync edit buffer to parent Contest notebook and copy all stripped solutions."
+  (interactive)
+  (contest-src-copy-all t))
 
 (defvar contest-src-edit-mode-map
   (let ((map (make-sparse-keymap)))
@@ -2172,18 +2955,19 @@ Returns example body position."
         (contest-ui-refresh))
     (contest--cleanup-ui)))
 
-(defun contest (&optional lang)
-  "Open multi-language Contest notebook prompting for LANG interactively."
+(defun contest (&optional lang bin)
+  "Open multi-language Contest notebook prompting for LANG and optional BIN."
   (interactive
-   (list (completing-read "Linguagem (Contest): "
-                          (mapcar #'car cp/org-languages-alist)
-                          nil t nil nil "python")))
+   (let ((pair (contest--read-language-and-toolchain "Linguagem / toolchain (Contest): " "python")))
+     (list (car pair) (cdr pair))))
   (let* ((target-lang (or (cp--normalize-org-lang (or lang "python"))
                           "python"))
          (buf (get-buffer-create "*contest*")))
     (with-current-buffer buf
       (unless (derived-mode-p 'contest-mode)
         (contest-mode))
+      (when bin
+        (setf (alist-get target-lang contest--toolchain-overrides nil nil #'string=) bin))
       (when (or (zerop (buffer-size))
                 (and lang
                      (called-interactively-p 'any)
@@ -2201,137 +2985,585 @@ Returns example body position."
 (defalias 'cp/org #'contest)
 (defalias 'leetcode #'contest)
 
-(defun cp--org-run-single-case (case-spec spec bin src _in-file exe)
-  "Execute one CASE-SPEC using SPEC, BIN, SRC, and optional EXE."
+(defun contest--classify-case-verdict (expected-raw actual exit-code timed-out memory-exceeded)
+  "Classify single test case verdict from execution results."
+  (cond
+   (memory-exceeded 'mle)
+   (timed-out 'tle)
+   ((not (zerop exit-code)) 'rte)
+   ((and expected-raw
+         (not (string-empty-p (cp--normalize-output expected-raw))))
+    (if (string= (cp--normalize-output actual)
+                 (cp--normalize-output expected-raw))
+        'ac
+      'wa))
+   (t 'ok)))
+
+(defun contest--aggregate-status (items &optional compile-failed)
+  "Aggregate worst verdict across ITEMS plists honoring COMPILE-FAILED."
+  (cond
+   (compile-failed 'ce)
+   ((seq-some (lambda (r) (eq (plist-get r :status) 'ce)) items) 'ce)
+   ((seq-some (lambda (r) (eq (plist-get r :status) 'mle)) items) 'mle)
+   ((seq-some (lambda (r) (eq (plist-get r :status) 'tle)) items) 'tle)
+   ((seq-some (lambda (r) (eq (plist-get r :status) 'rte)) items) 'rte)
+   ((seq-some (lambda (r) (eq (plist-get r :status) 'wa)) items) 'wa)
+   ((and items (seq-every-p (lambda (r) (eq (plist-get r :status) 'ac)) items)) 'ac)
+   (t 'ok)))
+
+(defun cp--org-run-single-case (case-spec spec bin src _in-file exe &optional lang)
+  "Execute one CASE-SPEC using SPEC, BIN, SRC, and optional EXE for LANG."
   (let* ((id (plist-get case-spec :id))
          (input-data (or (plist-get case-spec :input) ""))
          (expected-raw (plist-get case-spec :expected))
-         (runner-cmd (if (eq (plist-get spec :mode) 'runner) bin exe))
-         (rargs (when (eq (plist-get spec :mode) 'runner)
-                  (append (plist-get spec :runner-args) (list src))))
+         (eff-mode (contest--effective-mode (or lang "") spec bin))
+         (runner-cmd (if (eq eff-mode 'runner) bin exe))
+         (rargs (when (eq eff-mode 'runner)
+                  (contest--build-runner-args (or lang "") spec bin src)))
          (run-res (cp--run-process-with-timeout
                    runner-cmd rargs input-data contest/timeout-seconds))
          (timed-out (plist-get run-res :timed-out))
+         (memory-exceeded (plist-get run-res :memory-exceeded))
+         (peak-rss-kb (or (plist-get run-res :peak-rss-kb) 0))
          (exit-code (plist-get run-res :exit-code))
          (elapsed-ms (plist-get run-res :elapsed-ms))
          (actual (or (plist-get run-res :output) ""))
          (stderr-out (or (plist-get run-res :stderr) ""))
-         (status 'ok))
-    (cond
-     (timed-out (setq status 'tle))
-     ((not (zerop exit-code)) (setq status 're))
-     ((and expected-raw
-           (not (string-empty-p (cp--normalize-output expected-raw))))
-      (setq status
-            (if (string= (cp--normalize-output actual)
-                         (cp--normalize-output expected-raw))
-                'ac
-              'wa))))
+         (status (contest--classify-case-verdict
+                  expected-raw actual exit-code timed-out memory-exceeded)))
     (list :id id :status status :elapsed-ms elapsed-ms :exit-code exit-code
-          :actual actual :stderr stderr-out :expected expected-raw)))
+          :peak-rss-kb peak-rss-kb :actual actual :stderr stderr-out :expected expected-raw)))
 
-(defun contest-run (&optional case-id sol-id with-debug)
-  "Execute active solution block for CASE-ID (all when nil) and SOL-ID.
-When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'."
+(defun contest--async-cleanup-step (state)
+  "Stop timers, kill subprocesses, and discard temp buffers for active step in STATE."
+  (when-let* ((tm (plist-get state :timeout-timer)))
+    (when (timerp tm) (cancel-timer tm))
+    (plist-put state :timeout-timer nil))
+  (when-let* ((rm (plist-get state :rss-timer)))
+    (when (timerp rm) (cancel-timer rm))
+    (plist-put state :rss-timer nil))
+  (when-let* ((p (plist-get state :proc)))
+    (plist-put state :proc nil)
+    (when (process-live-p p)
+      (ignore-errors (delete-process p))))
+  (when-let* ((ep (plist-get state :err-proc)))
+    (plist-put state :err-proc nil)
+    (when (process-live-p ep)
+      (ignore-errors (delete-process ep))))
+  (when-let* ((ob (plist-get state :out-buf)))
+    (plist-put state :out-buf nil)
+    (when (buffer-live-p ob) (kill-buffer ob)))
+  (when-let* ((eb (plist-get state :err-buf)))
+    (plist-put state :err-buf nil)
+    (when (buffer-live-p eb) (kill-buffer eb))))
+
+(defun contest--async-cleanup-solution-files (sol-state)
+  "Delete temporary source and binary files tracked in SOL-STATE."
+  (when sol-state
+    (when-let* ((src (plist-get sol-state :src)))
+      (ignore-errors (when (file-exists-p src) (delete-file src)))
+      (plist-put sol-state :src nil))
+    (when-let* ((exe (plist-get sol-state :exe)))
+      (ignore-errors (when (file-exists-p exe) (delete-file exe)))
+      (plist-put sol-state :exe nil))))
+
+(defun contest--async-state-valid-p (state)
+  "Return non-nil when async run STATE is still the active run for its buffer."
+  (let ((buf (plist-get state :buffer)))
+    (and (not (plist-get state :cancelled))
+         (buffer-live-p buf)
+         (with-current-buffer buf
+           (and contest--active-run
+                (eql (plist-get contest--active-run :id)
+                     (plist-get state :id)))))))
+
+(defun contest--async-refresh-src-buffer (state)
+  "Refresh linked `org-src' header-line for STATE when live."
+  (when-let* ((sb (plist-get state :src-buffer)))
+    (when (buffer-live-p sb)
+      (with-current-buffer sb
+        (contest-src--refresh-header)))))
+
+(defun contest--cancel-active-run (&optional silent)
+  "Cancel active asynchronous Contest run in current buffer.
+When SILENT is non-nil, suppress minibuffer notification and UI refresh."
+  (when contest--active-run
+    (let ((state contest--active-run))
+      (plist-put state :cancelled t)
+      (plist-put state :done t)
+      (setq contest--active-run nil)
+      (contest--async-cleanup-step state)
+      (contest--async-cleanup-solution-files (plist-get state :current-sol))
+      (unless silent
+        (when (eq (plist-get cp/org--last-status :status) 'running)
+          (setq cp/org--last-status (plist-get state :prev-status)))
+        (contest-ui-refresh)
+        (contest--async-refresh-src-buffer state)
+        (message "Contest: execução cancelada")))))
+
+(defun contest-cancel-run ()
+  "Cancel the currently running asynchronous Contest execution."
+  (interactive)
+  (if contest--active-run
+      (contest--cancel-active-run nil)
+    (message "Contest: nenhuma execução ativa")))
+
+(defun contest--async-summarize-solution (sol-state compile-failed compile-out compile-exit)
+  "Build finished solution result plist from SOL-STATE."
+  (let* ((results (nreverse (plist-get sol-state :case-results)))
+         (total (plist-get sol-state :total-cases))
+         (overall-status (contest--aggregate-status results compile-failed))
+         (passed (if compile-failed
+                     0
+                   (cl-count-if (lambda (r) (memq (plist-get r :status) '(ac ok))) results)))
+         (total-ms (if compile-failed
+                       0.0
+                     (cl-reduce #'+ results
+                                :key (lambda (r) (plist-get r :elapsed-ms))
+                                :initial-value 0.0)))
+         (first-res (car results))
+         (actual (if compile-failed compile-out (plist-get first-res :actual)))
+         (first-stderr (unless compile-failed (plist-get first-res :stderr)))
+         (expected-raw (when first-res (plist-get first-res :expected)))
+         (exit-code (if compile-failed compile-exit (plist-get first-res :exit-code))))
+    (list :status overall-status
+          :lang (plist-get sol-state :lang)
+          :sol-id (plist-get sol-state :sol-id)
+          :compile-failed compile-failed
+          :compile-out compile-out
+          :elapsed-ms total-ms
+          :exit-code exit-code
+          :passed passed
+          :total total
+          :actual actual
+          :stderr first-stderr
+          :expected expected-raw
+          :cases results)))
+
+(defun contest--async-on-timeout (state)
+  "Handle TLE timer expiration for active async case in STATE."
+  (when (contest--async-state-valid-p state)
+    (when-let* ((proc (plist-get state :proc)))
+      (when (process-live-p proc)
+        (plist-put state :timed-out t)
+        (ignore-errors (delete-process proc))))))
+
+(defun contest--async-on-rss-tick (state)
+  "Sample RSS memory for active async case in STATE and enforce MLE."
+  (when (contest--async-state-valid-p state)
+    (let ((mem-limit-kb (plist-get state :mem-limit-kb))
+          (proc (plist-get state :proc)))
+      (when (and mem-limit-kb proc (process-live-p proc))
+        (when-let* ((rss (contest--process-rss-kb (process-id proc))))
+          (when (> rss (or (plist-get state :peak-rss-kb) 0))
+            (plist-put state :peak-rss-kb rss))
+          (when (> rss mem-limit-kb)
+            (plist-put state :memory-exceeded t)
+            (ignore-errors (delete-process proc))))))))
+
+(defun contest--async-case-done (state proc _event)
+  "Sentinel callback completing one async test case PROC in STATE."
+  (when (and (not (process-live-p proc))
+             (contest--async-state-valid-p state)
+             (eq proc (plist-get state :proc)))
+    (let* ((t0 (plist-get state :t0))
+           (elapsed-ms (* 1000.0 (- (float-time) t0)))
+           (timed-out (plist-get state :timed-out))
+           (memory-exceeded (plist-get state :memory-exceeded))
+           (peak-rss-kb (or (plist-get state :peak-rss-kb) 0))
+           (exit-code (if (or timed-out memory-exceeded) -1 (process-exit-status proc)))
+           (out-buf (plist-get state :out-buf))
+           (err-buf (plist-get state :err-buf))
+           (err-proc (plist-get state :err-proc))
+           (case-spec (plist-get state :current-case))
+           (sol-state (plist-get state :current-sol)))
+      (when (and err-proc (process-live-p err-proc))
+        (ignore-errors (accept-process-output err-proc 0.01)))
+      (let* ((actual (if (buffer-live-p out-buf)
+                         (with-current-buffer out-buf (buffer-string))
+                       ""))
+             (stderr-str (if (buffer-live-p err-buf)
+                             (with-current-buffer err-buf (buffer-string))
+                           ""))
+             (oom-p (and (not timed-out)
+                         (not memory-exceeded)
+                         (not (zerop exit-code))
+                         (contest--stderr-oom-p stderr-str)))
+             (final-mle (or memory-exceeded oom-p))
+             (final-exit (if (or timed-out final-mle) -1 exit-code))
+             (expected-raw (plist-get case-spec :expected))
+             (status (contest--classify-case-verdict
+                      expected-raw actual final-exit timed-out final-mle)))
+        (contest--async-cleanup-step state)
+        (plist-put sol-state :case-results
+                   (cons (list :id (plist-get case-spec :id)
+                               :status status
+                               :elapsed-ms elapsed-ms
+                               :exit-code final-exit
+                               :peak-rss-kb peak-rss-kb
+                               :actual actual
+                               :stderr stderr-str
+                               :expected expected-raw)
+                         (plist-get sol-state :case-results)))
+        (contest--async-next-case state)))))
+
+(defun contest--async-next-case (state)
+  "Launch next pending test case for current solution in STATE."
+  (when (contest--async-state-valid-p state)
+    (let* ((sol-state (plist-get state :current-sol))
+           (pending (plist-get sol-state :pending-cases)))
+      (if (null pending)
+          (let ((summary (contest--async-summarize-solution sol-state nil "" 0)))
+            (contest--async-cleanup-solution-files sol-state)
+            (plist-put state :current-sol nil)
+            (plist-put state :completed-runs
+                       (cons summary (plist-get state :completed-runs)))
+            (contest--async-next-solution state))
+        (let* ((case-spec (car pending))
+               (lang (plist-get sol-state :lang))
+               (spec (plist-get sol-state :spec))
+               (bin (plist-get sol-state :bin))
+               (src (plist-get sol-state :src))
+               (exe (plist-get sol-state :exe))
+               (eff-mode (plist-get sol-state :effective-mode))
+               (cmd (if (eq eff-mode 'runner) bin exe))
+               (args (when (eq eff-mode 'runner)
+                       (contest--build-runner-args lang spec bin src)))
+               (input-data (or (plist-get case-spec :input) ""))
+               (payload (if (and input-data (not (string-suffix-p "\n" input-data)))
+                            (concat input-data "\n")
+                          (or input-data "")))
+               (timeout (or contest/timeout-seconds 3.0))
+               (mem-mb contest/memory-limit-mb)
+               (mem-limit-kb (when (and (numberp mem-mb) (> mem-mb 0)) (* mem-mb 1024)))
+               (coding-system-for-read 'utf-8)
+               (coding-system-for-write 'utf-8-unix)
+               (process-environment (append '("PYTHONUTF8=1"
+                                              "PYTHONIOENCODING=utf-8"
+                                              "LOCAL=1"
+                                              "CONTEST_LOCAL=1")
+                                            process-environment))
+               (out-buf (generate-new-buffer " *contest-runner-out*"))
+               (err-buf (generate-new-buffer " *contest-runner-err*"))
+               (err-proc (make-pipe-process :name "contest-runner-stderr"
+                                            :buffer err-buf
+                                            :coding 'utf-8
+                                            :sentinel #'ignore
+                                            :noquery t))
+               (proc nil))
+          (plist-put sol-state :pending-cases (cdr pending))
+          (plist-put state :current-case case-spec)
+          (plist-put state :out-buf out-buf)
+          (plist-put state :err-buf err-buf)
+          (plist-put state :err-proc err-proc)
+          (plist-put state :timed-out nil)
+          (plist-put state :memory-exceeded nil)
+          (plist-put state :peak-rss-kb 0)
+          (plist-put state :mem-limit-kb mem-limit-kb)
+          (plist-put state :t0 (float-time))
+          (setq proc (make-process :name "contest-runner"
+                                   :buffer out-buf
+                                   :stderr err-proc
+                                   :command (cons cmd args)
+                                   :connection-type 'pipe
+                                   :coding 'utf-8
+                                   :sentinel (lambda (p ev)
+                                               (contest--async-case-done state p ev))
+                                   :noquery t))
+          (plist-put state :proc proc)
+          (plist-put state :timeout-timer
+                     (run-at-time timeout nil #'contest--async-on-timeout state))
+          (when (and mem-limit-kb (not (eq system-type 'windows-nt)))
+            (plist-put state :rss-timer
+                       (run-at-time 0.05 0.05 #'contest--async-on-rss-tick state)))
+          (when (process-live-p proc)
+            (ignore-errors
+              (unless (string-empty-p payload)
+                (process-send-string proc payload))
+              (process-send-eof proc))))))))
+
+(defun contest--async-compile-done (state proc _event)
+  "Sentinel callback completing async compilation PROC in STATE."
+  (when (and (not (process-live-p proc))
+             (contest--async-state-valid-p state)
+             (eq proc (plist-get state :proc)))
+    (let* ((exit-code (process-exit-status proc))
+           (out-buf (plist-get state :out-buf))
+           (compile-out (if (buffer-live-p out-buf)
+                            (with-current-buffer out-buf (buffer-string))
+                          ""))
+           (sol-state (plist-get state :current-sol)))
+      (contest--async-cleanup-step state)
+      (if (zerop exit-code)
+          (contest--async-next-case state)
+        (let ((summary (contest--async-summarize-solution sol-state t compile-out exit-code)))
+          (contest--async-cleanup-solution-files sol-state)
+          (plist-put state :current-sol nil)
+          (plist-put state :completed-runs
+                     (cons summary (plist-get state :completed-runs)))
+          (contest--async-next-solution state))))))
+
+(defun contest--async-next-solution (state)
+  "Prepare, compile (if needed), and execute next solution in STATE."
+  (when (contest--async-state-valid-p state)
+    (let ((pending-sols (plist-get state :pending-sols)))
+      (if (null pending-sols)
+          (contest--async-finish state)
+        (let* ((prepared (car pending-sols))
+               (lang (plist-get prepared :lang))
+               (sol-id (plist-get prepared :sol-id))
+               (spec (plist-get prepared :spec))
+               (bin (plist-get prepared :bin))
+               (code (plist-get prepared :code))
+               (eff-mode (plist-get prepared :effective-mode))
+               (cases (plist-get state :cases))
+               (src (make-temp-file "cp-org-" nil (plist-get spec :ext)))
+               (exe (when (eq eff-mode 'compiled)
+                      (make-temp-file "cp-org-bin-" nil
+                                      (if (eq system-type 'windows-nt) ".exe" ".out"))))
+               (sol-state (list :lang lang :sol-id sol-id :spec spec :bin bin
+                                :src src :exe exe :effective-mode eff-mode
+                                :total-cases (length cases)
+                                :pending-cases cases
+                                :case-results nil)))
+          (plist-put state :pending-sols (cdr pending-sols))
+          (plist-put state :current-sol sol-state)
+          (let ((coding-system-for-write 'utf-8-unix))
+            (with-temp-file src (insert code)))
+          (if (eq eff-mode 'compiled)
+              (let* ((coding-system-for-read 'utf-8)
+                     (out-buf (generate-new-buffer " *contest-compile*"))
+                     (flags (contest--build-compile-args lang spec bin src exe))
+                     (proc (make-process :name "contest-compiler"
+                                         :buffer out-buf
+                                         :command (cons bin flags)
+                                         :connection-type 'pipe
+                                         :coding 'utf-8
+                                         :sentinel (lambda (p ev)
+                                                     (contest--async-compile-done state p ev))
+                                         :noquery t)))
+                (plist-put state :out-buf out-buf)
+                (plist-put state :proc proc))
+            (contest--async-next-case state)))))))
+
+(defun contest--async-finish (state)
+  "Finalize async Contest execution STATE and update `* Saída' and UI."
+  (when (contest--async-state-valid-p state)
+    (let* ((buf (plist-get state :buffer))
+           (mode (plist-get state :mode))
+           (runs (nreverse (plist-get state :completed-runs)))
+           (cases (plist-get state :cases))
+           (all-sols-count (plist-get state :all-sols-count)))
+      (with-current-buffer buf
+        (setq contest--active-run nil)
+        (if (eq mode 'all)
+            (let* ((overall-status (contest--aggregate-status runs))
+                   (passed-cases (cl-reduce #'+ runs
+                                            :key (lambda (r) (or (plist-get r :passed) 0))
+                                            :initial-value 0))
+                   (total-cases (cl-reduce #'+ runs
+                                           :key (lambda (r) (or (plist-get r :total) 0))
+                                           :initial-value 0))
+                   (sum-ms (cl-reduce #'+ runs
+                                      :key (lambda (r) (plist-get r :elapsed-ms))
+                                      :initial-value 0.0)))
+              (cp--org-update-output-section
+               overall-status sum-ms "" nil
+               (contest--format-all-solutions-body runs (length cases)))
+              (setq cp/org--last-status (list :status overall-status
+                                              :elapsed-ms sum-ms
+                                              :passed passed-cases
+                                              :total total-cases))
+              (contest-ui-refresh)
+              (contest--async-refresh-src-buffer state)
+              (message "Contest (todas): %s %d/%d casos em %d soluções (%.2f ms)"
+                       (upcase (symbol-name overall-status))
+                       passed-cases total-cases (length runs) sum-ms)
+              (plist-put state :result runs))
+          (let* ((run (car runs))
+                 (overall-status (plist-get run :status))
+                 (lang (plist-get run :lang))
+                 (sid (plist-get run :sol-id))
+                 (total (plist-get run :total))
+                 (passed (plist-get run :passed))
+                 (total-ms (plist-get run :elapsed-ms))
+                 (compile-failed (plist-get run :compile-failed))
+                 (actual (plist-get run :actual))
+                 (first-stderr (plist-get run :stderr))
+                 (expected-raw (plist-get run :expected))
+                 (results (plist-get run :cases))
+                 (sol-label (when (> all-sols-count 1)
+                              (format "Solução %s (%s)" sid lang))))
+            (if (and (= total 1) (not compile-failed) (not sol-label))
+                (cp--org-update-output-section
+                 overall-status total-ms actual expected-raw nil first-stderr)
+              (if compile-failed
+                  (cp--org-update-output-section 'ce 0.0 (plist-get run :compile-out) nil)
+                (cp--org-update-output-section
+                 overall-status total-ms actual expected-raw
+                 (cp--org-format-multi-case-body overall-status passed total total-ms results sol-label))))
+            (setq cp/org--last-status (list :status overall-status
+                                            :elapsed-ms total-ms
+                                            :passed passed
+                                            :total total))
+            (contest-ui-refresh)
+            (contest--async-refresh-src-buffer state)
+            (message "Contest (%s): %s (%.2f ms)" lang (upcase (symbol-name overall-status)) total-ms)
+            (plist-put state :result run)))
+        (plist-put state :done t)))))
+
+(defun contest--prepare-solution-spec (bounds with-debug)
+  "Validate toolchain and prepare runnable plist from solution BOUNDS and WITH-DEBUG."
+  (let* ((lang (plist-get bounds :lang))
+         (sol-id (plist-get bounds :id))
+         (entry (assoc lang cp/org-languages-alist))
+         (spec (cdr entry)))
+    (unless entry
+      (user-error "Linguagem '%s' não registrada em cp/org-languages-alist" lang))
+    (let ((bin (cp--resolve-language-binary entry)))
+      (unless bin
+        (user-error "Toolchain de '%s' não encontrado no PATH" lang))
+      (let* ((raw-code (plist-get bounds :code))
+             (dbg-code (when with-debug (cp--org-extract-debug-block lang)))
+             (code (if with-debug
+                       (cp--org-combine-with-debug lang raw-code dbg-code)
+                     (car (contest--ensure-dbg-noop lang raw-code 'run))))
+             (eff-mode (contest--effective-mode lang spec bin)))
+        (list :lang lang :sol-id sol-id :spec spec :bin bin
+              :code code :effective-mode eff-mode)))))
+
+(defun contest--start-async-run (mode sols cases with-debug all-sols-count &optional src-buf)
+  "Start asynchronous Contest execution for SOLS against CASES in MODE (`single' or `all')."
+  (let ((prepared-sols (mapcar (lambda (s) (contest--prepare-solution-spec s with-debug))
+                               sols))
+        (prev-status cp/org--last-status))
+    (contest--cancel-active-run t)
+    (let ((state (list :id (cl-incf contest--run-seq)
+                       :buffer (current-buffer)
+                       :src-buffer src-buf
+                       :mode mode
+                       :with-debug with-debug
+                       :cases cases
+                       :all-sols-count all-sols-count
+                       :pending-sols prepared-sols
+                       :completed-runs nil
+                       :prev-status prev-status
+                       :done nil
+                       :cancelled nil
+                       :result nil)))
+      (setq contest--active-run state
+            cp/org--last-status (list :status 'running :elapsed-ms 0.0))
+      (contest-ui-refresh)
+      (contest--async-refresh-src-buffer state)
+      (contest--async-next-solution state)
+      (if (or noninteractive contest/sync-execution)
+          (progn
+            (while (and (not (plist-get state :done))
+                        (not (plist-get state :cancelled)))
+              (accept-process-output nil 0.02))
+            (plist-get state :result))
+        state))))
+
+(defun contest--format-all-solutions-body (sol-runs total-cases)
+  "Format `* Saída' comparative body across SOL-RUNS for TOTAL-CASES."
+  (let* ((total-sols (length sol-runs))
+         (sum-ms (cl-reduce #'+ sol-runs :key (lambda (r) (plist-get r :elapsed-ms)) :initial-value 0.0))
+         (header (format "* Saída\nResumo: %d %s | %d %s | Tempo total: %.2f ms\n\n"
+                         total-sols (if (= total-sols 1) "solução" "soluções")
+                         total-cases (if (= total-cases 1) "caso" "casos")
+                         sum-ms))
+         (blocks nil))
+    (dolist (run sol-runs)
+      (let* ((sid (plist-get run :sol-id))
+             (lang (plist-get run :lang))
+             (st (plist-get run :status))
+             (passed (plist-get run :passed))
+             (total (plist-get run :total))
+             (ms (plist-get run :elapsed-ms))
+             (compile-failed (plist-get run :compile-failed))
+             (sol-head (format "** Solução %s (%s): %s (%d/%d) — %.2f ms\n"
+                               sid lang (upcase (symbol-name st)) passed total ms)))
+        (if compile-failed
+            (push (concat sol-head
+                          "\n#+begin_example\n"
+                          (string-trim-right (or (plist-get run :compile-out) "") "\n")
+                          "\n#+end_example\n")
+                  blocks)
+          (let ((case-chunks nil))
+            (dolist (res (plist-get run :cases))
+              (let* ((cid (plist-get res :id))
+                     (cst (plist-get res :status))
+                     (cms (plist-get res :elapsed-ms))
+                     (act (string-trim-right (or (plist-get res :actual) "") "\n"))
+                     (err-s (string-trim-right (or (plist-get res :stderr) "") "\n"))
+                     (exp (plist-get res :expected))
+                     (wa-diff (when (and (eq cst 'wa) exp)
+                                (cp--org-wa-diff-summary act exp))))
+                (push (concat
+                       (format "*** Caso %s: %s (%.2f ms)\n#+begin_example\n%s\n#+end_example\n"
+                               cid (upcase (symbol-name cst)) cms act)
+                       (if (and (eq cst 'wa) exp)
+                           (concat (format "\nEsperado:\n#+begin_example\n%s\n#+end_example\n"
+                                           (string-trim-right exp "\n"))
+                                   (if wa-diff (format "\nDiff: %s\n" wa-diff) ""))
+                         "")
+                       (if (not (string-empty-p err-s))
+                           (format "\nDebug (stderr):\n#+begin_example\n%s\n#+end_example\n" err-s)
+                         ""))
+                      case-chunks)))
+            (push (concat sol-head "\n" (mapconcat #'identity (nreverse case-chunks) "\n"))
+                  blocks)))))
+    (concat header (mapconcat #'identity (nreverse blocks) "\n"))))
+
+(defun contest-run (&optional case-id sol-id with-debug src-buf)
+  "Execute active solution block asynchronously for CASE-ID (all when nil) and SOL-ID.
+When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'.
+Optional SRC-BUF refreshes a linked `org-src' header-line on completion."
   (interactive (list nil nil current-prefix-arg))
   (let ((bounds (cp--org-solution-bounds sol-id)))
     (unless bounds
       (user-error "Nenhum bloco #+begin_src encontrado em * Solução (use <f8> ou <f11>)"))
-    (let* ((lang (plist-get bounds :lang))
-           (entry (assoc lang cp/org-languages-alist))
-           (spec (cdr entry))
-           (_ (unless entry
-                (user-error "Linguagem '%s' não registrada em cp/org-languages-alist" lang)))
-           (bin (cp--resolve-language-binary entry))
-           (_ (unless bin
-                (user-error "Toolchain de '%s' não encontrado no PATH" lang)))
-           (raw-code (plist-get bounds :code))
-           (dbg-code (when with-debug
-                       (cp--org-extract-debug-block lang)))
-           (code (if with-debug
-                     (cp--org-combine-with-debug lang raw-code dbg-code)
-                   (car (contest--ensure-dbg-noop lang raw-code 'run))))
+    (let* ((all-sols (cp--org-extract-solutions))
            (all-cases (or (cp--org-extract-test-cases)
                           (list (list :id "default" :input "" :expected nil))))
            (cases (if case-id
                       (or (seq-filter (lambda (c) (string= (plist-get c :id) case-id))
                                       all-cases)
                           (user-error "Caso de teste '%s' não encontrado" case-id))
-                    all-cases))
-           (src (make-temp-file "cp-org-" nil (plist-get spec :ext)))
-           (exe (when (eq (plist-get spec :mode) 'compiled)
-                  (make-temp-file "cp-org-bin-" nil
-                                  (if (eq system-type 'windows-nt) ".exe" ".out"))))
-           (compile-failed nil)
-           (compile-out "")
-           (compile-exit 0)
-           (results nil))
-      (unwind-protect
-          (progn
-            (let ((coding-system-for-write 'utf-8-unix))
-              (with-temp-file src (insert code)))
-            (when (eq (plist-get spec :mode) 'compiled)
-              (with-temp-buffer
-                (let* ((coding-system-for-read 'utf-8)
-                       (flags (append (plist-get spec :flags)
-                                      (when (cp--sanitizer-supported-p bin lang)
-                                        (plist-get spec :unix-flags))
-                                      (list src "-o" exe)))
-                       (c-exit (apply #'call-process bin nil (current-buffer) nil flags)))
-                  (unless (zerop c-exit)
-                    (setq compile-failed t
-                          compile-exit c-exit
-                          compile-out (buffer-string))))))
-            (unless compile-failed
-              (dolist (c cases)
-                (push (cp--org-run-single-case c spec bin src nil exe) results))
-              (setq results (nreverse results))))
-        (ignore-errors (when (file-exists-p src) (delete-file src)))
-        (ignore-errors (when (and exe (file-exists-p exe)) (delete-file exe))))
-      (let* ((total (length cases))
-             (overall-status
-              (cond
-               (compile-failed 'ce)
-               ((seq-some (lambda (r) (eq (plist-get r :status) 'tle)) results) 'tle)
-               ((seq-some (lambda (r) (eq (plist-get r :status) 're)) results) 're)
-               ((seq-some (lambda (r) (eq (plist-get r :status) 'wa)) results) 'wa)
-               ((seq-every-p (lambda (r) (eq (plist-get r :status) 'ac)) results) 'ac)
-               (t 'ok)))
-             (passed (cl-count-if (lambda (r) (memq (plist-get r :status) '(ac ok))) results))
-             (total-ms (if compile-failed
-                           0.0
-                         (cl-reduce #'+ results :key (lambda (r) (plist-get r :elapsed-ms)) :initial-value 0.0)))
-             (first-res (car results))
-             (actual (if compile-failed compile-out (plist-get first-res :actual)))
-             (first-stderr (unless compile-failed (plist-get first-res :stderr)))
-             (expected-raw (when first-res (plist-get first-res :expected)))
-             (exit-code (if compile-failed compile-exit (plist-get first-res :exit-code))))
-        (if (and (= total 1) (not compile-failed))
-            (cp--org-update-output-section
-             overall-status total-ms actual expected-raw nil first-stderr)
-          (if compile-failed
-              (cp--org-update-output-section 'ce 0.0 compile-out nil)
-            (cp--org-update-output-section
-             overall-status total-ms actual expected-raw
-             (cp--org-format-multi-case-body overall-status passed total total-ms results))))
-        (setq cp/org--last-status (list :status overall-status
-                                        :elapsed-ms total-ms
-                                        :passed passed
-                                        :total total))
-        (contest-ui-refresh)
-        (message "Contest (%s): %s (%.2f ms)" lang (upcase (symbol-name overall-status)) total-ms)
-        (list :status overall-status :lang lang :elapsed-ms total-ms :exit-code exit-code
-              :passed passed :total total :sol-id (plist-get bounds :id)
-              :actual actual :stderr first-stderr :expected expected-raw :cases results)))))
+                    all-cases)))
+      (contest--start-async-run 'single (list bounds) cases with-debug (length all-sols) src-buf))))
 
-(defun contest-run-debug (&optional case-id sol-id)
-  "Ensure `* Debug' exists and execute CASE-ID / SOL-ID with `dbg()' injected."
+(defun contest-run-all (&optional with-debug src-buf)
+  "Execute all solution blocks asynchronously against all test cases in `* Saída'.
+When WITH-DEBUG is non-nil, inject `* Debug' into each solution.
+Optional SRC-BUF refreshes a linked `org-src' header-line on completion."
+  (interactive)
+  (let ((sols (cp--org-extract-solutions)))
+    (unless sols
+      (user-error "Nenhum bloco #+begin_src encontrado em * Solução (use <f8> ou <f11>)"))
+    (if (= (length sols) 1)
+        (contest-run nil (plist-get (car sols) :id) with-debug src-buf)
+      (let ((cases (or (cp--org-extract-test-cases)
+                       (list (list :id "default" :input "" :expected nil)))))
+        (contest--start-async-run 'all sols cases with-debug (length sols) src-buf)))))
+
+(defun contest-run-debug (&optional case-id sol-id src-buf)
+  "Ensure `* Debug' exists and execute CASE-ID / SOL-ID asynchronously with `dbg()'."
   (interactive)
   (let ((created (contest--ensure-debug-section)))
     (setq contest--debug-inject-enabled t)
     (when created
       (contest-ui-refresh))
-    (contest-run case-id sol-id t)))
+    (contest-run case-id sol-id t src-buf)))
+
+(defun contest-run-debug-all (&optional src-buf)
+  "Ensure `* Debug' exists and run all solutions asynchronously with `dbg()'."
+  (interactive)
+  (let ((created (contest--ensure-debug-section)))
+    (setq contest--debug-inject-enabled t)
+    (when created
+      (contest-ui-refresh))
+    (contest-run-all t src-buf)))
 
 (defalias 'cp/org-run #'contest-run)
 
@@ -2399,14 +3631,19 @@ When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'."
       (dolist (eng try-engines)
         (pcase lang
           ((or "c" "cpp" "rust")
-           (let ((lldb-dap (executable-find "lldb-dap"))
-                 (lldb (executable-find "lldb"))
-                 (gdb (executable-find "gdb")))
+           (let* ((lldb-dap (executable-find "lldb-dap"))
+                  (lldb (executable-find "lldb"))
+                  (gdb (executable-find "gdb"))
+                  (prefer-gdb (member (contest--bin-basename bin) '("gcc" "g++"))))
              (cond
+              ((and (eq eng 'dape) (fboundp 'dape) prefer-gdb gdb)
+               (throw 'resolved (list :engine 'dape :tool "gdb" :bin gdb)))
               ((and (eq eng 'dape) (fboundp 'dape) lldb-dap)
                (throw 'resolved (list :engine 'dape :tool "lldb-dap" :bin lldb-dap)))
               ((and (eq eng 'dape) (fboundp 'dape) gdb)
                (throw 'resolved (list :engine 'dape :tool "gdb" :bin gdb)))
+              ((and (eq eng 'realgud) prefer-gdb (fboundp 'realgud:gdb) gdb)
+               (throw 'resolved (list :engine 'realgud :tool "gdb" :bin gdb)))
               ((and (eq eng 'realgud) (fboundp 'realgud--lldb) lldb)
                (throw 'resolved (list :engine 'realgud :tool "lldb" :bin lldb)))
               ((and (eq eng 'realgud) (fboundp 'realgud:gdb) gdb)
@@ -2414,9 +3651,10 @@ When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'."
               ((and (eq eng 'gud) gdb)
                (throw 'resolved (list :engine 'gud :tool "gdb" :bin gdb)))
               ((and (eq eng 'terminal) (or lldb gdb))
-               (throw 'resolved (list :engine 'terminal
-                                      :tool (if lldb "lldb" "gdb")
-                                      :bin (or lldb gdb)))))))
+               (let ((pick-gdb (and prefer-gdb gdb)))
+                 (throw 'resolved (list :engine 'terminal
+                                        :tool (if pick-gdb "gdb" (if lldb "lldb" "gdb"))
+                                        :bin (or pick-gdb lldb gdb))))))))
           ("python"
            (when bin
              (cond
@@ -2471,7 +3709,9 @@ When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'."
            (ext (plist-get spec :ext))
            (src (expand-file-name (concat (if (string= lang "java") "Solution" "solution") ext) dir))
            (in-file (expand-file-name "in.txt" dir))
-           (exe (when (eq (plist-get spec :mode) 'compiled)
+           (eff-mode (contest--effective-mode lang spec bin))
+           (needs-exe (and (eq eff-mode 'compiled) (not (string= lang "go"))))
+           (exe (when needs-exe
                   (expand-file-name (if (eq system-type 'windows-nt) "solution.exe" "solution.out") dir)))
            (lua-stepper (when (string= lang "lua")
                           (expand-file-name "contest-lua-dbg.lua" dir)))
@@ -2495,12 +3735,16 @@ When WITH-DEBUG is non-nil (interactive prefix argument), inject `* Debug'."
             (insert "\n")))
         (when lua-stepper
           (with-temp-file lua-stepper (insert (contest--lua-stepper-script)))))
-      (when (eq (plist-get spec :mode) 'compiled)
+      (when needs-exe
         (with-temp-buffer
           (let* ((coding-system-for-read 'utf-8)
-                 (flags (append (or (plist-get spec :debug-flags)
-                                    (plist-get spec :flags))
-                                (list src "-o" exe)))
+                 (flags (if (and (string= lang "haskell")
+                                 (string= (contest--bin-basename bin) "ghc"))
+                            (list "-g" "-o" exe src)
+                          (append (or (plist-get spec :debug-flags)
+                                      (plist-get spec :flags))
+                                  (contest--cpp-bits-include-flags lang bin)
+                                  (list src "-o" exe))))
                  (exit (apply #'call-process bin nil (current-buffer) nil flags)))
             (unless (zerop exit)
               (user-error "Erro ao compilar para debug:\n%s" (buffer-string))))))

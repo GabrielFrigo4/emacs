@@ -1288,9 +1288,9 @@ suppressing minibuffer write messages."
       (dolist (dir '("/usr/local/libexec/gnubin"
                      "/opt/homebrew/opt/coreutils/libexec/gnubin"
                      "/usr/local/opt/coreutils/libexec/gnubin"))
-       (when (file-directory-p dir)
-         (setenv "PATH" (concat dir path-separator (getenv "PATH")))
-         (add-to-list 'exec-path dir)))
+        (when (file-directory-p dir)
+          (setenv "PATH" (concat dir path-separator (getenv "PATH")))
+          (add-to-list 'exec-path dir)))
       (message "Aweshell: Userland alternado para GNU."))
      ((member m '("bsd" "BSD"))
       (setenv "SHELL_USERLAND" "bsd")

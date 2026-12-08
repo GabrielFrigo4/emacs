@@ -49,12 +49,12 @@ Em vez de criar `~/org/` à força ou misturar tarefas locais da máquina com do
 
 ---
 
-## ⚔️ Programação Competitiva Zero-Bloat em Org-mode (`cp` / `LeetCode`)
+## ⚔️ Programação Competitiva Zero-Bloat em Org-mode (`cp` / `Contest`)
 
-Uma única estrutura Org genérica funciona para **qualquer linguagem** suportada em `cp/org-languages-alist` (**Python, C++, C, Java, Rust, Go, Haskell, JS, TS, Lua**) sem templates pesados nem dependência de `ob-*`:
+Uma única estrutura Org genérica focada em **Codeforces, AtCoder, CSES, LeetCode, Advent of Code, Beecrowd, Judge0, ICPC/OBI/SBC, USACO, Kattis e SPOJ** funciona para **qualquer linguagem** suportada em `cp/org-languages-alist` (**Python, C++, C, Java, Rust, Go, Haskell, JS, TS, Lua**) sem templates pesados nem dependência de `ob-*`:
 
-- `C-c C-p o` (`cp/org` / alias `leetcode` / botão `LeetCode`): escolhe a linguagem desejada e abre o buffer efêmero `*cp-org*` em `org-mode` com `* Enunciado`, `* Entrada` (`#+NAME: input`), `* Saída Esperada` (`#+NAME: expected`), `* Solução` (`#+begin_src <lang>`) e `* Saída Obtida` — sem obrigar salvar em disco.
-- `<f9>` (`cp/compile-and-run` / `cp/org-run`): executa/compila a linguagem declarada no bloco `#+begin_src` em arquivos temporários (se instalada na máquina), preenche `* Saída Obtida` com tempo em `ms` e valida automaticamente **`AC (Accepted)`**, **`WA (Wrong Answer)`**, **`CE`** ou **`RE`**.
+- `C-c C-p o` (`contest` / aliases `cp/org` e `leetcode` / botão `Contest`): escolhe a linguagem e o toolchain (`linguagem (binário)`, ordenados lexicograficamente com instalados primeiro) e abre o caderno `*contest*` em `contest-mode` com `* Enunciado`, `* Casos` (`** Caso N` com `Entrada:` e `Esperado:`), `* Solução` (`** Solução N`) e `* Saída` — sem obrigar salvar em disco.
+- `<f2>` (`contest-run` / `cp/org-run`): compila e executa a solução ativa **assincronamente** (sem travar o Emacs, com cancelamento em `C-c C-p x` ou clicando em `Running...`), com limite de tempo (`3.0`s), memória (`256` MiB) e stack C/C++ (`256` MiB), preenchendo `* Saída` com veredito colorido e tempo em `ms` (**`AC`**, **`OK`**, **`WA`**, **`CE`**, **`RTE`**, **`TLE`** ou **`MLE`**); clique direito em `Run`/`Trace` roda todas as soluções em comparativo (total `casos×soluções`) e em `Copy`/`Solution` exporta todas em Markdown.
 - `C-c C-p n` (`cp/new-problem`) + `C-c C-p w` (`cp/workspace`): fluxo clássico de arquivo isolado + `in.txt`.
 - `C-c C-p i` (`cp/insert-snippet`): descobre dinamicamente arquivos `.cpp`/`.hpp`/`.h` em `$CP_TEMPLATES_DIR` ou `~/Workspace/Training/{Algorithms,Marathon}`.
 

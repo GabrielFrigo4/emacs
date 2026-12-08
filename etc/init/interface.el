@@ -1,4 +1,6 @@
 ;;; -*- lexical-binding: t -*-
+(require 'cl-lib)
+(require 'subr-x)
 ;; ----------------------------------------------------------------
 ;; Module: Emacs User Interface Configuration
 ;; ----------------------------------------------------------------
@@ -358,18 +360,19 @@ visual class is simultaneously displaying `*dashboard*'."
 
 (defun interface/dashboard-icon (fn name face raw-tty)
   "Render proportional Nerd Icon via FN for NAME and FACE unless RAW-TTY."
-  (if (or raw-tty (not (fboundp fn)))
-      ""
-    (let* ((nerd-icons-scale-factor 1.0)
-           (icon (funcall fn name :v-adjust -0.02))
-           (icon-family (or (bound-and-true-p nerd-icons-font-family)
-                            (interface/resolve-nerd-icons-font)
-                            "Symbols Nerd Font"))
-           (merged `(:inherit (,face interface/dashboard-button-face)
-                     :family ,icon-family
-                     :height 1.05
-                     :weight normal)))
-      (propertize icon 'face merged 'font-lock-face merged))))
+  (let ((icon (when (and (not raw-tty) (fboundp fn))
+                (let ((nerd-icons-scale-factor 1.0))
+                  (ignore-errors (funcall fn name :v-adjust -0.02))))))
+    (if (and (stringp icon) (not (string-empty-p icon)))
+        (let* ((icon-family (or (bound-and-true-p nerd-icons-font-family)
+                                (interface/resolve-nerd-icons-font)
+                                "Symbols Nerd Font"))
+               (merged `(:inherit (,face interface/dashboard-button-face)
+                                  :family ,icon-family
+                                  :height 1.05
+                                  :weight normal)))
+          (propertize icon 'face merged 'font-lock-face merged))
+      "")))
 
 (defun interface/dashboard-make-button (icon title help action face raw-tty)
   "Build a clean Dashboard navigator button tuple without square brackets.
@@ -418,7 +421,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
-            "Antigravity" "[M-x agy] Abrir Antigravity — C-u: escolher pasta"
+            "Antigravity" "[M-x agy] Abrir Antigravity — clique direito: escolher pasta"
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
@@ -578,6 +581,24 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
 
 (defvar-local interface/dashboard--pressed-widget nil
   "Dashboard widget pressed on `down-mouse-1' awaiting `mouse-1' release.")
+
+(defun interface/dashboard-secondary-click (&optional event)
+  "Invoke Dashboard widget at EVENT with prefix argument (secondary action)."
+  (interactive (list last-input-event))
+  (condition-case err
+      (let* ((ev (or event last-input-event))
+             (posn (and (listp ev) (event-start ev)))
+             (win (and (posnp posn) (posn-window posn)))
+             (pt (or (and (posnp posn) (posn-point posn)) (point))))
+        (when (and (window-live-p win) (not (eq win (selected-window))))
+          (select-window win))
+        (when-let* ((widget (interface/dashboard--widget-at-point pt)))
+          (let ((current-prefix-arg '(4)))
+            (widget-apply-action widget ev))
+          t))
+    (error
+     (message "Dashboard: %s" (error-message-string err))
+     nil)))
 
 (defun interface/dashboard--widget-at-point (pt)
   "Return Dashboard button or widget strictly at PT, or nil."
@@ -789,6 +810,9 @@ CLOSING-FRAME is excluded from the live window check."
                   (interface/show-dashboard f)))))
   (add-hook 'server-after-make-frame-hook #'interface/show-dashboard)
   (add-hook 'delete-frame-functions #'interface/cleanup-dashboard-buffers)
+  (when (boundp 'dashboard-mode-map)
+    (define-key dashboard-mode-map [down-mouse-3] #'ignore)
+    (define-key dashboard-mode-map [mouse-3] #'interface/dashboard-secondary-click))
   (add-hook 'dashboard-mode-hook #'interface/dashboard-setup-echo-help)
   (add-hook 'dashboard-mode-hook
             (lambda ()
