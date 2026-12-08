@@ -1535,6 +1535,43 @@ When PS-MAP-FLAGS-P is non-nil, map GNU `--flag' forms to PowerShell switches."
    (t
     (message "Não é um repositório Git ou Work Tree Got."))))
 
+(defun eshell/ec (&rest args)
+  "Open ARGS directly in Emacs buffers without spawning emacsclient."
+  (if (null args)
+      (switch-to-buffer (current-buffer))
+    (dolist (f (flatten-tree args))
+      (find-file (expand-file-name (format "%s" f))))))
+(defalias 'eshell/emacs-client #'eshell/ec)
+
+(defun eshell/oe (&rest args)
+  "Open ARGS in a new Emacs frame directly in Elisp."
+  (if (null args)
+      (make-frame)
+    (dolist (f (flatten-tree args))
+      (find-file-other-frame (expand-file-name (format "%s" f))))))
+(defalias 'eshell/open-emacs #'eshell/oe)
+(defalias 'eshell/emacs-open #'eshell/oe)
+
+(defun eshell/ek (&rest _args)
+  "Quit Emacs cleanly via `save-buffers-kill-emacs'."
+  (save-buffers-kill-emacs))
+(defalias 'eshell/emacs-kill #'eshell/ek)
+
+(defun eshell/er (&rest _args)
+  "Restart Emacs natively via `restart-emacs'."
+  (if (fboundp 'restart-emacs)
+      (restart-emacs)
+    (save-buffers-kill-emacs)))
+(defalias 'eshell/emacs-restart #'eshell/er)
+
+(defun eshell/es (&rest _args)
+  "Ensure Emacs server is running natively."
+  (require 'server)
+  (unless (server-running-p)
+    (server-start))
+  "Emacs server ativo.")
+(defalias 'eshell/emacs-start #'eshell/es)
+
 (defun eshell/take (&rest args)
   "Create directory and navigate into it."
   (if (null args)

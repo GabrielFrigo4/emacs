@@ -412,8 +412,30 @@ Falls back cleanly to `doc-view-mode' without hijacking buffers when absent."
 (setq-default image-auto-resize 'fit-window
               image-use-external-converter t)
 
-(add-to-list 'auto-mode-alist '("\\.\\(zip\\|7z\\|jar\\|whl\\|apk\\)\\'" . archive-mode))
-(add-to-list 'auto-mode-alist '("\\.\\(tar\\|tgz\\|tar\\.gz\\|tar\\.bz2\\|tbz2\\|tar\\.xz\\|txz\\|tar\\.zst\\|tzst\\)\\'" . tar-mode))
+(add-to-list 'auto-mode-alist
+             '("\\.\\(zip\\|7z\\|jar\\|whl\\|apk\\|deb\\|ar\\|a\\|vsix\\|xpi\\|nupkg\\|war\\|ear\\|cbz\\)\\'" . archive-mode))
+(add-to-list 'auto-mode-alist
+             '("\\.\\(tar\\|tgz\\|tar\\.gz\\|tar\\.bz2\\|tbz2\\|tar\\.xz\\|txz\\|tar\\.zst\\|tzst\\|tar\\.lz4\\|tlz4\\|tar\\.br\\|tbr\\|tar\\.lz\\|tlz\\|tar\\.lzma\\|tlzma\\|tar\\.lzo\\|tlzo\\|tar\\.Z\\|tZ\\|pkg\\)\\'" . tar-mode))
+
+(with-eval-after-load 'jka-compr
+  (dolist (entry
+           '(("\\.lz4\\'" "lz4 compressing" "lz4" ("-q" "-c") "lz4 uncompressing" "lz4" ("-d" "-q" "-c") nil t "\x04\x22\x4d\x18")
+             ("\\.br\\'" "brotli compressing" "brotli" ("-c") "brotli uncompressing" "brotli" ("-d" "-c") nil t nil)
+             ("\\.lz\\'" "lzip compressing" "lzip" ("-c") "lzip uncompressing" "lzip" ("-d" "-c") nil t "LZIP")
+             ("\\.lzo\\'" "lzop compressing" "lzop" ("-c") "lzop uncompressing" "lzop" ("-d" "-c") nil t "\x89LZO")))
+    (unless (assoc (car entry) jka-compr-compression-info-list)
+      (add-to-list 'jka-compr-compression-info-list entry)))
+  (when (fboundp 'jka-compr-update)
+    (jka-compr-update)))
+(auto-compression-mode 1)
+
+(with-eval-after-load 'dired-aux
+  (dolist (rule '(("\\.zip\\'" . "zip -r %o %i")
+                  ("\\.tar\\.gz\\'" . "tar -czf %o %i")
+                  ("\\.tar\\.xz\\'" . "tar -cJf %o %i")
+                  ("\\.tar\\.zst\\'" . "tar --zstd -cf %o %i")
+                  ("\\.7z\\'" . "7z a %o %i")))
+    (add-to-list 'dired-compress-files-alist rule)))
 
 (setq-default proced-auto-update-flag t
               proced-auto-update-interval 2
