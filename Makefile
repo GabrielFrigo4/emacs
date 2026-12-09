@@ -7,7 +7,9 @@ MAKEFLAGS += --no-print-directory -s
 # Makefile: Emacs Lisp Suite
 # ----------------------------------------------------------------
 
-.PHONY: help hooks test batch test-filter test-guards test-suites indent format prettier ci upmodes treesit update clean audit actions actions-logs actions-rerun
+.PHONY: help hooks test batch test-filter test-guards test-suites indent format prettier ci upmodes treesit update clean audit actions actions-logs actions-rerun actions-audit
+
+ACTIONS_REPOS = .
 
 ### ================================
 ### HELP & DOCUMENTATION
@@ -40,6 +42,7 @@ help:
 	@printf "  \x1b[1;32m%-16s\x1b[0m %s\n" "actions" "Exibe o status dos últimos runs do GitHub Actions (gh)"
 	@printf "  \x1b[1;32m%-16s\x1b[0m %s\n" "actions-logs" "Exibe os logs de falha dos últimos runs no GitHub Actions"
 	@printf "  \x1b[1;32m%-16s\x1b[0m %s\n" "actions-rerun" "Re-executa apenas jobs falhos/cancelados no GitHub Actions"
+	@printf "  \x1b[1;32m%-16s\x1b[0m %s\n" "actions-audit" "Auditoria completa de CI/CD (7 OSes, logs e benchmarks)"
 
 ### ================================
 ### GIT HOOKS & PERMISSIONS
@@ -180,20 +183,60 @@ indent:
 ci: test
 	echo "🚀 Emacs 100% pronto para produção!"
 
+### ================================
+### GITHUB ACTIONS CLI
+### ================================
 actions:
-	@command -v gh > "/dev/null" 2>&1 || { printf '❌ GitHub CLI (gh) não encontrado no PATH.\n' >&2; exit 1; }
-	@for id in $$(gh run list --limit 2 --json databaseId,workflowName --jq 'sort_by(.workflowName) | .[].databaseId'); do \
-		gh run view "$$id"; \
+	if ! command -v gh > "/dev/null" 2>&1; then \
+		echo "Erro: GitHub CLI (gh) não encontrado."; \
+		exit 1; \
+	fi
+	for _r in $(ACTIONS_REPOS); do \
+		[ -e "$$_r/.git" ] || continue; \
+		if [ "$(ACTIONS_REPOS)" != "." ]; then printf "\n=== %s ===\n" "$$_r"; fi; \
+		( \
+			cd "$$_r" && \
+			for _id in $$(gh run list --limit 10 --json databaseId,workflowName --jq 'group_by(.workflowName) | map(max_by(.databaseId)) | sort_by(.workflowName) | .[].databaseId'); do \
+				gh run view "$$_id"; \
+			done \
+		); \
 	done
 
 actions-logs:
-	@command -v gh > "/dev/null" 2>&1 || { printf '❌ GitHub CLI (gh) não encontrado no PATH.\n' >&2; exit 1; }
-	@for id in $$(gh run list --limit 2 --json databaseId,conclusion --jq '.[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .databaseId'); do \
-		gh run view "$$id" --log-failed; \
+	if ! command -v gh > "/dev/null" 2>&1; then \
+		echo "Erro: GitHub CLI (gh) não encontrado."; \
+		exit 1; \
+	fi
+	for _r in $(ACTIONS_REPOS); do \
+		[ -e "$$_r/.git" ] || continue; \
+		if [ "$(ACTIONS_REPOS)" != "." ]; then printf "\n=== %s ===\n" "$$_r"; fi; \
+		( \
+			cd "$$_r" && \
+			for _id in $$(gh run list --limit 10 --json databaseId,workflowName,conclusion --jq 'group_by(.workflowName) | map(max_by(.databaseId)) | sort_by(.workflowName) | .[] | select(.conclusion=="failure" or .conclusion=="cancelled") | .databaseId'); do \
+				gh run view "$$_id" --log-failed; \
+			done \
+		); \
 	done
 
 actions-rerun:
-	@command -v gh > "/dev/null" 2>&1 || { printf '❌ GitHub CLI (gh) não encontrado no PATH.\n' >&2; exit 1; }
-	@for id in $$(gh run list --limit 2 --json databaseId,conclusion --jq '.[] | select(.conclusion == "failure" or .conclusion == "cancelled") | .databaseId'); do \
-		gh run rerun "$$id" --failed; \
+	if ! command -v gh > "/dev/null" 2>&1; then \
+		echo "Erro: GitHub CLI (gh) não encontrado."; \
+		exit 1; \
+	fi
+	for _r in $(ACTIONS_REPOS); do \
+		[ -e "$$_r/.git" ] || continue; \
+		if [ "$(ACTIONS_REPOS)" != "." ]; then printf "\n=== %s ===\n" "$$_r"; fi; \
+		( \
+			cd "$$_r" && \
+			for _id in $$(gh run list --limit 10 --json databaseId,workflowName,conclusion --jq 'group_by(.workflowName) | map(max_by(.databaseId)) | sort_by(.workflowName) | .[] | select(.conclusion=="failure" or .conclusion=="cancelled") | .databaseId'); do \
+				gh run rerun "$$_id" --failed; \
+			done \
+		); \
 	done
+
+actions-audit:
+	if ! command -v gh > "/dev/null" 2>&1; then \
+		echo "Erro: GitHub CLI (gh) não encontrado."; \
+		exit 1; \
+	fi
+	PYTHONDONTWRITEBYTECODE=1 python3 -c 'import json, os, re, subprocess, sys; OS = {"Linux": 1, "FreeBSD": 2, "OpenBSD": 3, "NetBSD": 4, "illumos": 5, "macOS": 6, "Windows": 7}; SIG = re.compile(r"(\b\d+(?:\.\d+)?\s*ms\b|ULTRA|PASS|WARN|APROVADO|REPROVADO|Daemon smoke OK|Elisp lint passed|OK: test-|Benchmark completed|Detected OS:|Todos os loaders|Todos os testes)"); NOISE = re.compile(r"(cache\.restoreCache|Skip cache|apt-get|Failed to fetch|qemu-system|ipxe-qemu|warning: terminate)"); gh = lambda c, *a: subprocess.run(["gh", *a], cwd=c, capture_output=True, text=True); ok = lambda n: next(((v, n) for k, v in OS.items() if k in n), (99, n)); ic = lambda c: "✅" if c == "success" else ("❌" if c in ("failure", "cancelled") else "⏳"); repos = [r for r in sys.argv[1:] if os.path.exists(os.path.join(r, ".git"))]; fails = [0]; [(print("\n==================== {} ====================".format(r)), (lambda p: print("  [ERRO gh] " + p.stderr.strip()) if p.returncode != 0 else (lambda lt: [(print("\n  [{}] run {} | status={} | conclusion={} | {}".format(w, lt[w]["databaseId"], lt[w].get("status", "?"), lt[w].get("conclusion") or "running", lt[w].get("displayTitle", ""))), (lambda jp: [((lambda jn, js, jc, jid, s, e: (print("    {} {:<26} | {}/{} | {} -> {}".format(ic(jc), jn, js, jc, s, e)), (fails.__setitem__(0, fails[0] + 1), (lambda fl: fl and (print("       [LOG FAILED - ultimas 35 linhas]"), [print("         " + ln) for ln in fl]))([ln for ln in gh(r, "run", "view", "--job", jid, "--log-failed").stdout.splitlines() if ln.strip()][-35:])) if jc in ("failure", "cancelled") else ((lambda hs: hs and (print("       [SINAIS / BENCHMARKS]"), [print("         " + ln[-160:]) for ln in hs]))([ln for ln in gh(r, "run", "view", "--job", jid, "--log").stdout.splitlines() if SIG.search(ln) and not NOISE.search(ln) and "[group]" not in ln and "[endgroup]" not in ln][-10:]) if w in ("Tests", "Test") and js == "completed" else None)))(j.get("name", "?"), j.get("status", "?"), j.get("conclusion") or "running", str(j["databaseId"]), (j.get("startedAt") or "")[11:19], (j.get("completedAt") or "")[11:19])) for j in sorted(json.loads(jp.stdout).get("jobs", []), key=lambda x: ok(x.get("name", "")))] if jp.stdout.strip() else None)(gh(r, "run", "view", str(lt[w]["databaseId"]), "--json", "jobs"))) for w in sorted(lt)])({w: max([x for x in json.loads(p.stdout) if x.get("workflowName", "?") == w], key=lambda x: x["databaseId"]) for w in {x.get("workflowName", "?") for x in json.loads(p.stdout)}}))(gh(r, "run", "list", "--limit", "10", "--json", "databaseId,workflowName,status,conclusion,displayTitle"))) for r in repos]; print("\nResumo: {} repo(s) auditado(s) | {} job(s) com falha/cancelamento".format(len(repos), fails[0]))' $(ACTIONS_REPOS)
