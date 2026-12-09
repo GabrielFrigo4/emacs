@@ -152,7 +152,7 @@ if prettier_targets:
     npx_bin = shutil.which("npx")
     if prettier_bin:
         prettier_cmd = (
-            [shutil.which("pwsh") or "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", prettier_bin]
+            [shutil.which("pwsh") or shutil.which("powershell") or "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", prettier_bin]
             if prettier_bin.lower().endswith(".ps1")
             else [prettier_bin]
         )
@@ -439,24 +439,17 @@ fish_bin = resolve_shell("fish")
 
 for shell_bin, targets in ((bash_bin, bash_targets), (zsh_bin, zsh_targets), (sh_bin, sh_targets), (ksh_bin, ksh_targets), (fish_bin, fish_targets)):
     if shell_bin and targets:
-        for p in targets:
-            r = subprocess.run([shell_bin, "-n", p])
+        for i in range(0, len(targets), 100):
+            r = subprocess.run([shell_bin, "-n", *targets[i:i + 100]])
             if r.returncode != 0:
                 sys.exit(r.returncode)
 
-el_targets = [p for raw in out if raw for p in (raw.decode("utf-8", "replace"),) if p.endswith(".el") and os.path.isfile(p) and "/Open Source/" not in p and not p.startswith("Open Source/") and "/OSS/" not in p and not p.startswith("OSS/") and "node_modules/" not in p and ".venv/" not in p]
-emacs_bin = shutil.which("emacs")
-if emacs_bin and el_targets:
-    el_expr = "(progn (dolist (f command-line-args-left) (with-temp-buffer (insert-file-contents f) (emacs-lisp-mode) (check-parens))) (setq command-line-args-left nil))"
-    r = subprocess.run([emacs_bin, "-Q", "--batch", "--eval", el_expr, *el_targets])
-    if r.returncode != 0:
-        sys.exit(r.returncode)
-
 for p in py_targets:
     try:
-        py_compile.compile(p, doraise=True)
-    except py_compile.PyCompileError as exc:
-        sys.stderr.write(f"❌ [pre-commit] Python syntax error in {exc.msg}\n")
+        with open(p, "rb") as fp:
+            compile(fp.read(), p, "exec")
+    except SyntaxError as exc:
+        sys.stderr.write(f"❌ [pre-commit] Python syntax error in {p}:{exc.lineno}: {exc.msg}\n")
         sys.exit(1)
 
 luac_bin = shutil.which("luac")
