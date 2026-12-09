@@ -182,7 +182,7 @@ ci: test
 
 actions:
 	@command -v gh > "/dev/null" 2>&1 || { printf '❌ GitHub CLI (gh) não encontrado no PATH.\n' >&2; exit 1; }
-	@for id in $$(gh run list --limit 2 --json databaseId --jq '.[].databaseId'); do \
+	@for id in $$(gh run list --limit 2 --json databaseId,workflowName --jq 'sort_by(.workflowName) | .[].databaseId'); do \
 		gh run view "$$id"; \
 	done
 
