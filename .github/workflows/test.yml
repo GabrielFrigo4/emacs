@@ -100,6 +100,9 @@ jobs:
                       _fallback="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/11.0/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/10.0/All"
                       export PKG_PATH="${_conf_path:+${_conf_path};}${_fallback}"
                       pkg_add emacs-nox11 || pkg_add emacs30-nox11 || pkg_add emacs29-nox11 || pkg_add emacs
+                      pkg_add python312 || pkg_add python311 || true
+                      _py="$(command -v python3.12 || command -v python3.11 || true)"
+                      if [ -n "${_py}" ] && ! command -v python3 > "/dev/null" 2>&1; then ln -sf "${_py}" /usr/pkg/bin/python3; fi
                   run: |
                       export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
