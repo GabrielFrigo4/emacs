@@ -119,7 +119,7 @@ jobs:
                   }
 
     freebsd:
-        name: 😈 FreeBSD (15.x) Matrix
+        name: 😈 FreeBSD Matrix
         runs-on: ubuntu-24.04
         steps:
             - name: Checkout Code
@@ -130,7 +130,6 @@ jobs:
             - name: Run Offline Emacs Validation in FreeBSD
               uses: vmactions/freebsd-vm@v1
               with:
-                  release: "15"
                   usesh: true
                   cache-after-prepare: true
                   envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
@@ -141,7 +140,7 @@ jobs:
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
 
     openbsd:
-        name: 🐡 OpenBSD (7.x) Matrix
+        name: 🐡 OpenBSD Matrix
         runs-on: ubuntu-24.04
         steps:
             - name: Checkout Code
@@ -163,7 +162,7 @@ jobs:
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
 
     netbsd:
-        name: 🚩 NetBSD (11.x) Matrix
+        name: 🚩 NetBSD Matrix
         runs-on: ubuntu-24.04
         steps:
             - name: Checkout Code
