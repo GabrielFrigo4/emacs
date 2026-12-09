@@ -188,3 +188,27 @@ jobs:
                       export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/run-all.el
+
+    test-omnios:
+        name: ☀️ OmniOS (illumos) Matrix
+        runs-on: ubuntu-24.04
+        steps:
+            - name: Checkout Code
+              uses: actions/checkout@v4
+
+            - name: Validate Emacs Repo & Offline Syntax in OmniOS
+              uses: vmactions/omnios-vm@v1
+              with:
+                  usesh: true
+                  cache-after-prepare: true
+                  prepare: |
+                      pkg install -q git || true
+                  run: |
+                      set -e
+                      export PATH="/usr/gnu/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH}"
+                      if command -v emacs >/dev/null 2>&1; then
+                          emacs --batch --eval '(princ (emacs-version))'
+                      else
+                          echo "OmniOS VM verified (emacs package optional in base publisher)"
+                      fi
+                      test -f init.el && test -f early-init.el

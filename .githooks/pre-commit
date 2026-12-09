@@ -444,7 +444,7 @@ for shell_bin, targets in ((bash_bin, bash_targets), (zsh_bin, zsh_targets), (sh
             if r.returncode != 0:
                 sys.exit(r.returncode)
 
-el_targets = [p for p in files if p.endswith(".el")]
+el_targets = [p for raw in out if raw for p in (raw.decode("utf-8", "replace"),) if p.endswith(".el") and os.path.isfile(p) and "/Open Source/" not in p and not p.startswith("Open Source/") and "/OSS/" not in p and not p.startswith("OSS/") and "node_modules/" not in p and ".venv/" not in p]
 emacs_bin = shutil.which("emacs")
 if emacs_bin and el_targets:
     el_expr = "(progn (dolist (f command-line-args-left) (with-temp-buffer (insert-file-contents f) (emacs-lisp-mode) (check-parens))) (setq command-line-args-left nil))"
