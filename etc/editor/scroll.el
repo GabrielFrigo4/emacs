@@ -20,12 +20,17 @@
                                       'nov-mode 'dashboard-mode)
                 (let* ((large-or-remote (or (file-remote-p default-directory)
                                             (> (buffer-size) 204800)))
+                       (wstart (ignore-errors (window-start win)))
+                       (at-top (or (not (numberp wstart)) (= wstart (point-min))))
                        (content-fits
                         (and (not large-or-remote)
+                             at-top
                              (if (fboundp 'window-text-pixel-size)
                                  (let* ((body-px (window-body-height win t))
+                                        (char-h (max 16 (or (ignore-errors (frame-char-height target)) 16)))
+                                        (y-limit (+ body-px (* 4 char-h)))
                                         (px (ignore-errors
-                                              (cdr (window-text-pixel-size win nil nil nil (1+ body-px) nil)))))
+                                              (cdr (window-text-pixel-size win (point-min) (point-max) nil y-limit nil)))))
                                    (if (numberp px)
                                        (<= px body-px)
                                      (<= (line-number-at-pos (point-max))

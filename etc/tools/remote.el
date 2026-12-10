@@ -22,6 +22,13 @@
 (declare-function shell/open-wsl "etc/tools/shell")
 (declare-function tramp-file-name-p "tramp")
 (declare-function tramp-file-name-method "tramp")
+(declare-function tramp-tramp-file-p "tramp")
+(declare-function tramp-dissect-file-name "tramp")
+(declare-function tramp-get-connection-property "tramp-cache")
+(declare-function tramp-set-connection-property "tramp-cache")
+(declare-function tramp-send-command-and-check "tramp-sh")
+(defvar dired-actual-switches)
+(defvar dired-use-ls-dired)
 
 (defvar tramp-ssh-controlmaster-options)
 (defvar tramp-connection-timeout)
@@ -91,6 +98,8 @@
     (when (eq system-type 'windows-nt)
       (setq tramp-chunksize 500))
     (when (boundp 'tramp-remote-path)
+      (dolist (dir '("/opt/homebrew/bin" "/usr/pkg/bin" "/usr/local/bin"))
+        (add-to-list 'tramp-remote-path dir))
       (add-to-list 'tramp-remote-path 'tramp-own-remote-path))
     (when (and (not (eq system-type 'windows-nt))
                (fboundp 'connection-local-set-profile-variables)
@@ -100,7 +109,14 @@
        '((tramp-direct-async-process . t)))
       (connection-local-set-profiles
        '(:application tramp :protocol "ssh")
-       'remote-direct-async-process)))
+       'remote-direct-async-process)
+      (connection-local-set-profile-variables
+       'remote-portable-dired
+       '((dired-listing-switches . "-alh")
+         (dired-use-ls-dired . nil)))
+      (connection-local-set-profiles
+       '(:application tramp)
+       'remote-portable-dired)))
   (remote--register-container-tramp-methods)
   (remote--install-jupyter-tramp-guard)
   (when (and (boundp 'vc-ignore-dir-regexp)
@@ -116,6 +132,32 @@
                (boundp 'tramp-file-name-regexp)
                (stringp tramp-file-name-regexp))
       (add-to-list 'recentf-exclude tramp-file-name-regexp))))
+
+(defun remote/dired-sync-remote-switches ()
+  "Use `--group-directories-first' on remote GNU `ls', falling back to `-alh' on BSD/BusyBox."
+  (when (and (file-remote-p default-directory)
+             (fboundp 'tramp-tramp-file-p)
+             (tramp-tramp-file-p default-directory)
+             (fboundp 'tramp-dissect-file-name)
+             (fboundp 'tramp-get-connection-property)
+             (fboundp 'tramp-set-connection-property)
+             (fboundp 'tramp-send-command-and-check))
+    (let* ((vec (tramp-dissect-file-name default-directory))
+           (cached (tramp-get-connection-property vec "remote-gnu-ls-group-dirs" 'unset))
+           (gnu-ls-p (if (eq cached 'unset)
+                         (let ((ok (ignore-errors
+                                     (tramp-send-command-and-check
+                                      vec "ls --group-directories-first -d ."))))
+                           (tramp-set-connection-property
+                            vec "remote-gnu-ls-group-dirs" (if ok t nil))
+                           ok)
+                       cached)))
+      (setq-local dired-use-ls-dired (if gnu-ls-p t nil))
+      (setq-local dired-actual-switches
+                  (if gnu-ls-p "-alh --group-directories-first" "-alh")))))
+
+(with-eval-after-load 'dired
+  (add-hook 'dired-before-readin-hook #'remote/dired-sync-remote-switches))
 
 (add-hook 'elpaca-after-init-hook #'remote--install-jupyter-tramp-guard)
 

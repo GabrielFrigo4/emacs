@@ -99,7 +99,7 @@ for path in staged_existing:
         stderr=subprocess.DEVNULL,
     )
 
-staged_acm = [p for p in git_z("diff", "--cached", "-z", "--name-only", "--diff-filter=ACM") if os.path.isfile(p)]
+staged_acm = [p for p in git_z("diff", "--cached", "-z", "--name-only", "--diff-filter=ACMR") if os.path.isfile(p)]
 staged_attrs = check_attrs(staged_acm)
 for path in staged_acm:
     info = staged_attrs.get(path, {})
@@ -150,15 +150,20 @@ prettier_targets = [
 if prettier_targets:
     prettier_bin = shutil.which("prettier")
     npx_bin = shutil.which("npx")
+    prettier_res = None
     if prettier_bin:
         prettier_cmd = (
             [shutil.which("pwsh") or shutil.which("powershell") or "pwsh", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", prettier_bin]
             if prettier_bin.lower().endswith(".ps1")
             else [prettier_bin]
         )
-        subprocess.run([*prettier_cmd, "--write", "--", *prettier_targets], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        prettier_res = subprocess.run([*prettier_cmd, "--write", "--", *prettier_targets], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     elif npx_bin:
-        subprocess.run([npx_bin, "--no-install", "prettier", "--write", "--", *prettier_targets], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        prettier_res = subprocess.run([npx_bin, "--no-install", "prettier", "--write", "--", *prettier_targets], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if prettier_res is None:
+        sys.stderr.write(f"⚠️  [pre-commit] prettier not found in PATH; skipped formatting {len(prettier_targets)} file(s).\n")
+    elif prettier_res.returncode != 0:
+        sys.stderr.write(f"⚠️  [pre-commit] prettier failed (exit {prettier_res.returncode}); check formatting before pushing.\n")
 
 if os.path.isfile(".scripts/audit/banners.py"):
     sh_staged = [p for p in staged_acm if p.endswith(".sh")]
