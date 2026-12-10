@@ -1631,25 +1631,23 @@ or running code never shifts toolbar tiers."
 
 (defun contest--3zone-pads (avail left center right lw cw rw)
   "Return `(PAD-CENTER . PAD-RIGHT)' display strings for 3-zone header layout.
-Uses exact pixel geometry on GUI frames (Emacs 29+) so both outer margins
-and both inner gaps around CENTER are pixel-symmetric; falls back to
-column geometry on TTY or older Emacs."
+Uses exact pixel geometry anchored at `left-fringe' (window x=0) on GUI
+frames (Emacs 29+) so alignment is immune to `display-line-numbers-mode'
+and both outer margins and inner gaps around CENTER are pixel-symmetric;
+falls back to column geometry on TTY or older Emacs."
   (if (and (display-graphic-p) (fboundp 'string-pixel-width))
       (let* ((char-px (max 1 (frame-char-width)))
              (div-px (or (ignore-errors (window-right-divider-width)) 0))
-             (lfringe-px (or (car (ignore-errors (window-fringes))) 0))
-             (lmargin-px (* char-px (or (car (ignore-errors (window-margins))) 0)))
-             (origin-px (+ lfringe-px lmargin-px))
              (bar-px (- (window-pixel-width) div-px))
              (left-end-px (+ char-px (string-pixel-width left)))
              (right-px (string-pixel-width right))
              (center-px (string-pixel-width center))
-             (right-start-px (- bar-px (* 2 origin-px) char-px right-px))
+             (right-start-px (- bar-px char-px right-px))
              (free-gap-px (- right-start-px left-end-px)))
         (when (>= free-gap-px (+ center-px (* 2 char-px)))
           (let ((center-x-px (+ left-end-px (/ (- free-gap-px center-px) 2))))
-            (cons (propertize " " 'display `(space :align-to (,center-x-px)))
-                  (propertize " " 'display `(space :align-to (,right-start-px)))))))
+            (cons (propertize " " 'display `(space :align-to (+ left-fringe (,center-x-px))))
+                  (propertize " " 'display `(space :align-to (+ left-fringe (,right-start-px))))))))
     (let* ((left-end (+ 1 lw))
            (right-start (- avail rw 1))
            (free-gap (- right-start left-end)))
@@ -1657,6 +1655,13 @@ column geometry on TTY or older Emacs."
         (let ((center-col (+ left-end (/ (- free-gap cw) 2))))
           (cons (propertize " " 'display `(space :align-to ,center-col))
                 (propertize " " 'display `(space :align-to (- right ,(+ rw 1))))))))))
+
+(defun contest--header-lead-space ()
+  "Return leading outer-margin spacer matching right-edge `char-px' gap."
+  (if (and (display-graphic-p) (fboundp 'string-pixel-width))
+      (let ((char-px (max 1 (frame-char-width))))
+        (propertize " " 'display `(space :align-to (+ left-fringe (,char-px)))))
+    " "))
 
 (defun contest--format-3zone-header (avail tier)
   "Format Contest header-line for AVAIL columns at TIER with 3-zone alignment.
@@ -1681,7 +1686,7 @@ between the end of the left zone and the start of the right zone."
          (cw (contest--rendered-columns center))
          (pads (contest--3zone-pads avail left center right lw cw rw)))
     (if pads
-        (concat " " left (car pads) center (cdr pads) right)
+        (concat (contest--header-lead-space) left (car pads) center (cdr pads) right)
       (concat " " left " " center " " right))))
 
 (defun contest--header-line-eval ()
@@ -1802,7 +1807,7 @@ between the end of the left zone and the start of the right zone."
             (face-remap-add-relative
              'header-line
              :background "#1b1b1c"
-             :box '(:line-width (4 . 4) :color "#1b1b1c"))))
+             :box '(:line-width (-1 . 4) :color "#1b1b1c"))))
     (setq header-line-format '(:eval (contest--header-line-eval)))
     (let ((raw-tty (cp/org--raw-tty-p))
           (sols (cp--org-extract-solutions))
@@ -2777,7 +2782,7 @@ reading the parent buffer status."
          (rw (contest--rendered-columns right))
          (pads (contest--3zone-pads avail left center right lw cw rw)))
     (if pads
-        (concat " " left (car pads) center (cdr pads) right)
+        (concat (contest--header-lead-space) left (car pads) center (cdr pads) right)
       (concat " " left " " center " " right))))
 
 (defun contest-src--header-line-eval ()
@@ -2819,7 +2824,7 @@ reading the parent buffer status."
             (face-remap-add-relative
              'header-line
              :background "#1b1b1c"
-             :box '(:line-width (4 . 4) :color "#1b1b1c"))))
+             :box '(:line-width (-1 . 4) :color "#1b1b1c"))))
     (setq header-line-format '(:eval (contest-src--header-line-eval)))))
 
 (defun contest-src--sync-to-parent (parent)
