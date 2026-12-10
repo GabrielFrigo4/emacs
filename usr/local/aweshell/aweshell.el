@@ -17,6 +17,7 @@
 (require 'aweshell-did-you-mean)
 (require 'aweshell-up)
 (require 'aweshell-exec-path)
+(require 'aweshell-completions nil t)
 
 (defvar eshell-prompt-regexp)
 (defvar eshell-prompt-function)
