@@ -1131,7 +1131,8 @@ suppressing minibuffer write messages."
                     "upemerge" "update-emerge" "upnix" "update-nix"
                     "upeopkg" "update-eopkg" "upslack" "update-slackpkg"
                     "upguix" "update-guix" "upopkg" "update-opkg"
-                    "fb" "freebsd" "lx" "linux" "vm" "ob" "openbsd" "nb" "netbsd"
+                    "fb" "freebsd" "lx" "linux" "vm" "ob" "openbsd" "nb" "netbsd" "il" "illumos" "virt"
+                    "fbc" "lxc" "ilc" "cntr" "container" "rp" "restore-point" "checkpoint" "be-save" "zfs-checkpoint"
                     "mount-device" "mntdev" "mdev"
                     "umount-device" "umntdev" "umdev" "udev"
                     "e" "open" "o"
@@ -2692,6 +2693,54 @@ Falls back to `aweshell-exec-visual' when in-place emulation is unavailable."
 
 (defalias 'eshell/linux 'eshell/vm)
 (defalias 'eshell/lx 'eshell/vm)
+
+(defun eshell/il (&rest args)
+  "Dispatch illumos/OmniOS hypervisor / VM command with ARGS."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "illumos" "illumos" args (aweshell--hypervisor-visual-p args) nil nil)
+    (message "Comando 'il' / 'illumos' requer Universal Shell.")))
+(defalias 'eshell/illumos 'eshell/il)
+
+(defun eshell/virt (&rest args)
+  "Dispatch native host hypervisor VM command with ARGS."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "virt" "virt" args (aweshell--hypervisor-visual-p args) nil nil)
+    (message "Comando 'virt' requer Universal Shell.")))
+
+(defun eshell/fbc (&rest args)
+  "Dispatch FreeBSD Jail container command with ARGS."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "fbc" "fbc" args (aweshell--hypervisor-visual-p args) nil nil)
+    (message "Comando 'fbc' requer Universal Shell.")))
+
+(defun eshell/lxc (&rest args)
+  "Dispatch Linux container command (Devuan+OpenRC/Incus) with ARGS."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "lxc" "lxc" args (aweshell--hypervisor-visual-p args) nil nil)
+    (message "Comando 'lxc' requer Universal Shell.")))
+
+(defun eshell/ilc (&rest args)
+  "Dispatch illumos Zone container command with ARGS."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "ilc" "ilc" args (aweshell--hypervisor-visual-p args) nil nil)
+    (message "Comando 'ilc' requer Universal Shell.")))
+
+(defun eshell/cntr (&rest args)
+  "Dispatch unified host container command with ARGS."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "cntr" "cntr" args (aweshell--hypervisor-visual-p args) nil nil)
+    (message "Comando 'cntr' requer Universal Shell.")))
+(defalias 'eshell/container 'eshell/cntr)
+
+(defun eshell/restore-point (&rest args)
+  "Dispatch universal multi-OS/FS restore-point command with ARGS."
+  (if (aweshell--resolve-shell-repo)
+      (aweshell--run-shell-fn "restore-point" "restore-point" args nil nil nil)
+    (message "Comando 'restore-point' requer Universal Shell.")))
+(defalias 'eshell/rp 'eshell/restore-point)
+(defalias 'eshell/checkpoint 'eshell/restore-point)
+(defalias 'eshell/be-save 'eshell/restore-point)
+(defalias 'eshell/zfs-checkpoint 'eshell/restore-point)
 
 (defun eshell/gui (&rest args)
   "Launch GUI session."
