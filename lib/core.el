@@ -4,8 +4,8 @@
 ;; ----------------------------------------------------------------
 
 (defun system-is-unix-p ()
-  "Return true if the system is generic Unix-like (Linux, BSD, Darwin/macOS)."
-  (memq system-type '(gnu gnu/linux gnu/kfreebsd berkeley-unix darwin android)))
+  "Return true if the system is generic Unix-like (Linux, BSD, illumos, macOS)."
+  (memq system-type '(gnu gnu/linux gnu/kfreebsd berkeley-unix usg-unix-v darwin android)))
 
 (defun system-is-bsd-p ()
   "Return true if the system is any BSD variant."
@@ -23,12 +23,19 @@
        (boundp 'system-configuration)
        (string-match-p "netbsd" system-configuration)))
 
+(defun system-is-illumos-p ()
+  "Return true if the system is illumos/Solaris (SunOS)."
+  (or (eq system-type 'usg-unix-v)
+      (and (boundp 'system-configuration)
+           (string-match-p "solaris\\|illumos\\|sunos" system-configuration))))
+
 (defun system-is-freebsd-p ()
   "Return true if the system is FreeBSD."
   (or (eq system-type 'gnu/kfreebsd)
       (and (eq system-type 'berkeley-unix)
            (not (system-is-openbsd-p))
-           (not (system-is-netbsd-p)))))
+           (not (system-is-netbsd-p))
+           (not (system-is-illumos-p)))))
 
 (defmacro when-system (type &rest body)
   "Execute BODY when `system-type' equals TYPE."

@@ -2561,7 +2561,9 @@ explicit interfaces/backends (`wlan', `wifibox', `<iface> [N]')."
          (cmd (and (stringp prog) (file-name-nondirectory prog)))
          (rt (downcase (or (getenv "SHELL_RUNTIME") "auto")))
          (bhyve-ip (or (getenv "BHYVE_LINUX_IP") (getenv "LINUX_HOST_IP")))
-         (bhyve-ok (and (stringp bhyve-ip) (not (string-empty-p bhyve-ip))))
+         (bhyve-ok (or (and (stringp bhyve-ip) (not (string-empty-p bhyve-ip)))
+                       (and (fboundp 'shell--bhyve-vm-state-present-p)
+                            (shell--bhyve-vm-state-present-p))))
          (spec (pcase cmd
                  ((or "agy-compat" "agy-cp") '("compat.sh" . "agy-compat"))
                  ((or "agy-lx" "agy-bhyve") '("bhyve.sh" . "agy-lx"))

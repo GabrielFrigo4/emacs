@@ -35,7 +35,7 @@
 - **TTY Escuro no FreeBSD vt(4):** Modo de fundo escuro (`dark`) forçado em `early-init` e hooks de frame/TTY, garantindo contraste idêntico ao Linux.
 - **Blindagem da Bancada contra var/ e tmp/:** Redirecionamento automático de estados temporários e rascunhos para diretório temporário efêmero em modo batch ou bancada de desenvolvimento.
 - **Projeto Aweww ("LSP da Web"):** Engine autônoma com buffer dedicado `*aweww*`, arquitetura Dual-Engine com hidratação Chromium/Blink V8 (`--dump-dom`), listas dedicadas por SO (Linux, FreeBSD, OpenBSD, NetBSD, Darwin, Windows), fallback soberano EWW, pesquisa integrada sem captcha, cache de histórico e diagnóstico via `M-x aweww-doctor`.
-- **Suporte Nativo OpenBSD & NetBSD (`lib/core.el`):** Predicados dedicados (`system-is-bsd-p`, `system-is-openbsd-p`, `system-is-netbsd-p`), `mandoc/active` em OpenBSD/NetBSD, targets TRAMP `[VMM]`/`[NVMM]` em `etc/tools/remote.el` e detecção de consoles `wsvt25`/`wsvt25m`.
+- **Suporte Nativo BSD & illumos (`lib/core.el`):** Predicados dedicados (`system-is-bsd-p`, `system-is-openbsd-p`, `system-is-netbsd-p`), `mandoc/active` em OpenBSD/NetBSD, targets TRAMP `[VMM]`/`[NVMM]` em `etc/tools/remote.el` e detecção de consoles `wsvt25`/`wsvt25m`.
 - **Player Multimídia Headless (`mpv` JSON-IPC):** Interceptação de URLs de mídia e YouTube com controle interativo por teclas (`P`, `X`, `+`, `-`, `>`, `<`) e sentinelas defensivas prevenindo processos zumbis.
 - **Ergonomia no Terminal (`-nw`):** Ativação de `xterm-mouse-mode`, respostas curtas (`use-short-answers t`) e blindagem de avisos de compilação em macros obsoletas no Emacs 31+.
 - **Sincronização:** Total alinhamento com os 22 Princípios de Engenharia UNIX do Universal Environment.

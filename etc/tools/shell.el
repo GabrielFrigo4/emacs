@@ -450,14 +450,27 @@ STARTFILE and SWITCHES follow `eat--exec' conventions."
                                  (expand-file-name rel (expand-file-name "~/.shell"))))))
     (seq-find #'file-exists-p candidates)))
 
+(defun shell--bhyve-vm-state-present-p ()
+  "Return non-nil when a Linux (`lx') VM state file exists under XDG state."
+  (let* ((xdg-state (or (getenv "XDG_STATE_HOME") (expand-file-name "~/.local/state")))
+         (dir (expand-file-name "shell/vms" xdg-state)))
+    (and (file-directory-p dir)
+         (seq-some
+          (lambda (f)
+            (with-temp-buffer
+              (ignore-errors (insert-file-contents f))
+              (string-match-p "^VM_GUEST_ID=lx$" (buffer-string))))
+          (directory-files dir t "\\.env\\'")))))
+
 (defun shell--bhyve-agy-available-p ()
-  "Return Bhyve helper script path on FreeBSD only when Linux VM IP is set."
+  "Return Bhyve helper script path on FreeBSD when Linux VM IP or state exists."
   (when (and (fboundp 'system-is-freebsd-p)
              (system-is-freebsd-p)
              (or (let ((v (getenv "BHYVE_LINUX_IP")))
                    (and v (not (string-empty-p v))))
                  (let ((v (getenv "LINUX_HOST_IP")))
-                   (and v (not (string-empty-p v))))))
+                   (and v (not (string-empty-p v))))
+                 (shell--bhyve-vm-state-present-p)))
     (shell--freebsd-script "bhyve.sh")))
 
 (defun shell--compat-agy-available-p ()

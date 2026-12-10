@@ -45,7 +45,7 @@ Em vez de criar `~/org/` à força ou misturar tarefas locais da máquina com do
 3. **`Manual` Offline-First (`C-c o M` / botão `Manual`):**
     - Em UNIX aplica cascata `man` → `woman` → `info`; no Windows usa `woman` (quando há manpages MSYS2/Git) com fallback imediato para `info` embutido do Emacs. Com `C-u`, abre menu explícito (`man` / `woman` / `mandoc` / `info`).
 4. **`Remote` / TRAMP (`C-c o c` / botão `Remote`):**
-    - Descobre dinamicamente VPS em nuvem (`hosts.env`), chaves SSH (`0600` em `~/.local/share/vault/keys/ssh/`) e alvos locais específicos de cada SO (`[Bhyve]` apenas em FreeBSD, `[VM]` em Linux, `[Hyper-V]` e `[WSL]` no Windows). Abre arquivos remotos direto via TRAMP (`sshx` + `ControlMaster=no` no Windows; `C-u` abre terminal SSH/WSL).
+    - Descobre dinamicamente VPS em nuvem (`Vault/servers/hosts.env` com chaves SSH `0600`), **todas as VMs locais multi-OS** registradas em `~/.local/state/shell/vms/*.env` (`lx`, `fb`, `ob`, `nb`, `il` e instâncias `-n <nome>` em FreeBSD Bhyve, Linux KVM, OpenBSD VMM, NetBSD NVMM, illumos Bhyve, macOS QEMU e Windows Hyper-V), além de **Containers/Jails locais** (FreeBSD Bastille `fbc`, FreeBSD Linuxulator `lxc`, Linux Incus, illumos Zones e Windows WSL). Abre arquivos direto via TRAMP (`/ssh:`, `/doas::`/`/sudo::` ou `/incus:`); com `C-u`, abre sessão de terminal interativa.
 
 ---
 

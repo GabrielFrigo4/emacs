@@ -1,6 +1,6 @@
 ;;; -*- lexical-binding: t -*-
 ;; ----------------------------------------------------------------
-;; Module: TRAMP Remote Hosts (Vault SSH, FreeBSD Bhyve LX, Windows WSL)
+;; Module: TRAMP Remote Hosts (Vault SSH, Multi-OS VMs, Jails/Containers, WSL)
 ;; ----------------------------------------------------------------
 
 (defvar tramp-methods)
@@ -209,6 +209,180 @@
           (ignore-errors (set-file-modes found #o600)))))
     found))
 
+(defvar remote-bastille-jails-dir "/usr/local/bastille/jails"
+  "Directory containing FreeBSD BastilleBSD jail instances.")
+
+(defvar remote-linuxulator-jails-dir "/compat/linux-jails"
+  "Directory containing FreeBSD Linuxulator (Devuan/OpenRC) jail instances.")
+
+(defun remote--vm-state-dir ()
+  "Return directory storing per-instance VM state files (`*.env')."
+  (let ((xdg-state (or (getenv "XDG_STATE_HOME")
+                       (expand-file-name "~/.local/state"))))
+    (expand-file-name "shell/vms" xdg-state)))
+
+(defun remote--host-hypervisor-tag ()
+  "Return human-readable local hypervisor tag for the current host OS."
+  (cond
+   ((and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p)) "Bhyve")
+   ((and (fboundp 'system-is-openbsd-p) (system-is-openbsd-p)) "VMM")
+   ((and (fboundp 'system-is-netbsd-p) (system-is-netbsd-p)) "NVMM")
+   ((and (fboundp 'system-is-illumos-p) (system-is-illumos-p)) "Bhyve")
+   ((eq system-type 'gnu/linux) "KVM")
+   ((eq system-type 'darwin) "QEMU")
+   ((eq system-type 'windows-nt) "Hyper-V")
+   (t "VM")))
+
+(defun remote--backend-tag (backend)
+  "Format VM BACKEND identifier into a display tag."
+  (pcase (downcase (or backend ""))
+    ("bhyve" "Bhyve")
+    ("kvm" "KVM")
+    ("libvirt" "KVM")
+    ("vmm" "VMM")
+    ("nvmm" "NVMM")
+    ("qemu" "QEMU")
+    ("hyperv" "Hyper-V")
+    ("" (remote--host-hypervisor-tag))
+    (_ (capitalize backend))))
+
+(defun remote--guest-os-label (guest-id)
+  "Map short GUEST-ID (`lx', `fb', `ob', `nb', `il') to a readable OS name."
+  (pcase (downcase (or guest-id ""))
+    ("lx" "Linux")
+    ("fb" "FreeBSD")
+    ("ob" "OpenBSD")
+    ("nb" "NetBSD")
+    ("il" "illumos")
+    (_ "")))
+
+(defun remote--elevate-tramp-method ()
+  "Return preferred local privilege-escalation TRAMP method (`doas' or `sudo')."
+  (if (executable-find "doas") "doas" "sudo"))
+
+(defun remote--read-first-line (file)
+  "Return trimmed first line of FILE, or nil if unreadable/empty."
+  (when (and file (file-readable-p file))
+    (with-temp-buffer
+      (insert-file-contents file)
+      (let ((line (string-trim (buffer-substring-no-properties
+                                (point-min)
+                                (save-excursion (goto-char (point-min))
+                                                (line-end-position))))))
+        (unless (string-empty-p line) line)))))
+
+(defun remote--state-vm-targets ()
+  "Discover dynamic local VMs registered in `~/.local/state/shell/vms/*.env'."
+  (let ((dir (remote--vm-state-dir))
+        (found nil))
+    (when (file-directory-p dir)
+      (dolist (file (sort (directory-files dir t "\\.env\\'") #'string<))
+        (let* ((alist (remote--parse-env-file file))
+               (ip (cdr (assoc "VM_IP" alist)))
+               (user (or (cdr (assoc "VM_USER" alist)) (user-login-name)))
+               (name (or (cdr (assoc "VM_NAME" alist))
+                         (file-name-sans-extension (file-name-nondirectory file))))
+               (guest (cdr (assoc "VM_GUEST_ID" alist)))
+               (port (cdr (assoc "VM_SSH_PORT" alist)))
+               (backend (remote--backend-tag (cdr (assoc "VM_BACKEND" alist))))
+               (guest-label (remote--guest-os-label guest))
+               (title (if (and (not (string-empty-p guest-label))
+                               (not (string= (downcase name) (downcase guest-label))))
+                          (format "[%s] %s (%s)" backend name guest-label)
+                        (format "[%s] %s" backend (if (string-empty-p name) guest-label name))))
+               (slug (format "vm%s" (replace-regexp-in-string "[^A-Za-z0-9]" "" (downcase name)))))
+          (when (and ip (not (string-empty-p ip)))
+            (push (remote--make-ssh-target
+                   title slug ip user
+                   (unless (or (null port) (string= port "22")) port)
+                   nil nil (format "%s.key" (downcase name)))
+                  found)))))
+    (nreverse found)))
+
+(defun remote--freebsd-jail-targets ()
+  "Discover local FreeBSD Bastille (`fbc') and Linuxulator (`lxc') jails."
+  (let ((found nil))
+    (when (and (stringp remote-bastille-jails-dir)
+               (file-directory-p remote-bastille-jails-dir))
+      (dolist (name (sort (directory-files remote-bastille-jails-dir nil "\\`[^.]") #'string<))
+        (let ((root-dir (expand-file-name (concat name "/root") remote-bastille-jails-dir)))
+          (when (file-directory-p root-dir)
+            (push (cons (format "[Jail/FreeBSD] %s" name)
+                        (list :kind 'container
+                              :engine 'bastille
+                              :name name
+                              :root root-dir
+                              :cmd (format "fbc -n %s" (shell-quote-argument name))))
+                  found)))))
+    (when (and (stringp remote-linuxulator-jails-dir)
+               (file-directory-p remote-linuxulator-jails-dir))
+      (dolist (name (sort (directory-files remote-linuxulator-jails-dir nil "\\`[^.]") #'string<))
+        (let* ((jdir (expand-file-name name remote-linuxulator-jails-dir))
+               (root-dir (expand-file-name "root" jdir))
+               (ip (remote--read-first-line (expand-file-name ".lxc-ip" jdir))))
+          (when (file-directory-p root-dir)
+            (push (cons (if ip
+                            (format "[Jail/Linux] %s (%s)" name ip)
+                          (format "[Jail/Linux] %s" name))
+                        (list :kind 'container
+                              :engine 'linuxulator
+                              :name name
+                              :ip ip
+                              :root root-dir
+                              :cmd (format "lxc -n %s" (shell-quote-argument name))))
+                  found)))))
+    (nreverse found)))
+
+(defun remote--incus-targets ()
+  "Discover Linux Incus containers (`lxc') when `incus' is installed."
+  (when (and (eq system-type 'gnu/linux)
+             (executable-find "incus"))
+    (with-temp-buffer
+      (when (zerop (call-process "incus" nil t nil "list" "--format" "csv" "-c" "ns"))
+        (let ((found nil))
+          (dolist (line (split-string (buffer-string) "[
+]+" t))
+            (let* ((parts (split-string line ","))
+                   (name (string-trim (or (car parts) "")))
+                   (state (string-trim (or (cadr parts) ""))))
+              (unless (string-empty-p name)
+                (push (cons (if (string-empty-p state)
+                                (format "[Incus] %s" name)
+                              (format "[Incus] %s (%s)" name state))
+                            (list :kind 'incus
+                                  :name name
+                                  :cmd (format "incus exec %s -- sh -l" (shell-quote-argument name))))
+                      found))))
+          (nreverse found))))))
+
+(defun remote--illumos-zone-targets ()
+  "Discover non-global illumos zones (`ilc' / `lxc') when `zoneadm' is present."
+  (when (and (fboundp 'system-is-illumos-p)
+             (system-is-illumos-p)
+             (executable-find "zoneadm"))
+    (with-temp-buffer
+      (when (zerop (call-process "zoneadm" nil t nil "list" "-cp"))
+        (let ((found nil))
+          (dolist (line (split-string (buffer-string) "[
+]+" t))
+            (let* ((parts (split-string line ":"))
+                   (name (nth 1 parts))
+                   (state (nth 2 parts))
+                   (zpath (nth 3 parts))
+                   (brand (or (nth 5 parts) "zone")))
+              (when (and name (not (string= name "global")) (not (string-empty-p name)))
+                (push (cons (format "[Zone/%s] %s (%s)" brand name (or state "unknown"))
+                            (list :kind 'container
+                                  :engine 'zone
+                                  :name name
+                                  :root (when (and zpath (not (string-empty-p zpath)))
+                                          (expand-file-name "root" zpath))
+                                  :cmd (format "%s zlogin %s"
+                                               (remote--elevate-tramp-method)
+                                               (shell-quote-argument name))))
+                      found))))
+          (nreverse found))))))
+
 (defun remote--wsl-distros ()
   "Return installed WSL distribution names on Windows, or nil."
   (when (and (eq system-type 'windows-nt)
@@ -216,7 +390,8 @@
     (with-temp-buffer
       (when (zerop (call-process "wsl.exe" nil t nil "-l" "-q"))
         (let* ((raw (replace-regexp-in-string "\0" "" (buffer-string)))
-               (lines (split-string raw "[\r\n]+" t)))
+               (lines (split-string raw "[
+]+" t)))
           (delq nil
                 (mapcar (lambda (s)
                           (let ((trimmed (string-trim s)))
@@ -234,28 +409,53 @@
               :workdir (or workdir "")
               :key (remote--resolve-ssh-key key-path key-name))))
 
+(defun remote--ssh-endpoint-key (entry)
+  "Return deduplication key `(HOST USER PORT)' for an SSH target ENTRY, or nil."
+  (let ((spec (cdr entry)))
+    (when (eq (plist-get spec :kind) 'ssh)
+      (list (plist-get spec :host)
+            (plist-get spec :user)
+            (or (plist-get spec :port) "22")))))
+
+(defun remote--append-unique (targets entries seen)
+  "Append ENTRIES to TARGETS skipping SSH endpoints already present in SEEN."
+  (dolist (entry entries)
+    (let ((ep (remote--ssh-endpoint-key entry)))
+      (unless (and ep (gethash ep seen))
+        (when ep (puthash ep t seen))
+        (push entry targets))))
+  targets)
+
 (defun remote/targets ()
-  "Discover Vault cloud VPS, OS-specific local VMs, and Windows WSL targets."
+  "Discover Vault VPS, dynamic multi-OS VMs, local Jails/Containers, and WSL."
   (let* ((vault-alist (remote--host-env-alist))
+         (hv-tag (remote--host-hypervisor-tag))
+         (seen (make-hash-table :test 'equal))
          (targets nil))
     (when-let* ((ip (remote--env-or-vault "PERSONAL_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "PERSONAL_SERVER_USER" vault-alist "ubuntu")))
-      (push (remote--make-ssh-target
-             "[VPS] Personal" "personal" ip user
-             (remote--env-or-vault "PERSONAL_SERVER_PORT" vault-alist)
-             nil
-             (remote--env-or-vault "PERSONAL_SERVER_KEY" vault-alist)
-             "personal-server.key")
-            targets))
+      (setq targets
+            (remote--append-unique
+             targets
+             (list (remote--make-ssh-target
+                    "[VPS] Personal" "personal" ip user
+                    (remote--env-or-vault "PERSONAL_SERVER_PORT" vault-alist)
+                    nil
+                    (remote--env-or-vault "PERSONAL_SERVER_KEY" vault-alist)
+                    "personal-server.key"))
+             seen)))
     (when-let* ((ip (remote--env-or-vault "VENTURE_SERVER_IP" vault-alist))
                 (user (remote--env-or-vault "VENTURE_SERVER_USER" vault-alist "ubuntu")))
-      (push (remote--make-ssh-target
-             "[VPS] Venture" "venture" ip user
-             (remote--env-or-vault "VENTURE_SERVER_PORT" vault-alist)
-             nil
-             (remote--env-or-vault "VENTURE_SERVER_KEY" vault-alist)
-             "venture-server.key")
-            targets))
+      (setq targets
+            (remote--append-unique
+             targets
+             (list (remote--make-ssh-target
+                    "[VPS] Venture" "venture" ip user
+                    (remote--env-or-vault "VENTURE_SERVER_PORT" vault-alist)
+                    nil
+                    (remote--env-or-vault "VENTURE_SERVER_KEY" vault-alist)
+                    "venture-server.key"))
+             seen)))
     (cond
      ((and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p))
       (when-let* ((ip (or (remote--env-or-vault "BHYVE_VM_HOST" vault-alist)
@@ -268,38 +468,40 @@
                             (user-login-name)))
                   (label (or (remote--env-or-vault "BHYVE_VM_LABEL" vault-alist)
                              "Linux")))
-        (push (remote--make-ssh-target
-               (if (string-prefix-p "[Bhyve]" label) label (format "[Bhyve] %s" label))
-               "linux" ip user
-               (or (remote--env-or-vault "BHYVE_VM_PORT" vault-alist)
-                   (remote--env-or-vault "BHYVE_LINUX_PORT" vault-alist))
-               (or (remote--env-or-vault "BHYVE_VM_WORKDIR" vault-alist)
-                   (remote--env-or-vault "BHYVE_LINUX_WORKDIR" vault-alist))
-               (or (remote--env-or-vault "BHYVE_VM_KEY" vault-alist)
-                   (remote--env-or-vault "BHYVE_LINUX_KEY" vault-alist))
-               "bhyve-linux.key")
-              targets))
-      (when-let* ((ip (remote--env-or-vault "FREEBSD_HOST_IP" vault-alist))
-                  (user (remote--env-or-vault "FREEBSD_HOST_USER" vault-alist (user-login-name))))
-        (push (remote--make-ssh-target
-               "[Bhyve] FreeBSD" "freebsd" ip user
-               (remote--env-or-vault "FREEBSD_HOST_PORT" vault-alist)
-               (remote--env-or-vault "FREEBSD_HOST_WORKDIR" vault-alist)
-               (remote--env-or-vault "FREEBSD_HOST_KEY" vault-alist)
-               "freebsd-host.key")
-              targets)))
+        (setq targets
+              (remote--append-unique
+               targets
+               (list (remote--make-ssh-target
+                      (if (string-prefix-p "[Bhyve]" label) label (format "[Bhyve] %s" label))
+                      "linux" ip user
+                      (or (remote--env-or-vault "BHYVE_VM_PORT" vault-alist)
+                          (remote--env-or-vault "BHYVE_LINUX_PORT" vault-alist))
+                      (or (remote--env-or-vault "BHYVE_VM_WORKDIR" vault-alist)
+                          (remote--env-or-vault "BHYVE_LINUX_WORKDIR" vault-alist))
+                      (or (remote--env-or-vault "BHYVE_VM_KEY" vault-alist)
+                          (remote--env-or-vault "BHYVE_LINUX_KEY" vault-alist))
+                      "bhyve-linux.key"))
+               seen))))
      ((and (fboundp 'system-is-openbsd-p) (system-is-openbsd-p))
       (when-let* ((ip (or (remote--env-or-vault "VM_HOST_IP" vault-alist)
                           (remote--env-or-vault "LINUX_HOST_IP" vault-alist)))
                   (user (or (remote--env-or-vault "LINUX_HOST_USER" vault-alist)
                             (user-login-name))))
-        (push (remote--make-ssh-target "[VMM] Linux" "linux" ip user nil nil nil "vmm-linux.key") targets)))
+        (setq targets
+              (remote--append-unique
+               targets
+               (list (remote--make-ssh-target "[VMM] Linux" "linux" ip user nil nil nil "vmm-linux.key"))
+               seen))))
      ((and (fboundp 'system-is-netbsd-p) (system-is-netbsd-p))
       (when-let* ((ip (or (remote--env-or-vault "VM_HOST_IP" vault-alist)
                           (remote--env-or-vault "LINUX_HOST_IP" vault-alist)))
                   (user (or (remote--env-or-vault "LINUX_HOST_USER" vault-alist)
                             (user-login-name))))
-        (push (remote--make-ssh-target "[NVMM] Linux" "linux" ip user nil nil nil "nvmm-linux.key") targets)))
+        (setq targets
+              (remote--append-unique
+               targets
+               (list (remote--make-ssh-target "[NVMM] Linux" "linux" ip user nil nil nil "nvmm-linux.key"))
+               seen))))
      ((eq system-type 'gnu/linux)
       (when-let* ((ip (or (remote--env-or-vault "KVM_VM_HOST" vault-alist)
                           (remote--env-or-vault "KVM_VM_IP" vault-alist)
@@ -309,28 +511,60 @@
                             (user-login-name)))
                   (label (or (remote--env-or-vault "KVM_VM_LABEL" vault-alist)
                              "Linux")))
-        (push (remote--make-ssh-target
-               (if (string-prefix-p "[VM]" label) label (format "[VM] %s" label))
-               "linux" ip user
-               (or (remote--env-or-vault "KVM_VM_PORT" vault-alist)
-                   (remote--env-or-vault "LINUX_VM_PORT" vault-alist))
-               (remote--env-or-vault "KVM_VM_WORKDIR" vault-alist)
-               (remote--env-or-vault "KVM_VM_KEY" vault-alist)
-               "kvm-vm.key")
-              targets)))
+        (setq targets
+              (remote--append-unique
+               targets
+               (list (remote--make-ssh-target
+                      (if (string-prefix-p "[VM]" label) label (format "[VM] %s" label))
+                      "linux" ip user
+                      (or (remote--env-or-vault "KVM_VM_PORT" vault-alist)
+                          (remote--env-or-vault "LINUX_VM_PORT" vault-alist))
+                      (remote--env-or-vault "KVM_VM_WORKDIR" vault-alist)
+                      (remote--env-or-vault "KVM_VM_KEY" vault-alist)
+                      "kvm-vm.key"))
+               seen))))
      ((eq system-type 'windows-nt)
       (when-let* ((ip (remote--env-or-vault "HYPERV_HOST_IP" vault-alist))
                   (user (remote--env-or-vault "HYPERV_HOST_USER" vault-alist (user-login-name)))
                   (label (or (remote--env-or-vault "HYPERV_HOST_LABEL" vault-alist)
                              "VM")))
-        (push (remote--make-ssh-target
-               (if (string-prefix-p "[Hyper-V]" label) label (format "[Hyper-V] %s" label))
-               "hyperv" ip user
-               (remote--env-or-vault "HYPERV_HOST_PORT" vault-alist)
-               (remote--env-or-vault "HYPERV_HOST_WORKDIR" vault-alist)
-               (remote--env-or-vault "HYPERV_HOST_KEY" vault-alist)
-               "hyperv-host.key")
-              targets))
+        (setq targets
+              (remote--append-unique
+               targets
+               (list (remote--make-ssh-target
+                      (if (string-prefix-p "[Hyper-V]" label) label (format "[Hyper-V] %s" label))
+                      "hyperv" ip user
+                      (remote--env-or-vault "HYPERV_HOST_PORT" vault-alist)
+                      (remote--env-or-vault "HYPERV_HOST_WORKDIR" vault-alist)
+                      (remote--env-or-vault "HYPERV_HOST_KEY" vault-alist)
+                      "hyperv-host.key"))
+               seen)))))
+    (dolist (spec '(("FREEBSD_HOST_IP" "FREEBSD_HOST_USER" "FREEBSD_HOST_PORT" "FREEBSD_HOST_WORKDIR" "FREEBSD_HOST_KEY" "FreeBSD" "freebsd" "freebsd-host.key")
+                    ("OPENBSD_HOST_IP" "OPENBSD_HOST_USER" "OPENBSD_HOST_PORT" "OPENBSD_HOST_WORKDIR" "OPENBSD_HOST_KEY" "OpenBSD" "openbsd" "openbsd-host.key")
+                    ("NETBSD_HOST_IP"  "NETBSD_HOST_USER"  "NETBSD_HOST_PORT"  "NETBSD_HOST_WORKDIR"  "NETBSD_HOST_KEY"  "NetBSD"  "netbsd"  "netbsd-host.key")
+                    ("ILLUMOS_HOST_IP" "ILLUMOS_HOST_USER" "ILLUMOS_HOST_PORT" "ILLUMOS_HOST_WORKDIR" "ILLUMOS_HOST_KEY" "illumos" "illumos" "illumos-host.key")))
+      (when-let* ((ip (remote--env-or-vault (nth 0 spec) vault-alist))
+                  (user (remote--env-or-vault (nth 1 spec) vault-alist (user-login-name))))
+        (setq targets
+              (remote--append-unique
+               targets
+               (list (remote--make-ssh-target
+                      (format "[%s] %s" hv-tag (nth 5 spec))
+                      (nth 6 spec) ip user
+                      (remote--env-or-vault (nth 2 spec) vault-alist)
+                      (remote--env-or-vault (nth 3 spec) vault-alist)
+                      (remote--env-or-vault (nth 4 spec) vault-alist)
+                      (nth 7 spec)))
+               seen))))
+    (setq targets (remote--append-unique targets (remote--state-vm-targets) seen))
+    (cond
+     ((and (fboundp 'system-is-freebsd-p) (system-is-freebsd-p))
+      (setq targets (remote--append-unique targets (remote--freebsd-jail-targets) seen)))
+     ((eq system-type 'gnu/linux)
+      (setq targets (remote--append-unique targets (remote--incus-targets) seen)))
+     ((and (fboundp 'system-is-illumos-p) (system-is-illumos-p))
+      (setq targets (remote--append-unique targets (remote--illumos-zone-targets) seen)))
+     ((eq system-type 'windows-nt)
       (dolist (distro (remote--wsl-distros))
         (push (cons (format "[WSL] %s" distro)
                     (list :kind 'wsl :distro distro))
@@ -419,6 +653,41 @@
              (tramp-path (remote--tramp-path method user host workdir port)))
         (find-file tramp-path)))))
 
+(defun remote--container-tramp-path (spec)
+  "Build TRAMP path for local jail/zone SPEC."
+  (let ((root (plist-get spec :root)))
+    (when (and (stringp root) (not (string-empty-p root)))
+      (format "/%s::%s/" (remote--elevate-tramp-method) (directory-file-name root)))))
+
+(defun remote--open-container (spec terminal-p)
+  "Open local Jail/Zone from SPEC via TRAMP or interactive shell when TERMINAL-P."
+  (let ((name (plist-get spec :name))
+        (cmd (plist-get spec :cmd)))
+    (if terminal-p
+        (if (fboundp 'shell--run-terminal-command)
+            (shell--run-terminal-command cmd (format "*ct-%s*" name))
+          (async-shell-command cmd))
+      (if-let* ((tpath (remote--container-tramp-path spec)))
+          (find-file tpath)
+        (if (fboundp 'shell--run-terminal-command)
+            (shell--run-terminal-command cmd (format "*ct-%s*" name))
+          (async-shell-command cmd))))))
+
+(defun remote--open-incus (spec terminal-p)
+  "Open Linux Incus container from SPEC via TRAMP or interactive shell."
+  (let ((name (plist-get spec :name))
+        (cmd (plist-get spec :cmd)))
+    (if terminal-p
+        (if (fboundp 'shell--run-terminal-command)
+            (shell--run-terminal-command cmd (format "*incus-%s*" name))
+          (async-shell-command cmd))
+      (require 'tramp)
+      (if (assoc "incus" tramp-methods)
+          (find-file (format "/incus:%s:/" name))
+        (if (fboundp 'shell--run-terminal-command)
+            (shell--run-terminal-command cmd (format "*incus-%s*" name))
+          (async-shell-command cmd))))))
+
 (defun remote--open-wsl (spec terminal-p)
   "Open WSL distro from SPEC via TRAMP or terminal when TERMINAL-P is non-nil."
   (let ((distro (plist-get spec :distro)))
@@ -435,7 +704,7 @@
 
 ;;;###autoload
 (defun remote/connect (&optional arg)
-  "Connect to configured Vault VPS, OS-specific local VMs, or Windows WSL.
+  "Connect to Vault VPS, multi-OS VMs, local Jails/Containers, or Windows WSL.
 By default opens remote files via TRAMP (`dired'/`find-file').
 With prefix ARG, opens an interactive terminal session instead."
   (interactive "P")
@@ -444,6 +713,8 @@ With prefix ARG, opens an interactive terminal session instead."
          (spec (cdr (assoc choice targets))))
     (pcase (plist-get spec :kind)
       ('ssh (remote--open-ssh spec arg))
+      ('container (remote--open-container spec arg))
+      ('incus (remote--open-incus spec arg))
       ('wsl (remote--open-wsl spec arg))
       ('custom
        (let ((target (read-string "SSH (user@host): ")))

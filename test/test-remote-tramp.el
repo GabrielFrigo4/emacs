@@ -147,5 +147,65 @@
   "Verify Vault env parsing, SSH 0600 permissions, TRAMP registration, and WSL targets."
   (test-remote/run))
 
+(ert-deftest test-remote-tramp/dynamic-vms-and-jails ()
+  "Verify dynamic `~/.local/state/shell/vms/*.env' and FreeBSD Jail discovery."
+  (let* ((tmp-root (make-temp-file "emacs-remote-dyn-" t))
+         (state-root (expand-file-name "state" tmp-root))
+         (vms-dir (expand-file-name "shell/vms" state-root))
+         (bastille-dir (expand-file-name "bastille" tmp-root))
+         (lx-jails-dir (expand-file-name "linux-jails" tmp-root)))
+    (unwind-protect
+        (progn
+          (make-directory vms-dir t)
+          (make-directory (expand-file-name "freebsd/root" bastille-dir) t)
+          (make-directory (expand-file-name "devuan/root" lx-jails-dir) t)
+          (with-temp-file (expand-file-name "devuan/.lxc-ip" lx-jails-dir)
+            (insert "192.168.10.11
+"))
+          (with-temp-file (expand-file-name "OpenBSD.env" vms-dir)
+            (insert "VM_NAME=OpenBSD
+VM_GUEST_ID=ob
+VM_USER=gabrielf
+VM_IP=192.168.8.4
+VM_SSH_PORT=22
+VM_BACKEND=bhyve
+"))
+          (with-temp-file (expand-file-name "lab.env" vms-dir)
+            (insert "VM_NAME=lab
+VM_GUEST_ID=lx
+VM_USER=gabrielf
+VM_IP=192.168.8.10
+VM_SSH_PORT=2222
+VM_BACKEND=kvm
+"))
+          (let ((process-environment (cl-list* (format "XDG_STATE_HOME=%s" state-root)
+                                               "VAULT_DIR=/nonexistent-vault"
+                                               "PERSONAL_SERVER_IP="
+                                               "VENTURE_SERVER_IP="
+                                               "BHYVE_LINUX_IP="
+                                               "LINUX_HOST_IP="
+                                               "FREEBSD_HOST_IP="
+                                               "OPENBSD_HOST_IP="
+                                               "NETBSD_HOST_IP="
+                                               "ILLUMOS_HOST_IP="
+                                               process-environment))
+                (remote-bastille-jails-dir bastille-dir)
+                (remote-linuxulator-jails-dir lx-jails-dir)
+                (system-type 'berkeley-unix)
+                (system-configuration "x86_64-unknown-freebsd15.1"))
+            (let* ((targets (remote/targets))
+                   (ob-spec (cdr (assoc "[Bhyve] OpenBSD (gabrielf@192.168.8.4)" targets)))
+                   (lab-spec (cdr (assoc "[KVM] lab (Linux) (gabrielf@192.168.8.10)" targets)))
+                   (fbc-spec (cdr (assoc "[Jail/FreeBSD] freebsd" targets)))
+                   (lxc-spec (cdr (assoc "[Jail/Linux] devuan (192.168.10.11)" targets))))
+              (test-remote/assert ob-spec "Dynamic OpenBSD VM state target missing")
+              (test-remote/assert lab-spec "Dynamic custom KVM VM state target missing")
+              (test-remote/assert (string= (plist-get lab-spec :port) "2222"))
+              (test-remote/assert fbc-spec "Bastille FreeBSD jail target missing")
+              (test-remote/assert lxc-spec "Linuxulator jail target missing")
+              (test-remote/assert (string-match-p "/\\(?:doas\\|sudo\\)::.*/devuan/root/\\'"
+                                                  (remote--container-tramp-path lxc-spec))))))
+      (ignore-errors (delete-directory tmp-root t)))))
+
 (when (and noninteractive (not (bound-and-true-p test-runner/active)))
   (ert-run-tests-batch-and-exit "^test-remote-tramp/"))
