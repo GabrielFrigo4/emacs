@@ -1635,7 +1635,7 @@ Uses exact pixel geometry anchored at `left-fringe' (window x=0) on GUI
 frames (Emacs 29+) so alignment is immune to `display-line-numbers-mode'
 and both outer margins and inner gaps around CENTER are pixel-symmetric;
 falls back to column geometry on TTY or older Emacs."
-  (if (and (display-graphic-p) (fboundp 'string-pixel-width))
+  (if (and (display-graphic-p) (fboundp 'string-pixel-width) (> (frame-char-width) 1))
       (let* ((char-px (max 1 (frame-char-width)))
              (div-px (or (ignore-errors (window-right-divider-width)) 0))
              (bar-px (- (window-pixel-width) div-px))
@@ -1658,7 +1658,7 @@ falls back to column geometry on TTY or older Emacs."
 
 (defun contest--header-lead-space ()
   "Return leading outer-margin spacer matching right-edge `char-px' gap."
-  (if (and (display-graphic-p) (fboundp 'string-pixel-width))
+  (if (and (display-graphic-p) (fboundp 'string-pixel-width) (> (frame-char-width) 1))
       (let ((char-px (max 1 (frame-char-width))))
         (propertize " " 'display `(space :align-to (+ left-fringe (,char-px)))))
     " "))
@@ -3015,6 +3015,8 @@ When SOLUTION-ONLY is non-nil, strip local harness from each solution."
     (switch-to-buffer buf)
     (when (fboundp 'auto-scroll-bar)
       (auto-scroll-bar (selected-frame)))
+    (when (fboundp 'auto-scroll-bar-schedule)
+      (auto-scroll-bar-schedule (selected-frame)))
     buf))
 
 (defalias 'cp/org #'contest)
