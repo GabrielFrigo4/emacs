@@ -62,7 +62,7 @@
 
 (if scroll/enable
     (progn
-      (add-hook 'after-make-frame-functions #'auto-scroll-bar-on-change t)
+      (add-hook 'after-make-frame-functions #'auto-scroll-bar-schedule t)
       (add-hook 'window-size-change-functions #'auto-scroll-bar-schedule)
       (add-hook 'window-configuration-change-hook #'auto-scroll-bar-schedule)
       (when (boundp 'window-buffer-change-functions)

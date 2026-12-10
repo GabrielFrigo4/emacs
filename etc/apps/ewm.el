@@ -13,8 +13,10 @@
   "Path to the native EWM Rust dynamic module.")
 
 (defun ewm-available-p ()
-  "Return non-nil if EWM native module is available."
-  (and ewm-module-file (file-exists-p ewm-module-file)))
+  "Return non-nil if EWM native module is available on a supported Wayland host."
+  (and (memq system-type '(gnu/linux berkeley-unix))
+       ewm-module-file
+       (file-exists-p ewm-module-file)))
 
 (let ((site-lisp (expand-file-name ".local/share/emacs/site-lisp/ewm" (or (bound-and-true-p home-dir) (getenv "HOME")))))
   (when (file-directory-p site-lisp)
