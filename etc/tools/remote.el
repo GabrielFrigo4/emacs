@@ -382,7 +382,8 @@
                              (expand-file-name "root" jdir)
                            jdir))
                (ip (remote--read-first-line (expand-file-name ".lxc-ip" jdir))))
-          (when (file-directory-p jdir)
+          (when (and (file-directory-p jdir)
+                     (or ip (gethash name linux-map)))
             (let ((existing (gethash name linux-map)))
               (puthash name (list :ip (or (plist-get existing :ip) ip)
                                   :root (or (plist-get existing :root) root-dir))
@@ -396,8 +397,8 @@
                (ip (plist-get info :ip))
                (root-dir (plist-get info :root)))
           (push (cons (if ip
-                          (format "[Jail/FreeBSD] %s (%s)" name ip)
-                        (format "[Jail/FreeBSD] %s" name))
+                          (format "[Jail/FreeBSD] %s (root@%s)" name ip)
+                        (format "[Jail/FreeBSD] %s (root)" name))
                       (list :kind 'container
                             :engine 'bastille
                             :name name
@@ -410,8 +411,8 @@
                (ip (plist-get info :ip))
                (root-dir (plist-get info :root)))
           (push (cons (if ip
-                          (format "[Jail/Linux] %s (%s)" name ip)
-                        (format "[Jail/Linux] %s" name))
+                          (format "[Jail/Linux] %s (root@%s)" name ip)
+                        (format "[Jail/Linux] %s (root)" name))
                       (list :kind 'container
                             :engine 'linuxulator
                             :name name
@@ -797,7 +798,13 @@ By default opens remote files via TRAMP (`dired'/`find-file').
 With prefix ARG, opens an interactive terminal session instead."
   (interactive "P")
   (let* ((targets (remote/targets))
-         (choice (completing-read "Remote (TRAMP): " (mapcar #'car targets) nil t))
+         (candidates (mapcar #'car targets))
+         (table (lambda (string pred action)
+                  (if (eq action 'metadata)
+                      '(metadata (display-sort-function . identity)
+                                 (cycle-sort-function . identity))
+                    (complete-with-action action candidates string pred))))
+         (choice (completing-read "Remote (TRAMP): " table nil t))
          (spec (cdr (assoc choice targets))))
     (pcase (plist-get spec :kind)
       ('ssh (remote--open-ssh spec arg))
