@@ -101,6 +101,7 @@
       (connection-local-set-profiles
        '(:application tramp :protocol "ssh")
        'remote-direct-async-process)))
+  (remote--register-container-tramp-methods)
   (remote--install-jupyter-tramp-guard)
   (when (and (boundp 'vc-ignore-dir-regexp)
              (stringp vc-ignore-dir-regexp)
@@ -742,20 +743,66 @@
              (tramp-path (remote--tramp-path method user host workdir port)))
         (find-file tramp-path)))))
 
+(defun remote--register-container-tramp-methods ()
+  "Register in-namespace TRAMP methods (`jexec', `zlogin', `incus') when absent."
+  (require 'tramp)
+  (ignore-errors (require 'tramp-container))
+  (dolist (entry
+           '(("jexec"
+              (tramp-login-program "jexec")
+              (tramp-login-args (("%h") ("/bin/sh")))
+              (tramp-remote-shell "/bin/sh")
+              (tramp-remote-shell-args ("-c")))
+             ("zlogin"
+              (tramp-login-program "zlogin")
+              (tramp-login-args (("%h") ("/bin/sh")))
+              (tramp-remote-shell "/bin/sh")
+              (tramp-remote-shell-args ("-c")))
+             ("incus"
+              (tramp-login-program "incus")
+              (tramp-login-args (("exec") ("%h") ("--") ("/bin/sh")))
+              (tramp-remote-shell "/bin/sh")
+              (tramp-remote-shell-args ("-c")))))
+    (unless (assoc (car entry) tramp-methods)
+      (push entry tramp-methods))))
+
+(defun remote--freebsd-jail-running-p (name)
+  "Return non-nil when FreeBSD jail NAME is currently active in `jls'."
+  (and (executable-find "jls")
+       (zerop (call-process "jls" nil nil nil "-j" name))))
+
 (defun remote--container-tramp-path (spec)
-  "Build TRAMP path for local jail/zone SPEC."
-  (let ((root (plist-get spec :root)))
-    (when (and (stringp root) (not (string-empty-p root)))
-      (format "/%s::%s/" (remote--elevate-tramp-method) (directory-file-name root)))))
+  "Build in-namespace TRAMP path for local jail/zone SPEC."
+  (let ((engine (plist-get spec :engine))
+        (name (plist-get spec :name))
+        (root (plist-get spec :root))
+        (elev (remote--elevate-tramp-method)))
+    (cond
+     ((and (memq engine '(bastille linuxulator))
+           (stringp name) (not (string-empty-p name)))
+      (format "/%s:root@localhost|jexec:%s:/root/" elev name))
+     ((and (eq engine 'zone)
+           (stringp name) (not (string-empty-p name)))
+      (format "/%s:root@localhost|zlogin:%s:/root/" elev name))
+     ((and (stringp root) (not (string-empty-p root)))
+      (format "/%s::%s/" elev (directory-file-name root))))))
 
 (defun remote--open-container (spec terminal-p)
-  "Open local Jail/Zone from SPEC via TRAMP or interactive shell when TERMINAL-P."
-  (let ((name (plist-get spec :name))
+  "Open local Jail/Zone from SPEC via in-namespace TRAMP or interactive shell."
+  (let ((engine (plist-get spec :engine))
+        (name (plist-get spec :name))
         (cmd (plist-get spec :cmd)))
     (if terminal-p
         (if (fboundp 'shell--run-terminal-command)
             (shell--run-terminal-command cmd (format "*ct-%s*" name))
           (async-shell-command cmd))
+      (remote--register-container-tramp-methods)
+      (when (and (memq engine '(bastille linuxulator))
+                 (not (remote--freebsd-jail-running-p name)))
+        (user-error "Jail '%s' is stopped. Start it with '%s --start' or use C-u C-c o c"
+                    name (if (eq engine 'bastille)
+                             (format "fbc -n %s" name)
+                           (format "lxc -n %s" name))))
       (if-let* ((tpath (remote--container-tramp-path spec)))
           (find-file tpath)
         (if (fboundp 'shell--run-terminal-command)
@@ -770,9 +817,9 @@
         (if (fboundp 'shell--run-terminal-command)
             (shell--run-terminal-command cmd (format "*incus-%s*" name))
           (async-shell-command cmd))
-      (require 'tramp)
+      (remote--register-container-tramp-methods)
       (if (assoc "incus" tramp-methods)
-          (find-file (format "/incus:%s:/" name))
+          (find-file (format "/incus:%s:/root/" name))
         (if (fboundp 'shell--run-terminal-command)
             (shell--run-terminal-command cmd (format "*incus-%s*" name))
           (async-shell-command cmd))))))

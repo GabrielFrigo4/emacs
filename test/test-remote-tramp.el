@@ -11,6 +11,9 @@
 (declare-function remote/targets "etc/tools/remote")
 (declare-function remote--controlmaster-options "etc/tools/remote")
 (declare-function remote/jupyter-tramp-fast-reject-a "etc/tools/remote")
+(declare-function remote--container-tramp-path "etc/tools/remote")
+(declare-function remote--register-container-tramp-methods "etc/tools/remote")
+(declare-function remote--open-container "etc/tools/remote")
 
 (defun test-remote/assert (cond-form &optional message)
   "Signal an error when COND-FORM evaluates to nil with optional MESSAGE."
@@ -207,8 +210,26 @@ VM_BACKEND=kvm
               (test-remote/assert fbc-spec "Bastille FreeBSD jail target missing")
               (test-remote/assert lxc-spec "Linuxulator jail target missing")
               (test-remote/assert (not (assoc "[Jail/Linux] debian (root)" targets)) "Phantom Linux jail without .lxc-ip must be ignored")
-              (test-remote/assert (string-match-p "/\\(?:doas\\|sudo\\)::.*/devuan/root/\\'"
-                                                  (remote--container-tramp-path lxc-spec)))))))
+              (remote--register-container-tramp-methods)
+              (let* ((fbc-path (remote--container-tramp-path fbc-spec))
+                     (lxc-path (remote--container-tramp-path lxc-spec))
+                     (zone-path (remote--container-tramp-path '(:kind container :engine zone :name "omnios" :root "/zones/omnios/root")))
+                     (fbc-vec (tramp-dissect-file-name fbc-path))
+                     (lxc-vec (tramp-dissect-file-name lxc-path))
+                     (zone-vec (tramp-dissect-file-name zone-path)))
+                (test-remote/assert (string-match-p "\\`/\\(?:doas\\|sudo\\):root@localhost|jexec:freebsd:/root/\\'" fbc-path))
+                (test-remote/assert (string-match-p "\\`/\\(?:doas\\|sudo\\):root@localhost|jexec:devuan:/root/\\'" lxc-path))
+                (test-remote/assert (string-match-p "\\`/\\(?:doas\\|sudo\\):root@localhost|zlogin:omnios:/root/\\'" zone-path))
+                (test-remote/assert (string= (tramp-file-name-method fbc-vec) "jexec"))
+                (test-remote/assert (string= (tramp-file-name-host fbc-vec) "freebsd"))
+                (test-remote/assert (string= (tramp-file-name-localname fbc-vec) "/root/"))
+                (test-remote/assert (string= (tramp-file-name-method lxc-vec) "jexec"))
+                (test-remote/assert (string= (tramp-file-name-host lxc-vec) "devuan"))
+                (test-remote/assert (string= (tramp-file-name-method zone-vec) "zlogin"))
+                (test-remote/assert (string= (tramp-file-name-host zone-vec) "omnios"))
+                (test-remote/assert (assoc "incus" tramp-methods)))
+              (cl-letf (((symbol-function 'remote--freebsd-jail-running-p) (lambda (_) nil)))
+                (should-error (remote--open-container fbc-spec nil) :type 'user-error))))))
       (ignore-errors (delete-directory tmp-root t)))))
 
 
