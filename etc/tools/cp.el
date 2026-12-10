@@ -1629,8 +1629,11 @@ or running code never shifts toolbar tiers."
                   found t)))))
     chosen))
 
-(defun contest--right-align-spec (right rw)
-  "Return `:align-to' display spec anchoring RIGHT (width RW) symmetrically."
+(defun contest--3zone-pads (avail left center right lw cw rw)
+  "Return `(PAD-CENTER . PAD-RIGHT)' display strings for 3-zone header layout.
+Uses exact pixel geometry on GUI frames (Emacs 29+) so both outer margins
+and both inner gaps around CENTER are pixel-symmetric; falls back to
+column geometry on TTY or older Emacs."
   (if (and (display-graphic-p) (fboundp 'string-pixel-width))
       (let* ((char-px (max 1 (frame-char-width)))
              (sb-px (if (nth 1 (ignore-errors (window-scroll-bars)))
@@ -1638,10 +1641,22 @@ or running code never shifts toolbar tiers."
                       0))
              (div-px (or (ignore-errors (window-right-divider-width)) 0))
              (bar-px (- (window-pixel-width) sb-px div-px))
-             (rw-px (string-pixel-width right))
-             (target-px (max 0 (- bar-px char-px rw-px))))
-        `(space :align-to (,target-px)))
-    `(space :align-to (- right ,(+ rw 1)))))
+             (left-end-px (+ char-px (string-pixel-width left)))
+             (right-px (string-pixel-width right))
+             (center-px (string-pixel-width center))
+             (right-start-px (- bar-px char-px right-px))
+             (free-gap-px (- right-start-px left-end-px)))
+        (when (>= free-gap-px (+ center-px (* 2 char-px)))
+          (let ((center-x-px (+ left-end-px (/ (- free-gap-px center-px) 2))))
+            (cons (propertize " " 'display `(space :align-to (,center-x-px)))
+                  (propertize " " 'display `(space :align-to (,right-start-px)))))))
+    (let* ((left-end (+ 1 lw))
+           (right-start (- avail rw 1))
+           (free-gap (- right-start left-end)))
+      (when (>= free-gap (+ cw 2))
+        (let ((center-col (+ left-end (/ (- free-gap cw) 2))))
+          (cons (propertize " " 'display `(space :align-to ,center-col))
+                (propertize " " 'display `(space :align-to (- right ,(+ rw 1))))))))))
 
 (defun contest--format-3zone-header (avail tier)
   "Format Contest header-line for AVAIL columns at TIER with 3-zone alignment.
@@ -1663,19 +1678,20 @@ between the end of the left zone and the start of the right zone."
          (center (if (and center-extra (>= free-gap (+ cw-extra 2)))
                      center-with-extra
                    base-center))
-         (cw (contest--rendered-columns center)))
-    (if (>= free-gap (+ cw 2))
-        (let* ((center-col (+ left-end (/ (- free-gap cw) 2)))
-               (pad-center (propertize " " 'display `(space :align-to ,center-col)))
-               (pad-right (propertize " " 'display (contest--right-align-spec right rw))))
-          (concat " " left pad-center center pad-right right))
+         (cw (contest--rendered-columns center))
+         (pads (contest--3zone-pads avail left center right lw cw rw)))
+    (if pads
+        (concat " " left (car pads) center (cdr pads) right)
       (concat " " left " " center " " right))))
 
 (defun contest--header-line-eval ()
   "Return cached width-adaptive header-line string for the current window."
   (let* ((avail (max 20 (or (ignore-errors (window-width)) 120)))
          (raw-tty (cp/org--raw-tty-p))
-         (key (list avail (when (display-graphic-p) (ignore-errors (window-pixel-width))) raw-tty (display-graphic-p) contest--ui-revision)))
+         (gui-p (display-graphic-p))
+         (win-px (when gui-p (ignore-errors (window-pixel-width))))
+         (sb-on (when gui-p (nth 1 (ignore-errors (window-scroll-bars)))))
+         (key (list avail win-px sb-on raw-tty gui-p contest--ui-revision)))
     (if (equal key (car contest--toolbar-cache))
         (cdr contest--toolbar-cache)
       (let* ((tier (contest--choose-toolbar-tier avail #'contest--tier-min-columns))
@@ -2759,14 +2775,9 @@ reading the parent buffer status."
          (lw (contest--rendered-columns left))
          (cw (contest--rendered-columns center))
          (rw (contest--rendered-columns right))
-         (left-end (+ 1 lw))
-         (right-start (- avail rw 1))
-         (free-gap (- right-start left-end)))
-    (if (>= free-gap (+ cw 2))
-        (let* ((center-col (+ left-end (/ (- free-gap cw) 2)))
-               (pad-center (propertize " " 'display `(space :align-to ,center-col)))
-               (pad-right (propertize " " 'display (contest--right-align-spec right rw))))
-          (concat " " left pad-center center pad-right right))
+         (pads (contest--3zone-pads avail left center right lw cw rw)))
+    (if pads
+        (concat " " left (car pads) center (cdr pads) right)
       (concat " " left " " center " " right))))
 
 (defun contest-src--header-line-eval ()
@@ -2774,10 +2785,13 @@ reading the parent buffer status."
   (when (bound-and-true-p contest-src-edit-mode)
     (let* ((avail (max 20 (or (ignore-errors (window-width)) 100)))
            (raw-tty (cp/org--raw-tty-p))
+           (gui-p (display-graphic-p))
+           (win-px (when gui-p (ignore-errors (window-pixel-width))))
+           (sb-on (when gui-p (nth 1 (ignore-errors (window-scroll-bars)))))
            (parent (contest-src--parent-buffer))
            (status (when (buffer-live-p parent)
                      (buffer-local-value 'cp/org--last-status parent)))
-           (key (list avail (when (display-graphic-p) (ignore-errors (window-pixel-width))) raw-tty (display-graphic-p) status)))
+           (key (list avail win-px sb-on raw-tty gui-p status)))
       (if (equal key (car contest-src--toolbar-cache))
           (cdr contest-src--toolbar-cache)
         (let* ((tier (contest--choose-toolbar-tier
