@@ -62,11 +62,11 @@
 
 (if scroll/enable
     (progn
-      (add-hook 'after-make-frame-functions #'auto-scroll-bar-schedule t)
+      (add-hook 'after-make-frame-functions #'auto-scroll-bar-on-change t)
       (add-hook 'window-size-change-functions #'auto-scroll-bar-schedule)
       (add-hook 'window-configuration-change-hook #'auto-scroll-bar-schedule)
       (when (boundp 'window-buffer-change-functions)
-        (add-hook 'window-buffer-change-functions #'auto-scroll-bar-schedule)))
+        (add-hook 'window-buffer-change-functions #'auto-scroll-bar-on-change)))
   (use-package yascroll
     :ensure (:type git :host github :repo "emacsmirror/yascroll" :branch "master")
     :config

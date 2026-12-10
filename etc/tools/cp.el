@@ -1629,6 +1629,19 @@ or running code never shifts toolbar tiers."
                   found t)))))
     chosen))
 
+(defun contest--right-align-spec (right rw)
+  "Return `:align-to' display spec anchoring RIGHT (width RW) symmetrically."
+  (if (display-graphic-p)
+      (let* ((char-px (max 1 (frame-char-width)))
+             (rf-px (or (nth 1 (ignore-errors (window-fringes))) 0))
+             (extra-px (max 0 (- char-px rf-px))))
+        (if (fboundp 'string-pixel-width)
+            (let ((rw-px (string-pixel-width right)))
+              `(space :align-to (- right (,(+ rw-px extra-px)))))
+          (let ((extra-cols (if (>= rf-px char-px) 0 1)))
+            `(space :align-to (- right ,(+ rw extra-cols))))))
+    `(space :align-to (- right ,(+ rw 1)))))
+
 (defun contest--format-3zone-header (avail tier)
   "Format Contest header-line for AVAIL columns at TIER with 3-zone alignment.
 Applies left / center / right layout across ALL tiers (`ultra', `wide',
@@ -1653,7 +1666,7 @@ between the end of the left zone and the start of the right zone."
     (if (>= free-gap (+ cw 2))
         (let* ((center-col (+ left-end (/ (- free-gap cw) 2)))
                (pad-center (propertize " " 'display `(space :align-to ,center-col)))
-               (pad-right (propertize " " 'display `(space :align-to (- right ,(+ rw 1))))))
+               (pad-right (propertize " " 'display (contest--right-align-spec right rw))))
           (concat " " left pad-center center pad-right right))
       (concat " " left " " center " " right))))
 
@@ -1661,7 +1674,7 @@ between the end of the left zone and the start of the right zone."
   "Return cached width-adaptive header-line string for the current window."
   (let* ((avail (max 20 (or (ignore-errors (window-width)) 120)))
          (raw-tty (cp/org--raw-tty-p))
-         (key (list avail raw-tty contest--ui-revision)))
+         (key (list avail raw-tty (display-graphic-p) contest--ui-revision)))
     (if (equal key (car contest--toolbar-cache))
         (cdr contest--toolbar-cache)
       (let* ((tier (contest--choose-toolbar-tier avail #'contest--tier-min-columns))
@@ -2751,19 +2764,19 @@ reading the parent buffer status."
     (if (>= free-gap (+ cw 2))
         (let* ((center-col (+ left-end (/ (- free-gap cw) 2)))
                (pad-center (propertize " " 'display `(space :align-to ,center-col)))
-               (pad-right (propertize " " 'display `(space :align-to ,right-start))))
+               (pad-right (propertize " " 'display (contest--right-align-spec right rw))))
           (concat " " left pad-center center pad-right right))
       (concat " " left " " center " " right))))
 
 (defun contest-src--header-line-eval ()
   "Return cached width-adaptive header-line string for `contest-src-edit-mode'."
   (when (bound-and-true-p contest-src-edit-mode)
-    (let* ((avail (max 20 (- (or (ignore-errors (window-width)) 100) 1)))
+    (let* ((avail (max 20 (or (ignore-errors (window-width)) 100)))
            (raw-tty (cp/org--raw-tty-p))
            (parent (contest-src--parent-buffer))
            (status (when (buffer-live-p parent)
                      (buffer-local-value 'cp/org--last-status parent)))
-           (key (list avail raw-tty status)))
+           (key (list avail raw-tty (display-graphic-p) status)))
       (if (equal key (car contest-src--toolbar-cache))
           (cdr contest-src--toolbar-cache)
         (let* ((tier (contest--choose-toolbar-tier
@@ -2980,6 +2993,8 @@ When SOLUTION-ONLY is non-nil, strip local harness from each solution."
       (when (re-search-forward "^#\\+begin_src " nil t)
         (forward-line 1)))
     (switch-to-buffer buf)
+    (when (fboundp 'auto-scroll-bar)
+      (auto-scroll-bar (selected-frame)))
     buf))
 
 (defalias 'cp/org #'contest)
