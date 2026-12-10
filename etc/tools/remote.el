@@ -299,38 +299,126 @@
                   found)))))
     (nreverse found)))
 
+(defun remote--freebsd-jls-entries ()
+  "Return running FreeBSD jails as `(NAME IP PATH)' triples via `jls'."
+  (when (executable-find "jls")
+    (with-temp-buffer
+      (when (zerop (call-process "jls" nil t nil "name" "ip4.addr" "path"))
+        (let ((entries nil))
+          (dolist (line (split-string (buffer-string) "[\r\n]+" t))
+            (let* ((parts (split-string (string-trim line) "[ \t]+" t))
+                   (name (nth 0 parts))
+                   (ip (nth 1 parts))
+                   (jpath (nth 2 parts)))
+              (when (and name jpath (not (string= name "name")))
+                (push (list name
+                            (unless (or (null ip) (string= ip "-") (string-empty-p ip)) ip)
+                            jpath)
+                      entries))))
+          (nreverse entries))))))
+
+(defun remote--freebsd-zfs-bastille-entries ()
+  "Return Bastille jails `(NAME . MOUNTPOINT)' from `zfs list' (works without root)."
+  (when (executable-find "zfs")
+    (with-temp-buffer
+      (when (zerop (call-process "zfs" nil t nil "list" "-H" "-o" "name,mountpoint"))
+        (let ((entries nil))
+          (dolist (line (split-string (buffer-string) "[\r\n]+" t))
+            (let* ((parts (split-string line "\t"))
+                   (ds (nth 0 parts))
+                   (mp (nth 1 parts)))
+              (when (and ds mp
+                         (string-match "/bastille/jails/\\([^/]+\\)\\'" ds))
+                (push (cons (match-string 1 ds) mp) entries))))
+          (nreverse entries))))))
+
+(defun remote--bastille-jail-ip (jail-dir)
+  "Extract `ip4.addr' from Bastille `jail.conf' inside JAIL-DIR when readable."
+  (let ((conf (expand-file-name "jail.conf" jail-dir)))
+    (when (file-readable-p conf)
+      (with-temp-buffer
+        (insert-file-contents conf)
+        (goto-char (point-min))
+        (when (re-search-forward "ip4\\.addr[ \t]*=[ \t]*\\([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+\\)" nil t)
+          (match-string 1))))))
+
 (defun remote--freebsd-jail-targets ()
-  "Discover local FreeBSD Bastille (`fbc') and Linuxulator (`lxc') jails."
-  (let ((found nil))
+  "Discover FreeBSD Bastille (`fbc') and Linuxulator (`lxc') jails without root."
+  (let ((bastille-map (make-hash-table :test 'equal))
+        (linux-map (make-hash-table :test 'equal))
+        (found nil))
+    (dolist (entry (remote--freebsd-jls-entries))
+      (let* ((name (nth 0 entry))
+             (ip (nth 1 entry))
+             (jpath (nth 2 entry)))
+        (cond
+         ((and (stringp remote-linuxulator-jails-dir)
+               (string-prefix-p (file-name-as-directory remote-linuxulator-jails-dir) jpath))
+          (puthash name (list :ip ip :root jpath) linux-map))
+         ((or (and (stringp remote-bastille-jails-dir)
+                   (string-prefix-p (file-name-as-directory remote-bastille-jails-dir) jpath))
+              (string-match-p "/bastille/jails/" jpath))
+          (puthash name (list :ip ip :root jpath) bastille-map)))))
+    (dolist (pair (remote--freebsd-zfs-bastille-entries))
+      (let* ((name (car pair))
+             (mp (cdr pair))
+             (root-dir (expand-file-name "root" mp)))
+        (unless (gethash name bastille-map)
+          (puthash name (list :ip (remote--bastille-jail-ip mp) :root root-dir) bastille-map))))
     (when (and (stringp remote-bastille-jails-dir)
-               (file-directory-p remote-bastille-jails-dir))
-      (dolist (name (sort (directory-files remote-bastille-jails-dir nil "\\`[^.]") #'string<))
-        (let ((root-dir (expand-file-name (concat name "/root") remote-bastille-jails-dir)))
-          (when (file-directory-p root-dir)
-            (push (cons (format "[Jail/FreeBSD] %s" name)
-                        (list :kind 'container
-                              :engine 'bastille
-                              :name name
-                              :root root-dir
-                              :cmd (format "fbc -n %s" (shell-quote-argument name))))
-                  found)))))
+               (file-directory-p remote-bastille-jails-dir)
+               (file-readable-p remote-bastille-jails-dir))
+      (dolist (name (ignore-errors (directory-files remote-bastille-jails-dir nil "\\`[^.]")))
+        (let* ((jdir (expand-file-name name remote-bastille-jails-dir))
+               (root-dir (expand-file-name "root" jdir)))
+          (when (and (file-directory-p jdir) (not (gethash name bastille-map)))
+            (puthash name (list :ip (remote--bastille-jail-ip jdir) :root root-dir) bastille-map)))))
     (when (and (stringp remote-linuxulator-jails-dir)
-               (file-directory-p remote-linuxulator-jails-dir))
-      (dolist (name (sort (directory-files remote-linuxulator-jails-dir nil "\\`[^.]") #'string<))
+               (file-directory-p remote-linuxulator-jails-dir)
+               (file-readable-p remote-linuxulator-jails-dir))
+      (dolist (name (ignore-errors (directory-files remote-linuxulator-jails-dir nil "\\`[^.]")))
         (let* ((jdir (expand-file-name name remote-linuxulator-jails-dir))
-               (root-dir (expand-file-name "root" jdir))
+               (root-dir (if (file-directory-p (expand-file-name "root" jdir))
+                             (expand-file-name "root" jdir)
+                           jdir))
                (ip (remote--read-first-line (expand-file-name ".lxc-ip" jdir))))
-          (when (file-directory-p root-dir)
-            (push (cons (if ip
-                            (format "[Jail/Linux] %s (%s)" name ip)
-                          (format "[Jail/Linux] %s" name))
-                        (list :kind 'container
-                              :engine 'linuxulator
-                              :name name
-                              :ip ip
-                              :root root-dir
-                              :cmd (format "lxc -n %s" (shell-quote-argument name))))
-                  found)))))
+          (when (file-directory-p jdir)
+            (let ((existing (gethash name linux-map)))
+              (puthash name (list :ip (or (plist-get existing :ip) ip)
+                                  :root (or (plist-get existing :root) root-dir))
+                       linux-map))))))
+    (let ((bnames nil)
+          (lnames nil))
+      (maphash (lambda (k _v) (push k bnames)) bastille-map)
+      (maphash (lambda (k _v) (push k lnames)) linux-map)
+      (dolist (name (sort bnames #'string<))
+        (let* ((info (gethash name bastille-map))
+               (ip (plist-get info :ip))
+               (root-dir (plist-get info :root)))
+          (push (cons (if ip
+                          (format "[Jail/FreeBSD] %s (%s)" name ip)
+                        (format "[Jail/FreeBSD] %s" name))
+                      (list :kind 'container
+                            :engine 'bastille
+                            :name name
+                            :ip ip
+                            :root root-dir
+                            :cmd (format "fbc -n %s" (shell-quote-argument name))))
+                found)))
+      (dolist (name (sort lnames #'string<))
+        (let* ((info (gethash name linux-map))
+               (ip (plist-get info :ip))
+               (root-dir (plist-get info :root)))
+          (push (cons (if ip
+                          (format "[Jail/Linux] %s (%s)" name ip)
+                        (format "[Jail/Linux] %s" name))
+                      (list :kind 'container
+                            :engine 'linuxulator
+                            :name name
+                            :ip ip
+                            :root root-dir
+                            :cmd (format "lxc -n %s" (shell-quote-argument name))))
+                found))))
     (nreverse found)))
 
 (defun remote--incus-targets ()

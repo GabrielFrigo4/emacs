@@ -178,6 +178,8 @@ VM_IP=192.168.8.10
 VM_SSH_PORT=2222
 VM_BACKEND=kvm
 "))
+          (cl-letf (((symbol-function 'remote--freebsd-jls-entries) (lambda () nil))
+                    ((symbol-function 'remote--freebsd-zfs-bastille-entries) (lambda () nil)))
           (let ((process-environment (cl-list* (format "XDG_STATE_HOME=%s" state-root)
                                                "VAULT_DIR=/nonexistent-vault"
                                                "PERSONAL_SERVER_IP="
@@ -204,8 +206,40 @@ VM_BACKEND=kvm
               (test-remote/assert fbc-spec "Bastille FreeBSD jail target missing")
               (test-remote/assert lxc-spec "Linuxulator jail target missing")
               (test-remote/assert (string-match-p "/\\(?:doas\\|sudo\\)::.*/devuan/root/\\'"
-                                                  (remote--container-tramp-path lxc-spec))))))
+                                                  (remote--container-tramp-path lxc-spec)))))))
       (ignore-errors (delete-directory tmp-root t)))))
+
+
+(ert-deftest test-remote-tramp/bastille-jls-and-zfs-without-root ()
+  "Verify Bastille jails are discovered via `jls'/`zfs' even when jail dir is 0700."
+  (cl-letf (((symbol-function 'remote--freebsd-jls-entries)
+             (lambda ()
+               '(("freebsd" "192.168.10.10" "/usr/local/bastille/jails/freebsd/root")
+                 ("devuan" "192.168.10.11" "/compat/linux-jails/devuan"))))
+            ((symbol-function 'remote--freebsd-zfs-bastille-entries)
+             (lambda ()
+               '(("freebsd" . "/usr/local/bastille/jails/freebsd")
+                 ("web01" . "/usr/local/bastille/jails/web01"))))
+            ((symbol-function 'remote--host-env-alist) (lambda () nil)))
+    (let ((process-environment (cl-list* "XDG_STATE_HOME=/nonexistent-state"
+                                         "VAULT_DIR=/nonexistent-vault"
+                                         "PERSONAL_SERVER_IP="
+                                         "VENTURE_SERVER_IP="
+                                         "BHYVE_LINUX_IP="
+                                         "LINUX_HOST_IP="
+                                         "FREEBSD_HOST_IP="
+                                         "OPENBSD_HOST_IP="
+                                         "NETBSD_HOST_IP="
+                                         "ILLUMOS_HOST_IP="
+                                         process-environment))
+          (remote-bastille-jails-dir "/nonexistent-bastille")
+          (remote-linuxulator-jails-dir "/compat/linux-jails")
+          (system-type 'berkeley-unix)
+          (system-configuration "x86_64-unknown-freebsd15.1"))
+      (let ((targets (remote/targets)))
+        (test-remote/assert (assoc "[Jail/FreeBSD] freebsd (192.168.10.10)" targets))
+        (test-remote/assert (assoc "[Jail/FreeBSD] web01" targets))
+        (test-remote/assert (assoc "[Jail/Linux] devuan (192.168.10.11)" targets))))))
 
 (when (and noninteractive (not (bound-and-true-p test-runner/active)))
   (ert-run-tests-batch-and-exit "^test-remote-tramp/"))
