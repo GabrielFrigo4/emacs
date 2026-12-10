@@ -41,14 +41,6 @@
                       (set-window-scroll-bars win nil 'right)
                       (set-window-parameter win 'auto-scroll-bar-state 'visible))))))))))))
 
-(defun auto-scroll-bar-on-change (&optional object &rest _)
-  "Trigger `auto-scroll-bar' for OBJECT without blocking mouse resizing."
-  (let ((target (cond
-                 ((framep object) object)
-                 ((windowp object) (window-frame object))
-                 (t (selected-frame)))))
-    (auto-scroll-bar target)))
-
 (defun auto-scroll-bar-schedule (&optional object &rest _)
   "Schedule debounced `auto-scroll-bar' update for OBJECT."
   (let ((target (cond
@@ -66,7 +58,7 @@
       (add-hook 'window-size-change-functions #'auto-scroll-bar-schedule)
       (add-hook 'window-configuration-change-hook #'auto-scroll-bar-schedule)
       (when (boundp 'window-buffer-change-functions)
-        (add-hook 'window-buffer-change-functions #'auto-scroll-bar-on-change)))
+        (add-hook 'window-buffer-change-functions #'auto-scroll-bar-schedule)))
   (use-package yascroll
     :ensure (:type git :host github :repo "emacsmirror/yascroll" :branch "master")
     :config

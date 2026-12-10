@@ -3013,8 +3013,6 @@ When SOLUTION-ONLY is non-nil, strip local harness from each solution."
       (when (re-search-forward "^#\\+begin_src " nil t)
         (forward-line 1)))
     (switch-to-buffer buf)
-    (when (fboundp 'auto-scroll-bar)
-      (auto-scroll-bar (selected-frame)))
     (when (fboundp 'auto-scroll-bar-schedule)
       (auto-scroll-bar-schedule (selected-frame)))
     buf))
