@@ -42,8 +42,14 @@ jobs:
 
             - name: Install Shell & Lua Interpreters
               run: |
-                  sudo apt update
-                  sudo apt install -y zsh fish lua5.4
+                  sudo apt-get update || true
+                  if ! apt-cache show zsh > "/dev/null" 2>&1; then
+                    sudo add-apt-repository -y universe || true
+                    sudo apt-get update || true
+                  fi
+                  for pkg in zsh fish lua5.4; do
+                    sudo apt-get install -y --no-install-recommends "$pkg" || true
+                  done
 
             - name: Check Whitespace & Conflict Markers
               run: |
