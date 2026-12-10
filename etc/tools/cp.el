@@ -1343,7 +1343,7 @@ When SECONDARY-ACTION is non-nil, bind right-click (`mouse-3') to invoke it."
                    "MLE"
                  (format "MLE%s %.1fms" count-str ms))
                (format "[F2] Limite de memória excedido%s (%s MiB) — clique para reexecutar (clique direito: dividir saída)"
-                       count-str (or contest/memory-limit-mb "?")))) 
+                       count-str (or contest/memory-limit-mb "?"))))
      (t
       (funcall badge 'cp/org-status-err-face #'nerd-icons-codicon "nf-cod-error" "ERR"
                (if compact-p
@@ -1653,13 +1653,13 @@ between the end of the left zone and the start of the right zone."
     (if (>= free-gap (+ cw 2))
         (let* ((center-col (+ left-end (/ (- free-gap cw) 2)))
                (pad-center (propertize " " 'display `(space :align-to ,center-col)))
-               (pad-right (propertize " " 'display `(space :align-to ,right-start))))
+               (pad-right (propertize " " 'display `(space :align-to (- right ,(+ rw 1))))))
           (concat " " left pad-center center pad-right right))
       (concat " " left " " center " " right))))
 
 (defun contest--header-line-eval ()
   "Return cached width-adaptive header-line string for the current window."
-  (let* ((avail (max 20 (- (or (ignore-errors (window-width)) 120) 1)))
+  (let* ((avail (max 20 (or (ignore-errors (window-width)) 120)))
          (raw-tty (cp/org--raw-tty-p))
          (key (list avail raw-tty contest--ui-revision)))
     (if (equal key (car contest--toolbar-cache))
