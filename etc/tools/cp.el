@@ -1636,11 +1636,8 @@ and both inner gaps around CENTER are pixel-symmetric; falls back to
 column geometry on TTY or older Emacs."
   (if (and (display-graphic-p) (fboundp 'string-pixel-width))
       (let* ((char-px (max 1 (frame-char-width)))
-             (sb-px (if (nth 1 (ignore-errors (window-scroll-bars)))
-                        (or (ignore-errors (window-scroll-bar-width)) 0)
-                      0))
              (div-px (or (ignore-errors (window-right-divider-width)) 0))
-             (bar-px (- (window-pixel-width) sb-px div-px))
+             (bar-px (- (window-pixel-width) div-px))
              (left-end-px (+ char-px (string-pixel-width left)))
              (right-px (string-pixel-width right))
              (center-px (string-pixel-width center))
