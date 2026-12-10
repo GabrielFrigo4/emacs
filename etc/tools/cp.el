@@ -1631,15 +1631,16 @@ or running code never shifts toolbar tiers."
 
 (defun contest--right-align-spec (right rw)
   "Return `:align-to' display spec anchoring RIGHT (width RW) symmetrically."
-  (if (display-graphic-p)
+  (if (and (display-graphic-p) (fboundp 'string-pixel-width))
       (let* ((char-px (max 1 (frame-char-width)))
-             (rf-px (or (nth 1 (ignore-errors (window-fringes))) 0))
-             (extra-px (max 0 (- char-px rf-px))))
-        (if (fboundp 'string-pixel-width)
-            (let ((rw-px (string-pixel-width right)))
-              `(space :align-to (- right (,(+ rw-px extra-px)))))
-          (let ((extra-cols (if (>= rf-px char-px) 0 1)))
-            `(space :align-to (- right ,(+ rw extra-cols))))))
+             (sb-px (if (nth 1 (ignore-errors (window-scroll-bars)))
+                        (or (ignore-errors (window-scroll-bar-width)) 0)
+                      0))
+             (div-px (or (ignore-errors (window-right-divider-width)) 0))
+             (bar-px (- (window-pixel-width) sb-px div-px))
+             (rw-px (string-pixel-width right))
+             (target-px (max 0 (- bar-px char-px rw-px))))
+        `(space :align-to (,target-px)))
     `(space :align-to (- right ,(+ rw 1)))))
 
 (defun contest--format-3zone-header (avail tier)
@@ -1674,7 +1675,7 @@ between the end of the left zone and the start of the right zone."
   "Return cached width-adaptive header-line string for the current window."
   (let* ((avail (max 20 (or (ignore-errors (window-width)) 120)))
          (raw-tty (cp/org--raw-tty-p))
-         (key (list avail raw-tty (display-graphic-p) contest--ui-revision)))
+         (key (list avail (when (display-graphic-p) (ignore-errors (window-pixel-width))) raw-tty (display-graphic-p) contest--ui-revision)))
     (if (equal key (car contest--toolbar-cache))
         (cdr contest--toolbar-cache)
       (let* ((tier (contest--choose-toolbar-tier avail #'contest--tier-min-columns))
@@ -2776,7 +2777,7 @@ reading the parent buffer status."
            (parent (contest-src--parent-buffer))
            (status (when (buffer-live-p parent)
                      (buffer-local-value 'cp/org--last-status parent)))
-           (key (list avail raw-tty (display-graphic-p) status)))
+           (key (list avail (when (display-graphic-p) (ignore-errors (window-pixel-width))) raw-tty (display-graphic-p) status)))
       (if (equal key (car contest-src--toolbar-cache))
           (cdr contest-src--toolbar-cache)
         (let* ((tier (contest--choose-toolbar-tier
