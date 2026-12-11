@@ -221,11 +221,40 @@
     )
   "Alist mapping Universal Shell commands to their subcommands and flags.")
 
+(defconst aweshell-universal-flag-values-alist
+  '(
+    ("linux" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("lx" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("freebsd" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("fb" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("openbsd" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("ob" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("netbsd" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("nb" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("illumos" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("il" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("virt" . (("--distro" . ("debian" "rocky")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("freebsd-container" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("fbc" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("linux-container" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("lxc" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("illumos-container" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("ilc" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("container" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    ("cntr" . (("--distro" . ("devuan" "alpine")) ("--setup" . ("base" "shells" "server" "dev-host" "desktop" "dev" "icpc" "contest"))))
+    )
+  "Alist mapping Universal Shell commands and flags to their allowed values.")
+
 (defun aweshell--pcomplete-for (cmd)
   "Complete arguments for Universal Shell CMD inside Eshell/Aweshell."
-  (let ((opts (cdr (assoc cmd aweshell-universal-completions-alist))))
+  (let ((opts (cdr (assoc cmd aweshell-universal-completions-alist)))
+        (fvals (cdr (assoc cmd aweshell-universal-flag-values-alist))))
     (while t
-      (pcomplete-here* (append opts (pcomplete-entries))))))
+      (let* ((prev (ignore-errors (pcomplete-arg 'last -1)))
+             (vals (and prev fvals (cdr (assoc prev fvals)))))
+        (if vals
+            (pcomplete-here* vals)
+          (pcomplete-here* (append opts (pcomplete-entries))))))))
 
 (dolist (entry aweshell-universal-completions-alist)
   (let* ((cmd (car entry))

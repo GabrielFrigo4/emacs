@@ -5,6 +5,7 @@
 # ----------------------------------------------------------------
 
 set -e
+export PYTHONDONTWRITEBYTECODE=1
 
 _repo_root="$(git rev-parse --show-toplevel 2> "/dev/null" || pwd)"
 cd "${_repo_root}"
@@ -313,11 +314,19 @@ if identity_errors:
         sys.stderr.write(f"   - {err}\n")
     sys.exit(1)
 
-staged_all = git_z("diff", "--cached", "-z", "--name-only")
-leaked_rx = re.compile(r"(\.DS_Store|vault_env_.*\.bat|\.bak$|~$|\.tmp$|\.swp$|Thumbs\.db)")
-leaked = [p for p in staged_all if leaked_rx.search(os.path.basename(p)) or "vault_env_" in p]
+staged_all = git_z("diff", "--cached", "-z", "--name-only", "--diff-filter=d")
+leaked_rx = re.compile(r"(\.DS_Store|vault_env_.*\.bat|\.bak$|~$|\.tmp$|\.swp$|Thumbs\.db|\.py[cod]$)")
+def is_prohibited_artifact(path):
+    if "/Open Source/" in path or path.startswith("Open Source/") or "/OSS/" in path or path.startswith("OSS/") or "node_modules/" in path or ".venv/" in path:
+        return False
+    return bool(
+        leaked_rx.search(os.path.basename(path))
+        or "vault_env_" in path
+        or "__pycache__" in path.split("/")
+    )
+leaked = sorted({p for p in (*staged_all, *tracked) if is_prohibited_artifact(p)})
 if leaked:
-    sys.stderr.write("❌ [pre-commit] Prohibited temporary/backup file in commit:\n")
+    sys.stderr.write("❌ [pre-commit] Prohibited temporary, backup, or bytecode file in commit:\n")
     for err in leaked[:20]:
         sys.stderr.write(f"   - {err}\n")
     sys.exit(1)
