@@ -42,12 +42,18 @@
 
 ---
 
-## 📌 Arquitetura Consolidada & Decisões de Engenharia
+## 🏗️ Arquitetura Consolidada & Decisões de Engenharia
 
 - **Engenharia de Subsistemas (`docs/SUBSYSTEMS.md` & `M-x emacs/subsystems-status`):** Todos os subsistemas opcionais operam com chaves `EMACS_*`, autodetecção sem falhas e custo zero quando desativados — inclusive separando a camada leve `notes` (`EMACS_NOTES=1`, cascata sem criação de pastas + `C-c o Q` efêmero) da suíte pesada `org-suite` (`EMACS_ORG_SUITE=0` por padrão).
 - **Programação Competitiva Zero-Bloat (`etc/tools/cp.el`):** Nenhuma biblioteca extensa de algoritmos é duplicada dentro da configuração do Emacs. O módulo fornece `<f9>` (`cp/compile-and-run`), `cp/workspace`, starter mínimo `cp/new-problem` (`C-c C-p n`) e descoberta dinâmica `cp/insert-snippet` (`C-c C-p i`) em repositórios externos de treino (`$CP_TEMPLATES_DIR` ou `Training/{Algorithms,Marathon}`).
 - **IA Opcional & Diretivas Prontas (`etc/apps/ai.el`):** Diretivas `default`, `code`, `org`, `cp-coach` e `gamedev` integradas no `gptel` sob demanda (`ia/enable`), ativando automaticamente quando Ollama (`gemma4:e2b`/`gemma4:e4b`) ou chaves no Vault estiverem disponíveis.
 - **Dashboard & Windows Terminal Híbrido:** Botões em _chips_ sem `[ ]` com proteção contra erro no clique (`interface/dashboard-safe-click`), modos de linguagem carregados sob demanda (`:defer t`), colisão `C-c r` vs `rust-mode` resolvida (`C-c C-f` em `rust-mode-map`), filtro estendido para avisos externos de `site-start.d`/`native-compiler` e despacho híbrido no Windows 11 (`aweshell` + `wt.exe` em `C-c E` e `agy*`).
+
+---
+
+## 📌 Backlog & Próximas Evoluções
+
+- Nenhuma pendência operacional aberta no momento.
 
 ---
 

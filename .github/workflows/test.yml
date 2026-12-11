@@ -36,7 +36,7 @@ jobs:
 
     freebsd:
         name: 😈 FreeBSD
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-latest
         steps:
             - name: Checkout Code
               uses: actions/checkout@v7
@@ -57,7 +57,7 @@ jobs:
 
     openbsd:
         name: 🐡 OpenBSD
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-latest
         steps:
             - name: Checkout Code
               uses: actions/checkout@v7
@@ -79,7 +79,7 @@ jobs:
 
     netbsd:
         name: 🚩 NetBSD
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-latest
         steps:
             - name: Checkout Code
               uses: actions/checkout@v7
@@ -111,7 +111,7 @@ jobs:
 
     illumos:
         name: ☀️ illumos (OmniOS)
-        runs-on: ubuntu-24.04
+        runs-on: ubuntu-latest
         steps:
             - name: Checkout Code
               uses: actions/checkout@v7

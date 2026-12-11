@@ -312,11 +312,11 @@ jobs:
             - name: Setup Node.js & Prettier
               uses: actions/setup-node@v7
               with:
-                  node-version: "22"
+                  node-version: "lts/*"
 
             - name: Validate Formatting (Prettier)
               run: |
-                  npm install -g prettier@3.9.6
+                  npm install -g prettier
                   python3 -c '
                   import os, subprocess, sys
                   out = subprocess.check_output(["git", "-c", "core.quotePath=false", "ls-files", "-z"]).split(b"\0")
