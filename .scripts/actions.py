@@ -34,7 +34,7 @@ SIGNAL_RE = re.compile(
 )
 
 NOISE_RE = re.compile(
-    r"(cache\.restoreCache|Skip cache|apt-get|Failed to fetch|"
+    r"(cache\.restoreCache|Skip cache|apt|Failed to fetch|"
     r"qemu-system|ipxe-qemu|warning: terminate|##\[(?:group|endgroup)\])"
 )
 
