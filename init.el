@@ -6,10 +6,11 @@
 ;; ================================
 ;; GARBAGE COLLECTION
 ;; ================================
-(defvar gc-cons-threshold-default (* 16 1024 1024)
+(defvar gc-cons-threshold-default (* 64 1024 1024)
   "Default runtime garbage collection threshold in bytes.")
 (setq gc-cons-threshold most-positive-fixnum)
-(setq read-process-output-max (expt 2 20))
+(setq read-process-output-max (* 4 1024 1024)
+      process-adaptive-read-buffering nil)
 
 ;; ================================
 ;; DIRECTORY PATH
@@ -499,10 +500,33 @@ SOCK-NAME overrides the default server socket filename."
 (defun emacs/restore-gc-defaults ()
   "Restore normal garbage collection thresholds after startup."
   (setq gc-cons-threshold gc-cons-threshold-default
-        gc-cons-percentage 0.1))
+        gc-cons-percentage 0.2))
+
+(defun emacs/gc-minibuffer-enter ()
+  "Raise GC threshold while minibuffer is active to avoid completion stalls."
+  (setq gc-cons-threshold most-positive-fixnum))
+
+(defun emacs/gc-minibuffer-exit ()
+  "Defer restoring GC threshold after exiting minibuffer."
+  (run-with-idle-timer 1 nil #'emacs/restore-gc-defaults))
+
+(defun emacs/gc-idle-collect ()
+  "Run silent garbage collection during idle periods."
+  (let ((inhibit-message t))
+    (garbage-collect)))
+
+(defun emacs/gc-on-focus-change ()
+  "Collect garbage when no Emacs frame has input focus."
+  (unless (seq-some #'frame-focus-state (frame-list))
+    (emacs/gc-idle-collect)))
 
 (add-hook 'elpaca-after-init-hook #'emacs/restore-gc-defaults)
 (add-hook 'emacs-startup-hook #'emacs/restore-gc-defaults)
+(add-hook 'minibuffer-setup-hook #'emacs/gc-minibuffer-enter)
+(add-hook 'minibuffer-exit-hook #'emacs/gc-minibuffer-exit)
+(unless noninteractive
+  (run-with-idle-timer 15 t #'emacs/gc-idle-collect)
+  (add-function :after after-focus-change-function #'emacs/gc-on-focus-change))
 
 ;; ================================
 ;; SHIELD DEFAULT DIRECTORY

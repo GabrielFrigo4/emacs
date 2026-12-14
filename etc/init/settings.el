@@ -169,17 +169,23 @@
 
 (unless noninteractive
   (setq-default recentf-max-saved-items 100
-                recentf-max-menu-items 25)
-  (when (fboundp 'recentf-mode)
-    (recentf-mode 1))
-  (setq-default history-length 256)
-  (when (fboundp 'savehist-mode)
-    (savehist-mode 1))
-  (when (fboundp 'save-place-mode)
-    (save-place-mode 1)))
+                recentf-max-menu-items 25
+                history-length 256)
+  (run-with-idle-timer
+   0.5 nil
+   (lambda ()
+     (when (fboundp 'recentf-mode) (recentf-mode 1))
+     (when (fboundp 'savehist-mode) (savehist-mode 1))
+     (when (fboundp 'save-place-mode) (save-place-mode 1))
+     (when (fboundp 'winner-mode) (winner-mode 1)))))
 
-(when (fboundp 'winner-mode)
-  (winner-mode 1))
+(setq-default bidi-display-reordering 'left-to-right
+              bidi-paragraph-direction 'left-to-right)
+(setq bidi-inhibit-bpa t
+      inhibit-compacting-font-caches t
+      idle-update-delay 1.0)
+(when (fboundp 'global-so-long-mode)
+  (global-so-long-mode 1))
 
 (setq scroll-conservatively 101
       scroll-step 1
@@ -188,7 +194,9 @@
       auto-window-vscroll nil
       fast-but-imprecise-scrolling t
       redisplay-skip-fontification-on-input t
-      jit-lock-defer-time 0
+      jit-lock-defer-time 0.05
+      jit-lock-stealth-time 1.25
+      jit-lock-stealth-nice 0.2
       mouse-wheel-progressive-speed nil
       mouse-wheel-scroll-amount '(3 ((shift) . 1) ((control) . nil)))
 

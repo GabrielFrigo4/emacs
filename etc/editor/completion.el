@@ -57,6 +57,10 @@
   (setq-default company-minimum-prefix-length 2)
   (setq-default company-dabbrev-downcase 0)
   (setq-default company-idle-delay 0.2)
+  (setq-default company-async-timeout 5
+                company-async-wait 0.03
+                company-tooltip-limit 12
+                company-dabbrev-time-limit 0.05)
   (setq-default company-selection-default nil)
   (setq-default company-require-match nil)
   (setq completion-auto-help nil)

@@ -56,6 +56,8 @@
   (setenv "GTK_APPLICATION_PREFER_DARK_THEME" "1")
   (setenv "ADW_DEBUG_COLOR_SCHEME" "prefer-dark"))
 
+(setenv "LSP_USE_PLISTS" "true")
+
 ;;; ================================
 ;;; DESKTOP & GTK ENVIRONMENT
 ;;; ================================
@@ -137,6 +139,7 @@
               (let ((cs (downcase (string-trim (match-string 1)))))
                 (setq scheme (if (string-match-p "dark\\|night\\|black" cs) 'dark 'light))))))))
      ((and (member flv '("gnome" "budgie" "pantheon" "adwaita"))
+           (or (display-graphic-p) (getenv "DISPLAY") (getenv "WAYLAND_DISPLAY"))
            (executable-find "gsettings"))
       (let* ((default-directory "/")
              (out (ignore-errors
@@ -232,25 +235,37 @@ TARGET may be a file path string or warning text.  Checks `load-file-name',
               (t nil))))
          candidates))))
 
+(defvar emacs/user-config-files-cache nil
+  "Cached hash table of Elisp basenames under `user-emacs-directory'.")
+
+(defun emacs/user-config-files-table ()
+  "Return cached hash table of Elisp basenames in user config directories."
+  (unless emacs/user-config-files-cache
+    (let ((tbl (make-hash-table :test #'equal))
+          (root (expand-file-name user-emacs-directory)))
+      (dolist (file (directory-files root nil "\\`[^.].*\\.el\\'"))
+        (puthash file t tbl))
+      (dolist (dir '("etc" "lib" "usr/local" "test"))
+        (let ((sub (expand-file-name dir root)))
+          (when (file-directory-p sub)
+            (dolist (path (directory-files-recursively sub "\\.el\\'"))
+              (puthash (file-name-nondirectory path) t tbl)))))
+      (setq emacs/user-config-files-cache tbl)))
+  emacs/user-config-files-cache)
+
 (defun emacs/user-config-file-mentioned-p (msg)
   "Return non-nil when MSG references a file in `user-emacs-directory'."
   (when (and (stringp msg)
              (boundp 'user-emacs-directory)
              (stringp user-emacs-directory))
-    (let ((root (expand-file-name user-emacs-directory))
+    (let ((tbl (emacs/user-config-files-table))
           (start 0)
           (matched nil))
       (while (and (not matched)
                   (string-match "\\([A-Za-z0-9_.-]+\\.el\\)" msg start))
         (let ((fname (match-string 1 msg)))
           (setq start (match-end 0))
-          (when (or (file-exists-p (expand-file-name fname root))
-                    (cl-some (lambda (dir)
-                               (let ((sub (expand-file-name dir root)))
-                                 (and (file-directory-p sub)
-                                      (not (null (directory-files-recursively
-                                                  sub (concat "\\`" (regexp-quote fname) "\\'")))))))
-                             '("etc" "lib" "usr/local" "test")))
+          (when (gethash fname tbl)
             (setq matched t))))
       matched)))
 

@@ -28,8 +28,18 @@ Configures formatting and import organization before saving."
   :commands (lsp lsp-deferred)
   :custom
   (lsp-keymap-prefix "C-c l")
+  (lsp-use-plists t)
+  (lsp-log-io nil)
+  (lsp-idle-delay 0.35)
+  (lsp-enable-file-watchers nil)
+  (lsp-enable-folding nil)
+  (lsp-enable-on-type-formatting nil)
+  (lsp-headerline-breadcrumb-enable nil)
+  (lsp-lens-enable nil)
+  (lsp-modeline-code-actions-enable nil)
+  (lsp-eldoc-render-all nil)
   (lsp-diagnostics-provider :flymake)
-  (lsp-clients-clangd-args '("-j=4" "--background-index" "--clang-tidy"))
+  (lsp-clients-clangd-args '("-j=4" "--background-index" "--clang-tidy" "--pch-storage=memory"))
   :init
   (when lsp/enable
     (dolist (mode '(c-mode c++-mode c-or-c++-mode go-mode))
@@ -75,6 +85,9 @@ Configures formatting and import organization before saving."
 
 (use-package lsp-ui
   :ensure (:type git :host github :repo "emacsmirror/lsp-ui" :branch "master")
+  :custom
+  (lsp-ui-doc-delay 0.5)
+  (lsp-ui-sideline-delay 0.4)
   :commands lsp-ui-mode)
 
 (use-package lsp-treemacs
