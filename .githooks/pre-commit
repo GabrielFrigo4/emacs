@@ -233,7 +233,7 @@ for path in tracked:
         except OSError:
             pass
 
-    if "/Open Source/" in path or path.startswith("Open Source/") or "/OSS/" in path or path.startswith("OSS/") or "node_modules/" in path or ".venv/" in path:
+    if "node_modules/" in path or ".venv/" in path:
         continue
 
     _, ext = os.path.splitext(path)
@@ -317,7 +317,7 @@ if identity_errors:
 staged_all = git_z("diff", "--cached", "-z", "--name-only", "--diff-filter=d")
 leaked_rx = re.compile(r"(\.DS_Store|vault_env_.*\.bat|\.bak$|~$|\.tmp$|\.swp$|Thumbs\.db|\.py[cod]$)")
 def is_prohibited_artifact(path):
-    if "/Open Source/" in path or path.startswith("Open Source/") or "/OSS/" in path or path.startswith("OSS/") or "node_modules/" in path or ".venv/" in path:
+    if "node_modules/" in path or ".venv/" in path:
         return False
     return bool(
         leaked_rx.search(os.path.basename(path))
@@ -395,7 +395,7 @@ for raw in out:
     if not raw:
         continue
     p = raw.decode("utf-8", "replace")
-    if "/Open Source/" in p or p.startswith("Open Source/") or "/OSS/" in p or p.startswith("OSS/") or "node_modules/" in p or ".venv/" in p or not os.path.isfile(p):
+    if "node_modules/" in p or ".venv/" in p or not os.path.isfile(p):
         continue
     if p.endswith(".py"):
         py_targets.append(p)

@@ -17,7 +17,7 @@
   (or noninteractive
       (and (getenv "EMACS_TEST_DIR") t)
       (and user-emacs-directory
-           (string-match-p "/\\(Workspace\\|Documents\\|Documentos\\)/Environment/Editor/Emacs"
+           (string-match-p "/Environment/Editor/Emacs\\(?:/\\|\\'\\)"
                            (expand-file-name user-emacs-directory))))
   "Non-nil when running in test, batch, or development workbench mode.")
 

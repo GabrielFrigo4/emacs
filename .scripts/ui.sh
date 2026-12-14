@@ -8,7 +8,8 @@ set -eu
 ### ================================
 ### ANSI ESCAPE SEQUENCES
 ### ================================
-_ui_escape=$'\e'
+# shellcheck disable=SC3003
+		_ui_escape=$'\e'
 if [ "${#_ui_escape}" -ne 1 ]; then
 	_ui_escape="$(printf '\x1b')"
 fi

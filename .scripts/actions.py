@@ -161,7 +161,8 @@ def cmd_audit(repos):
                 elif jconc == "success":
                     jl = run_gh(repo, "run", "view", "--job", jid, "--log").stdout
                     hits = [
-                        ln for ln in jl.splitlines()
+                        ln
+                        for ln in jl.splitlines()
                         if SIGNAL_RE.search(ln) and not NOISE_RE.search(ln)
                     ][-8:]
                     if hits:

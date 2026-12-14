@@ -65,7 +65,7 @@ O ecossistema adota dois axiomas fundamentais que governam a engenharia de todos
     - **Zero Dependências Obrigatórias:** Nenhum repositório exige que outro esteja presente para funcionar com perfeição.
     - **Zero Ruído:** Não há mensagens de erro, alertas de "módulo ausente" ou avisos se os outros repositórios não existirem. A experiência isolada é cidadã de primeira classe.
 2. **O Papel do Environment (Bancada de Desenvolvimento & Hub do Arquiteto):**
-    - O **Environment** (`~/Workspace/Environment`) é **estritamente uma bancada de desenvolvimento e orquestração**. Ele **NÃO** deve ser referenciado diretamente por inicializadores de shell (`.bashrc`, `.zshrc`) ou dotfiles.
+    - O **Environment** (`$WORKSPACE_DIR/Environment`, detectado dinamicamente a partir do hub de desenvolvimento ativo — sem caminho fixo) é **estritamente uma bancada de desenvolvimento e orquestração**. Ele **NÃO** deve ser referenciado diretamente por inicializadores de shell (`.bashrc`, `.zshrc`) ou dotfiles.
     - Ele centraliza os submódulos para que o desenvolvedor/arquiteto possa inspecionar e evoluir todo o ecossistema de forma unificada.
     - Serve para executar suítes globais de testes (`make test`), auditorias estáticas cruzadas (`make audit`), validação de formatação (`make lint-format`), normalização de banners (`make fix-banners`) e propagação da documentação canônica (`make sync-docs`).
     - O comando `make install` (ou `./environment.sh install`) é o ponto de entrada canônico para provisionar a máquina: ele clona cada repositório em suas localizações canônicas de sistema e dispara a sincronização a partir do clone soberano do Profile (`~/.local/share/profile/profile.sh sync`), garantindo zero acoplamento com a pasta de desenvolvimento.
@@ -245,7 +245,7 @@ Baseados nos 17 Princípios UNIX (_The Art of UNIX Programming_, Eric S. Raymond
 
 - Todo repositório do ecossistema possui:
     - `.githooks/pre-commit` executável e atômico para validar integridade, sintaxe e formatação antes do commit.
-    - **Template Estático Federado (`make sync-template` + `template:sync` / `template:sync:local`):** O alvo `make sync-template` do `Environment` (`.scripts/sync-template.py`) varre propositalmente o diretório raiz de trabalho (`$WORKSPACE_ROOT` / `..`, ignorando `Open Source/` e `OSS/`) porque os arquivos estáticos de governança (`PRINCIPLES.md`, `CONTRIBUTING.md`, `LICENSE`, `.editorconfig`, `.gitattributes`, `.gitignore` opt-in, `.prettierrc`, `.githooks/*`, `.github/workflows/ci.yml`, `.scripts/audit/*` e `AGENTS.md` padrão) pertencem a uma **Fonte Única da Verdade** em `Template/`. Isso **não** é acoplamento indevido: alterações estruturais desses artefatos são feitas em `Template/` e propagadas atomicamente a todos os repositórios do ecossistema, desde que o arquivo de destino contenha o marcador explícito **`template:sync`** no cabeçalho (`<!-- template:sync -->` em Markdown; `# template:sync` nas primeiras linhas de código/config). Blocos locais delimitados (`template:sync:local:start`..`template:sync:local:end` ou `template:sync:local` até EOF) são preservados durante a atualização híbrida; arquivos sem o marcador de cabeçalho permanecem congelados (_opt-out_).
+    - **Template Estático Federado (`make sync-template` + `template:sync` / `template:sync:local`):** O alvo `make sync-template` do `Environment` (`.scripts/sync-template.py`) varre propositalmente o diretório raiz de trabalho (`$WORKSPACE_ROOT` / `..`) porque os arquivos estáticos de governança (`PRINCIPLES.md`, `CONTRIBUTING.md`, `LICENSE`, `.editorconfig`, `.gitattributes`, `.gitignore` opt-in, `.prettierrc`, `.githooks/*`, `.github/workflows/ci.yml`, `.scripts/audit/*` e `AGENTS.md` padrão) pertencem a uma **Fonte Única da Verdade** em `Template/`. Isso **não** é acoplamento indevido: alterações estruturais desses artefatos são feitas em `Template/` e propagadas atomicamente a todos os repositórios do ecossistema, desde que o arquivo de destino contenha o marcador explícito **`template:sync`** no cabeçalho (`<!-- template:sync -->` em Markdown; `# template:sync` nas primeiras linhas de código/config). Blocos locais delimitados (`template:sync:local:start`..`template:sync:local:end` ou `template:sync:local` até EOF) são preservados durante a atualização híbrida; arquivos sem o marcador de cabeçalho permanecem congelados (_opt-out_).
     - `.agents/rules/principles.md` com diretrizes de engenharia específicas do seu domínio.
     - `.agents/skills/` com runbooks cognitivos padronizados (`universal-*`, `agentic-repo-governance`, `primary-source-research`).
 
@@ -272,6 +272,20 @@ O ecossistema padroniza a experiência visual, tipográfica e ergonômica entre 
     - **Em GUI e PTY 24-Bit:** Mantêm seus temas originais completos com fundo próprio e tipografia rica (`doom-dark+` no Emacs, `kanagawa-wave` no NeoVim, `codedark` no Vim e `dark_plus` no Helix). No Emacs em modo terminal (`-nw`), o Dashboard comuta automaticamente do banner gráfico/Braille para o banner ASCII limpo (`2`), suprimindo mensagens de inicialização e barras gráficas.
     - **Em Raw TTY (16 Cores):** Comutam automaticamente para esquemas de alto contraste de 16 cores sem `cursorcolumn`, sem sublinhado em `CursorLine` e sem índices de 256 cores (`ctermbg=238`) que falham em terminais de 16 cores. A seleção visual (`Visual` / `region`) e a barra de status (`StatusLine` / `mode-line`) utilizam branco brilhante sobre azul (`ctermfg=15 ctermbg=4`), comentários utilizam cinza calibrado (`ctermfg=8` / `black` bold) e identificadores/keywords utilizam ciano, amarelo e azul brilhantes.
     - **Navegação Unificada Entre os 4 Editores:** Atalhos padronizados para alternar janelas (`M-]`), abrir árvore de arquivos (`C-\` e `M-[`), buscar arquivos (`C-p` e `C-f`), listar buffers (`C-b`) e busca textual ripgrep (`C-g`).
+
+---
+
+## 🌐 Matriz de Plataformas, Shells & Governança de `TODO.md`
+
+- **7 SOs Cidadãos de Primeira Classe (Out-of-the-Box):** `Linux`, `FreeBSD`, `Windows`, `macOS`, `OpenBSD`, `NetBSD` e `illumos`. Todo componente do `Environment` (e projetos inicializados a partir de `Template/`) nasce multi-SO por padrão.
+- **2 Classes de Shells no `Universal Shell`:**
+    - **Classe Ouro (POSIX/BSD Nativos):** `zsh`, `bash`, FreeBSD `sh` e OpenBSD `ksh` — 100% suportados em todos os `.sh`, com uso normal de `local` dentro de funções e zero vazamento de escopo (`dash`, `ksh93` do illumos e NetBSD `sh` ficam fora de escopo).
+    - **Classe Alternativa (Paridade Funcional):** `fish`, `nushell`, `pwsh` (PowerShell 7+) e `cmd` + Clink, além do `aweshell` sincronizado.
+- **Resolução Agnóstica de Bancada:** O diretório de desenvolvimento é detectado dinamicamente via `$WORKSPACE_DIR` ou raiz Git/hub ativa, sem hardcodar `Documents`, `Documentos` ou um nome de pasta fixo.
+- **2 Estados Canônicos de `TODO.md`:**
+    - **Sem pendências (3 linhas):** `# 🗺️ Roadmap & Status — <Projeto>` + `> **Status:** 🟢 **Concluído — Sem pendências abertas**`.
+    - **Com pendências:** `# 🗺️ Roadmap & Status — <Projeto>` + `> **Status:** 🟡 **Em Evolução — <N> pendência(s) aberta(s)**` + `## 📌 Pendências` com `- [ ]`.
+    - **Exceções protegidas (não sobrescrever):** `Foundation/Library`, `Foundation/Raw Text`, `Research/Network Flow` e `Research/Template`.
 
 ---
 

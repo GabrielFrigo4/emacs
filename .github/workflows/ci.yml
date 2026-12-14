@@ -62,7 +62,7 @@ jobs:
                       if not raw:
                           continue
                       p = raw.decode("utf-8", "replace")
-                      if "/Open Source/" in p or p.startswith("Open Source/") or "/OSS/" in p or p.startswith("OSS/") or not os.path.isfile(p):
+                      if not os.path.isfile(p):
                           continue
                       if p.endswith((".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".zip", ".gz", ".bin", ".o", ".a", ".so")):
                           continue
@@ -178,7 +178,7 @@ jobs:
                   errors = []
 
                   for path in tracked:
-                      if "/Open Source/" in path or path.startswith("Open Source/") or "/OSS/" in path or path.startswith("OSS/") or "node_modules/" in path or ".venv/" in path or not os.path.isfile(path):
+                      if "node_modules/" in path or ".venv/" in path or not os.path.isfile(path):
                           continue
                       if leaked_rx.search(os.path.basename(path)) or "vault_env_" in path:
                           errors.append(f"{path}: prohibited temporary/backup file tracked")
@@ -241,7 +241,7 @@ jobs:
                       if not raw:
                           continue
                       p = raw.decode("utf-8", "replace")
-                      if "/Open Source/" in p or p.startswith("Open Source/") or "/OSS/" in p or p.startswith("OSS/") or "node_modules/" in p or ".venv/" in p or not os.path.isfile(p):
+                      if "node_modules/" in p or ".venv/" in p or not os.path.isfile(p):
                           continue
                       if p.endswith(".py"):
                           py_targets.append(p)
@@ -333,10 +333,6 @@ jobs:
                   targets = [
                       p for p in all_files
                       if p not in encrypted
-                      and "/Open Source/" not in p
-                      and not p.startswith("Open Source/")
-                      and "/OSS/" not in p
-                      and not p.startswith("OSS/")
                       and "node_modules/" not in p
                       and ".venv/" not in p
                       and os.path.isfile(p)
