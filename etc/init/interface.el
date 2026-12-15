@@ -358,6 +358,20 @@ visual class is simultaneously displaying `*dashboard*'."
   "Face for hovered Dashboard navigator chip buttons."
   :group 'faces)
 
+(defface interface/dashboard-column-heading-face
+  '((t (:inherit font-lock-comment-face :weight semi-bold :height 0.85)))
+  "Face for Dashboard semantic column headings."
+  :group 'faces)
+
+(defface interface/dashboard-key-face
+  '((t (:inherit (font-lock-keyword-face interface/dashboard-button-face) :weight semi-bold)))
+  "Face for 1-letter quick-key badges on Dashboard buttons."
+  :group 'faces)
+
+(defconst interface/dashboard-group-headings
+  '("WORK" "READ" "TOOLS" "SYSTEM")
+  "Single-word column headings for Dashboard semantic button groups.")
+
 (defun interface/dashboard-icon (fn name face raw-tty)
   "Render proportional Nerd Icon via FN for NAME and FACE unless RAW-TTY."
   (let ((icon (when (and (not raw-tty) (fboundp fn))
@@ -385,6 +399,28 @@ visual class is simultaneously displaying `*dashboard*'."
      ((>= w 56) 'compact)
      (t 'icons))))
 
+(defun interface/dashboard--chip-width (btn)
+  "Return rendered display width of Dashboard button tuple BTN."
+  (let* ((icon (or (car btn) ""))
+         (title (or (cadr btn) ""))
+         (key (nth 7 btn))
+         (icon-w (if (string-empty-p icon) 0 (1+ (string-width icon))))
+         (title-w (string-width title))
+         (key-w (if (and (stringp key) (not (string-empty-p key)))
+                    (+ 3 (string-width key))
+                  0)))
+    (+ 2 key-w icon-w title-w)))
+
+(defun interface/dashboard-column-count (width col-w &optional max-cols)
+  "Return how many columns of width COL-W fit inside WIDTH, up to MAX-COLS."
+  (let ((avail (max 1 (- (or width (window-body-width)) 4)))
+        (cap (or max-cols 3))
+        (step (+ (max 1 col-w) 3)))
+    (cond
+     ((and (>= cap 3) (>= avail (+ (* 3 col-w) 6))) 3)
+     ((and (>= cap 2) (>= avail (+ (* 2 col-w) 3))) 2)
+     (t (ignore step) 1))))
+
 (defun interface/dashboard--abbr (label tier)
   "Return LABEL formatted for TIER using `emacs/ui-abbreviate'."
   (if (fboundp 'emacs/ui-abbreviate)
@@ -397,9 +433,9 @@ visual class is simultaneously displaying `*dashboard*'."
       (emacs/format-help-echo key title detail right-click)
     (format "[%s] %s" key title)))
 
-(defun interface/dashboard-make-button (icon title help action face raw-tty)
+(defun interface/dashboard-make-button (icon title help action face raw-tty &optional quick-key)
   "Build a clean Dashboard navigator button tuple without square brackets.
-ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
+ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and QUICK-KEY set presentation."
   (let ((btn-face (if raw-tty 'dashboard-navigator face))
         (pad (if raw-tty "" (propertize " " 'face face))))
     (list (if raw-tty "" icon)
@@ -408,7 +444,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
           action
           btn-face
           pad
-          pad)))
+          pad
+          quick-key)))
 
 (defun interface/dashboard-navigator-buttons (&optional frame tier)
   "Build per-frame navigator buttons rows for Dashboard on FRAME at TIER."
@@ -426,7 +463,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             (lambda (&rest _)
               (when (fboundp 'project-switch-project)
                 (call-interactively #'project-switch-project)))
-            'interface/dashboard-button-face raw-tty)
+            'interface/dashboard-button-face raw-tty "p")
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-console" 'font-lock-string-face raw-tty)
             (interface/dashboard--abbr "Aweshell" cur-tier)
@@ -436,7 +473,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
               (if (fboundp 'aweshell/toggle)
                   (aweshell/toggle)
                 (eshell)))
-            'interface/dashboard-button-face raw-tty)
+            'interface/dashboard-button-face raw-tty "a")
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-monitor" 'font-lock-keyword-face raw-tty)
             (interface/dashboard--abbr "Terminal" cur-tier)
@@ -445,7 +482,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
               (cond
                ((fboundp 'shell/open-terminal) (call-interactively #'shell/open-terminal))
                ((fboundp 'eat) (call-interactively #'eat))))
-            'interface/dashboard-button-face raw-tty)
+            'interface/dashboard-button-face raw-tty "t")
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
             (interface/dashboard--abbr "Antigravity" cur-tier)
@@ -454,7 +491,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
                ((fboundp 'agy) (call-interactively #'agy))))
-            'interface/dashboard-button-face raw-tty)))
+            'interface/dashboard-button-face raw-tty "i")))
          (wsl-button
           (when (and (eq system-type 'windows-nt) (executable-find "wsl.exe"))
             (interface/dashboard-make-button
@@ -464,7 +501,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
              (lambda (&rest _)
                (when (fboundp 'shell/open-wsl)
                  (call-interactively #'shell/open-wsl)))
-             'interface/dashboard-button-face raw-tty)))
+             'interface/dashboard-button-face raw-tty "l")))
          (apps-row
           (delq nil
                 (list
@@ -475,7 +512,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                   (lambda (&rest _)
                     (when (fboundp 'aweww)
                       (call-interactively #'aweww)))
-                  'interface/dashboard-button-face raw-tty)
+                  'interface/dashboard-button-face raw-tty "w")
                  (when (bound-and-true-p notes/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-notebook_outline" 'font-lock-function-name-face raw-tty)
@@ -484,7 +521,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                     (lambda (&rest _)
                       (when (fboundp 'notes/open)
                         (call-interactively #'notes/open)))
-                    'interface/dashboard-button-face raw-tty))
+                    'interface/dashboard-button-face raw-tty "n"))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_page_variant_outline" 'font-lock-string-face raw-tty)
                   (interface/dashboard--abbr "Reader" cur-tier)
@@ -492,7 +529,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                   (lambda (&rest _)
                     (when (fboundp 'apps/open-reader)
                       (call-interactively #'apps/open-reader)))
-                  'interface/dashboard-button-face raw-tty)
+                  'interface/dashboard-button-face raw-tty "r")
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_outline" 'font-lock-doc-face raw-tty)
                   (interface/dashboard--abbr "Manual" cur-tier)
@@ -501,7 +538,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                     (cond
                      ((fboundp 'mandoc/open-manual) (call-interactively #'mandoc/open-manual))
                      ((fboundp 'man) (call-interactively #'man))))
-                  'interface/dashboard-button-face raw-tty))))
+                  'interface/dashboard-button-face raw-tty "m"))))
          (tools-row
           (delq nil
                 (list
@@ -517,7 +554,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                             (call-interactively #'contest)
                           (contest)))
                        ((fboundp 'cp/org) (call-interactively #'cp/org))))
-                    'interface/dashboard-button-face raw-tty))
+                    'interface/dashboard-button-face raw-tty "c"))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-server_network" 'font-lock-builtin-face raw-tty)
                   (interface/dashboard--abbr "Remote" cur-tier)
@@ -525,7 +562,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                   (lambda (&rest _)
                     (when (fboundp 'remote/connect)
                       (call-interactively #'remote/connect)))
-                  'interface/dashboard-button-face raw-tty)
+                  'interface/dashboard-button-face raw-tty "o")
                  wsl-button
                  (when (bound-and-true-p org-suite/enable)
                    (interface/dashboard-make-button
@@ -537,7 +574,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                       (when (fboundp 'org/ensure-suite-dirs)
                         (org/ensure-suite-dirs))
                       (org-agenda nil "d"))
-                    'interface/dashboard-button-face raw-tty)))))
+                    'interface/dashboard-button-face raw-tty "d")))))
          (desktop-row
           (when os-wm-p
             (list
@@ -548,7 +585,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
               (lambda (&rest _)
                 (when (fboundp 'emacs/os-app-launcher)
                   (emacs/os-app-launcher)))
-              'interface/dashboard-button-face raw-tty)
+              'interface/dashboard-button-face raw-tty "x")
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
               (interface/dashboard--abbr "Browser" cur-tier)
@@ -556,7 +593,7 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-browser)
                   (emacs/open-browser)))
-              'interface/dashboard-button-face raw-tty)
+              'interface/dashboard-button-face raw-tty "b")
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
               (interface/dashboard--abbr "Files" cur-tier)
@@ -564,62 +601,109 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-file-manager)
                   (emacs/open-file-manager)))
-              'interface/dashboard-button-face raw-tty)))))
+              'interface/dashboard-button-face raw-tty "f")))))
     (delq nil (list core-row apps-row tools-row desktop-row))))
 
+(defun interface/dashboard--insert-chip (btn &optional col-w)
+  "Insert a Dashboard widget chip for BTN padded to optional COL-W."
+  (let* ((icon (car btn))
+         (title (cadr btn))
+         (help (or (caddr btn) ""))
+         (action (or (nth 3 btn) #'ignore))
+         (face (or (nth 4 btn) 'dashboard-navigator))
+         (prefix (or (nth 5 btn) (propertize "[" 'face face)))
+         (suffix (or (nth 6 btn) (propertize "]" 'face face)))
+         (quick-key (nth 7 btn))
+         (pad-n (if col-w (max 0 (- col-w (interface/dashboard--chip-width btn))) 0))
+         (pad-str (if (> pad-n 0) (propertize (make-string pad-n ?\s) 'face face) ""))
+         (btn-start (point)))
+    (widget-create 'item
+                   :tag (concat
+                         (when (and (stringp quick-key) (not (string-empty-p quick-key)))
+                           (concat (propertize (format "[%s]" quick-key) 'face 'interface/dashboard-key-face)
+                                   (propertize " " 'face face)))
+                         (when icon
+                           (let* ((prop-face (get-text-property 0 'face icon))
+                                  (resolved (cond
+                                             ((and (listp prop-face)
+                                                   (keywordp (car prop-face)))
+                                              prop-face)
+                                             (prop-face
+                                              `(:inherit (,prop-face ,face)))
+                                             (t face))))
+                             (propertize icon 'face resolved 'font-lock-face resolved)))
+                         (when (and icon title
+                                    (not (string-equal icon ""))
+                                    (not (string-equal title "")))
+                           (propertize " " 'face `(:inherit (variable-pitch ,face))))
+                         (when title (propertize title 'face face))
+                         pad-str)
+                   :help-echo help
+                   :action action
+                   :button-face 'dashboard-items-face
+                   :mouse-face 'interface/dashboard-button-hover-face
+                   :button-prefix prefix
+                   :button-suffix suffix
+                   :format "%[%t%]")
+    (add-text-properties btn-start (point)
+                         (list 'help-echo help
+                               'pointer 'hand
+                               'mouse-face 'interface/dashboard-button-hover-face))))
+
 (defun interface/dashboard-insert-navigator-a ()
-  "Insert Dashboard navigator rows with horizontal and vertical breathing room."
+  "Insert Dashboard navigator as hybrid semantic columns or classic rows."
   (when (bound-and-true-p dashboard-navigator-buttons)
-    (let ((row-tail dashboard-navigator-buttons))
-      (while row-tail
-        (let ((btn-tail (car row-tail)))
-          (while btn-tail
-            (let* ((btn (car btn-tail))
-                   (icon (car btn))
-                   (title (cadr btn))
-                   (help (or (caddr btn) ""))
-                   (action (or (nth 3 btn) #'ignore))
-                   (face (or (nth 4 btn) 'dashboard-navigator))
-                   (prefix (or (nth 5 btn) (propertize "[" 'face face)))
-                   (suffix (or (nth 6 btn) (propertize "]" 'face face)))
-                   (btn-start (point)))
-              (widget-create 'item
-                             :tag (concat
-                                   (when icon
-                                     (let* ((prop-face (get-text-property 0 'face icon))
-                                            (resolved (cond
-                                                       ((and (listp prop-face)
-                                                             (keywordp (car prop-face)))
-                                                        prop-face)
-                                                       (prop-face
-                                                        `(:inherit (,prop-face ,face)))
-                                                       (t face))))
-                                       (propertize icon 'face resolved 'font-lock-face resolved)))
-                                   (when (and icon title
-                                              (not (string-equal icon ""))
-                                              (not (string-equal title "")))
-                                     (propertize " " 'face `(:inherit (variable-pitch ,face))))
-                                   (when title (propertize title 'face face)))
-                             :help-echo help
-                             :action action
-                             :button-face 'dashboard-items-face
-                             :mouse-face 'interface/dashboard-button-hover-face
-                             :button-prefix prefix
-                             :button-suffix suffix
-                             :format "%[%t%]")
-              (add-text-properties btn-start (point)
-                                   (list 'help-echo help
-                                         'pointer 'hand
-                                         'mouse-face 'interface/dashboard-button-hover-face))
-              (when (cdr btn-tail)
-                (insert " ")))
-            (setq btn-tail (cdr btn-tail)))
-          (when (fboundp 'dashboard-center-text)
-            (dashboard-center-text (line-beginning-position) (line-end-position)))
-          (insert "\n")
-          (when (cdr row-tail)
-            (insert (propertize "\n" 'face '(:height 0.25)))))
-        (setq row-tail (cdr row-tail))))))
+    (let* ((groups dashboard-navigator-buttons)
+           (has-keys (seq-some (lambda (g) (seq-some (lambda (b) (nth 7 b)) g)) groups)))
+      (if (not has-keys)
+          (let ((row-tail groups))
+            (while row-tail
+              (let ((btn-tail (car row-tail)))
+                (while btn-tail
+                  (interface/dashboard--insert-chip (car btn-tail))
+                  (when (cdr btn-tail)
+                    (insert " "))
+                  (setq btn-tail (cdr btn-tail)))
+                (when (fboundp 'dashboard-center-text)
+                  (dashboard-center-text (line-beginning-position) (line-end-position)))
+                (insert "\n")
+                (when (cdr row-tail)
+                  (insert (propertize "\n" 'face '(:height 0.25)))))
+              (setq row-tail (cdr row-tail))))
+        (let* ((all-btns (apply #'append groups))
+               (col-w (apply #'max 12 (mapcar #'interface/dashboard--chip-width all-btns)))
+               (win-w (or (when-let* ((w (get-buffer-window (current-buffer) t)))
+                            (window-body-width w))
+                          (frame-width (selected-frame))))
+               (ncols (interface/dashboard-column-count win-w col-w (length groups)))
+               (paired (cl-loop for g in groups
+                                for h in interface/dashboard-group-headings
+                                collect (cons h g))))
+          (while paired
+            (let* ((band (cl-subseq paired 0 (min ncols (length paired))))
+                   (max-rows (apply #'max (mapcar (lambda (p) (length (cdr p))) band))))
+              (setq paired (nthcdr (length band) paired))
+              (cl-loop for col in band
+                       for idx from 0
+                       do (insert (propertize (truncate-string-to-width (car col) col-w 0 ?\s)
+                                              'face 'interface/dashboard-column-heading-face))
+                       when (< (1+ idx) (length band)) do (insert "   "))
+              (when (fboundp 'dashboard-center-text)
+                (dashboard-center-text (line-beginning-position) (line-end-position)))
+              (insert "\n")
+              (dotimes (r max-rows)
+                (cl-loop for col in band
+                         for idx from 0
+                         for btn = (nth r (cdr col))
+                         do (if btn
+                                (interface/dashboard--insert-chip btn col-w)
+                              (insert (make-string col-w ?\s)))
+                         when (< (1+ idx) (length band)) do (insert "   "))
+                (when (fboundp 'dashboard-center-text)
+                  (dashboard-center-text (line-beginning-position) (line-end-position)))
+                (insert "\n"))
+              (when paired
+                (insert (propertize "\n" 'face '(:height 0.45)))))))))))
 
 (defvar-local interface/dashboard--pressed-widget nil
   "Dashboard widget pressed on `down-mouse-1' awaiting `mouse-1' release.")
@@ -809,17 +893,22 @@ CLOSING-FRAME is excluded from the live window check."
 (defalias 'dashboard-open 'interface/show-dashboard)
 
 (defun interface/dashboard-on-window-size-change (frame)
-  "Refresh Dashboard buffers on FRAME when responsive width tier changes."
+  "Refresh Dashboard buffers on FRAME when responsive width tier or column count changes."
   (when (and (frame-live-p frame)
              (not (interface/initial-terminal-frame-p frame)))
     (dolist (win (window-list frame 'no-minibuf))
       (let ((buf (window-buffer win)))
         (when (and (buffer-live-p buf)
                    (with-current-buffer buf (derived-mode-p 'dashboard-mode)))
-          (let ((new-tier (interface/dashboard-width-tier (window-body-width win))))
+          (let* ((win-w (window-body-width win))
+                 (new-tier (interface/dashboard-width-tier win-w))
+                 (groups (interface/dashboard-navigator-buttons frame new-tier))
+                 (col-w (apply #'max 12 (mapcar #'interface/dashboard--chip-width (apply #'append groups))))
+                 (new-cols (interface/dashboard-column-count win-w col-w (length groups)))
+                 (layout-sig (cons new-tier new-cols)))
             (with-current-buffer buf
-              (unless (eq new-tier interface/dashboard--last-tier)
-                (setq-local interface/dashboard--last-tier new-tier)
+              (unless (equal layout-sig interface/dashboard--last-tier)
+                (setq-local interface/dashboard--last-tier layout-sig)
                 (when (fboundp 'dashboard-insert-startupify-lists)
                   (let* ((cfg (interface/dashboard-adapt-to-frame frame))
                          (dashboard-buffer-name (buffer-name buf))
@@ -828,8 +917,21 @@ CLOSING-FRAME is excluded from the live window check."
                          (dashboard-icon-type (plist-get cfg :icon-type))
                          (dashboard-set-heading-icons (plist-get cfg :heading-icons))
                          (dashboard-set-file-icons (plist-get cfg :file-icons))
-                         (dashboard-navigator-buttons (interface/dashboard-navigator-buttons frame new-tier)))
+                         (dashboard-navigator-buttons groups))
                     (dashboard-insert-startupify-lists t)))))))))))
+
+(defun interface/dashboard-bind-quick-keys ()
+  "Bind 1-letter quick keys locally for Dashboard navigator buttons."
+  (dolist (group (interface/dashboard-navigator-buttons (selected-frame)))
+    (dolist (btn group)
+      (let ((key (nth 7 btn))
+            (action (nth 3 btn)))
+        (when (and (stringp key) (not (string-empty-p key)) (functionp action))
+          (local-set-key (kbd key)
+                         (lambda (arg)
+                           (interactive "P")
+                           (let ((current-prefix-arg arg))
+                             (funcall action)))))))))
 
 (defun interface/dashboard-setup-echo-help ()
   "Enable idle minibuffer tooltip display for Dashboard widgets."
@@ -880,6 +982,7 @@ CLOSING-FRAME is excluded from the live window check."
     (define-key dashboard-mode-map [down-mouse-3] #'ignore)
     (define-key dashboard-mode-map [mouse-3] #'interface/dashboard-secondary-click))
   (add-hook 'dashboard-mode-hook #'interface/dashboard-setup-echo-help)
+  (add-hook 'dashboard-mode-hook #'interface/dashboard-bind-quick-keys)
   (add-hook 'dashboard-mode-hook
             (lambda ()
               (setq-local display-line-numbers nil)
