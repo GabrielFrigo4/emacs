@@ -512,7 +512,10 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                     (interface/dashboard--help "C-c C-p o" "Abrir Contest" "caderno multi-linguagem" "escolher linguagem/toolchain")
                     (lambda (&rest _)
                       (cond
-                       ((fboundp 'contest) (contest current-prefix-arg))
+                       ((fboundp 'contest)
+                        (if current-prefix-arg
+                            (call-interactively #'contest)
+                          (contest)))
                        ((fboundp 'cp/org) (call-interactively #'cp/org))))
                     'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
