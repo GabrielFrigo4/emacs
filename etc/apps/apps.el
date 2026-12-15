@@ -419,11 +419,14 @@ Falls back cleanly to `doc-view-mode' without hijacking buffers when absent."
 
 (with-eval-after-load 'jka-compr
   (dolist (entry
-           '(("\\.lz4\\'" "lz4 compressing" "lz4" ("-q" "-c") "lz4 uncompressing" "lz4" ("-d" "-q" "-c") nil t "\x04\x22\x4d\x18")
-             ("\\.br\\'" "brotli compressing" "brotli" ("-c") "brotli uncompressing" "brotli" ("-d" "-c") nil t nil)
-             ("\\.lz\\'" "lzip compressing" "lzip" ("-c") "lzip uncompressing" "lzip" ("-d" "-c") nil t "LZIP")
-             ("\\.lzo\\'" "lzop compressing" "lzop" ("-c") "lzop uncompressing" "lzop" ("-d" "-c") nil t "\x89LZO")))
-    (unless (assoc (car entry) jka-compr-compression-info-list)
+           '(["\\.lz4\\'" "lz4 compressing" "lz4" ("-q" "-c") "lz4 uncompressing" "lz4" ("-d" "-q" "-c") nil t "\x04\x22\x4d\x18"]
+             ["\\.br\\'" "brotli compressing" "brotli" ("-c") "brotli uncompressing" "brotli" ("-d" "-c") nil t nil]
+             ["\\.lz\\'" "lzip compressing" "lzip" ("-c") "lzip uncompressing" "lzip" ("-d" "-c") nil t "LZIP"]
+             ["\\.lzo\\'" "lzop compressing" "lzop" ("-c") "lzop uncompressing" "lzop" ("-d" "-c") nil t "\x89LZO"]))
+    (unless (catch 'found
+              (dolist (item jka-compr-compression-info-list)
+                (when (and (vectorp item) (equal (aref item 0) (aref entry 0)))
+                  (throw 'found t))))
       (add-to-list 'jka-compr-compression-info-list entry)))
   (when (fboundp 'jka-compr-update)
     (jka-compr-update)))
