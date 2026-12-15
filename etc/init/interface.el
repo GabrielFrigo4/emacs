@@ -670,7 +670,8 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and QUICK-KEY set presentation."
                   (insert (propertize "\n" 'face '(:height 0.25)))))
               (setq row-tail (cdr row-tail))))
         (let* ((all-btns (apply #'append groups))
-               (col-w (+ 2 (apply #'max 12 (mapcar #'interface/dashboard--chip-width all-btns))))
+               (min-w (apply #'max (mapcar #'string-width interface/dashboard-group-headings)))
+               (col-w (+ 1 (apply #'max min-w (mapcar #'interface/dashboard--chip-width all-btns))))
                (gap 3)
                (win-w (or (when-let* ((w (get-buffer-window (current-buffer) t)))
                             (window-body-width w))
@@ -906,7 +907,8 @@ CLOSING-FRAME is excluded from the live window check."
           (let* ((win-w (window-body-width win))
                  (new-tier (interface/dashboard-width-tier win-w))
                  (groups (interface/dashboard-navigator-buttons frame new-tier))
-                 (col-w (apply #'max 12 (mapcar #'interface/dashboard--chip-width (apply #'append groups))))
+                 (min-w (apply #'max (mapcar #'string-width interface/dashboard-group-headings)))
+                 (col-w (+ 1 (apply #'max min-w (mapcar #'interface/dashboard--chip-width (apply #'append groups)))))
                  (new-cols (interface/dashboard-column-count win-w col-w (length groups)))
                  (layout-sig (cons new-tier new-cols)))
             (with-current-buffer buf
@@ -924,7 +926,8 @@ CLOSING-FRAME is excluded from the live window check."
                     (dashboard-insert-startupify-lists t)))))))))))
 
 (defun interface/dashboard-bind-quick-keys ()
-  "Bind 1-letter quick keys locally for Dashboard navigator buttons."
+  "Bind 1-letter quick keys locally for Dashboard navigator buttons.
+Lowercase invokes the primary action; uppercase invokes with prefix arg."
   (dolist (group (interface/dashboard-navigator-buttons (selected-frame)))
     (dolist (btn group)
       (let ((key (nth 7 btn))
@@ -934,6 +937,11 @@ CLOSING-FRAME is excluded from the live window check."
                          (lambda (arg)
                            (interactive "P")
                            (let ((current-prefix-arg arg))
+                             (funcall action))))
+          (local-set-key (kbd (upcase key))
+                         (lambda ()
+                           (interactive)
+                           (let ((current-prefix-arg '(4)))
                              (funcall action)))))))))
 
 (defun interface/dashboard-setup-echo-help ()
