@@ -162,6 +162,7 @@
           (make-directory vms-dir t)
           (make-directory (expand-file-name "freebsd/root" bastille-dir) t)
           (make-directory (expand-file-name "devuan/root" lx-jails-dir) t)
+          (make-directory (expand-file-name "alpine/etc" lx-jails-dir) t)
           (make-directory (expand-file-name "debian/root" lx-jails-dir) t)
           (with-temp-file (expand-file-name "devuan/.lxc-ip" lx-jails-dir)
             (insert "192.168.10.11
@@ -203,13 +204,15 @@ VM_BACKEND=kvm
                    (ob-spec (cdr (assoc "[Bhyve] OpenBSD (gabrielf@192.168.8.4)" targets)))
                    (lab-spec (cdr (assoc "[KVM] lab (Linux) (gabrielf@192.168.8.10)" targets)))
                    (fbc-spec (cdr (assoc "[Jail/FreeBSD] freebsd (root)" targets)))
-                   (lxc-spec (cdr (assoc "[Jail/Linux] devuan (root@192.168.10.11)" targets))))
+                   (lxc-spec (cdr (assoc "[Jail/Linuxulator] devuan (root@192.168.10.11)" targets)))
+                   (alpine-spec (cdr (assoc "[Jail/Linuxulator] alpine (root)" targets))))
               (test-remote/assert ob-spec "Dynamic OpenBSD VM state target missing")
               (test-remote/assert lab-spec "Dynamic custom KVM VM state target missing")
               (test-remote/assert (string= (plist-get lab-spec :port) "2222"))
               (test-remote/assert fbc-spec "Bastille FreeBSD jail target missing")
               (test-remote/assert lxc-spec "Linuxulator jail target missing")
-              (test-remote/assert (not (assoc "[Jail/Linux] debian (root)" targets)) "Phantom Linux jail without .lxc-ip must be ignored")
+              (test-remote/assert alpine-spec "Linuxulator rootfs without .lxc-ip must still be listed")
+              (test-remote/assert (not (assoc "[Jail/Linuxulator] debian (root)" targets)) "Empty phantom Linux jail without .lxc-ip or etc must be ignored")
               (remote--register-container-tramp-methods)
               (let* ((fbc-path (remote--container-tramp-path fbc-spec))
                      (lxc-path (remote--container-tramp-path lxc-spec))
@@ -262,7 +265,25 @@ VM_BACKEND=kvm
       (let ((targets (remote/targets)))
         (test-remote/assert (assoc "[Jail/FreeBSD] freebsd (root@192.168.10.10)" targets))
         (test-remote/assert (assoc "[Jail/FreeBSD] web01 (root)" targets))
-        (test-remote/assert (assoc "[Jail/Linux] devuan (root@192.168.10.11)" targets))))))
+        (test-remote/assert (assoc "[Jail/Linuxulator] devuan (root@192.168.10.11)" targets))))))
+
+(ert-deftest test-remote-tramp/illumos-zone-brands ()
+  "Verify illumos native zones, LX-Linux zones, and bhyve VM zones are labeled distinctly."
+  (cl-letf (((symbol-function 'system-is-illumos-p) (lambda () t))
+            ((symbol-function 'executable-find) (lambda (bin) (when (string= bin "zoneadm") "/usr/sbin/zoneadm")))
+            ((symbol-function 'call-process)
+             (lambda (prog _in dest _disp &rest _args)
+               (when (and (string= prog "zoneadm") dest)
+                 (insert "0:global:running:/:uuid0:ipkg:shared\n"
+                         "1:ix-dev:running:/zones/ix-dev:uuid1:lipkg:excl\n"
+                         "2:lx-alpine:installed:/zones/lx-alpine:uuid2:lx:excl\n"
+                         "3:om-vm:running:/zones/om-vm:uuid3:bhyve:excl\n"))
+               0)))
+    (let ((targets (remote--illumos-zone-targets)))
+      (test-remote/assert (assoc "[Zone/illumos] ix-dev (running)" targets))
+      (test-remote/assert (assoc "[Zone/LX-Linux] lx-alpine (installed)" targets))
+      (test-remote/assert (assoc "[VM/bhyve] om-vm (running)" targets))
+      (test-remote/assert (not (cl-some (lambda (x) (string-match-p "global" (car x))) targets))))))
 
 (when (and noninteractive (not (bound-and-true-p test-runner/active)))
   (ert-run-tests-batch-and-exit "^test-remote-tramp/"))

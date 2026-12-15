@@ -426,7 +426,10 @@
                            jdir))
                (ip (remote--read-first-line (expand-file-name ".lxc-ip" jdir))))
           (when (and (file-directory-p jdir)
-                     (or ip (gethash name linux-map)))
+                     (or ip
+                         (file-directory-p (expand-file-name "etc" jdir))
+                         (file-directory-p (expand-file-name "etc" root-dir))
+                         (gethash name linux-map)))
             (let ((existing (gethash name linux-map)))
               (puthash name (list :ip (or (plist-get existing :ip) ip)
                                   :root (or (plist-get existing :root) root-dir))
@@ -454,8 +457,8 @@
                (ip (plist-get info :ip))
                (root-dir (plist-get info :root)))
           (push (cons (if ip
-                          (format "[Jail/Linux] %s (root@%s)" name ip)
-                        (format "[Jail/Linux] %s (root)" name))
+                          (format "[Jail/Linuxulator] %s (root@%s)" name ip)
+                        (format "[Jail/Linuxulator] %s (root)" name))
                       (list :kind 'container
                             :engine 'linuxulator
                             :name name
@@ -488,7 +491,7 @@
           (nreverse found))))))
 
 (defun remote--illumos-zone-targets ()
-  "Discover non-global illumos zones (`ilc' / `lxc') when `zoneadm' is present."
+  "Discover non-global illumos zones (`ixc' / `lxc') when `zoneadm' is present."
   (when (and (fboundp 'system-is-illumos-p)
              (system-is-illumos-p)
              (executable-find "zoneadm"))
@@ -501,11 +504,17 @@
                    (name (nth 1 parts))
                    (state (nth 2 parts))
                    (zpath (nth 3 parts))
-                   (brand (or (nth 5 parts) "zone")))
+                   (brand (or (nth 5 parts) "zone"))
+                   (vm-p (member brand '("bhyve" "kvm")))
+                   (tag (cond
+                         ((string= brand "lx") "Zone/LX-Linux")
+                         (vm-p (format "VM/%s" brand))
+                         (t "Zone/illumos"))))
               (when (and name (not (string= name "global")) (not (string-empty-p name)))
-                (push (cons (format "[Zone/%s] %s (%s)" brand name (or state "unknown"))
-                            (list :kind 'container
+                (push (cons (format "[%s] %s (%s)" tag name (or state "unknown"))
+                            (list :kind (if vm-p 'vm 'container)
                                   :engine 'zone
+                                  :brand brand
                                   :name name
                                   :root (when (and zpath (not (string-empty-p zpath)))
                                           (expand-file-name "root" zpath))
