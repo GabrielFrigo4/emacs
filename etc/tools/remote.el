@@ -880,20 +880,59 @@
              (target (if (file-directory-p unc-modern) unc-modern unc-legacy)))
         (find-file target)))))
 
+(defvar remote--async-cache nil
+  "Cached list of discovered remote targets from `remote/refresh-async'.")
+
+(defun remote/refresh-async (&optional callback)
+  "Probe local virtualization/container backends asynchronously and run CALLBACK."
+  (let* ((cmds (delq nil
+                     (list (when (executable-find "jls") (list "jls" "name" "ip4.addr" "path"))
+                           (when (executable-find "incus") (list "incus" "list" "--format" "csv" "-c" "ns"))
+                           (when (executable-find "zoneadm") (list "zoneadm" "list" "-cp"))
+                           (when (executable-find "wsl.exe") (list "wsl.exe" "-l" "-q")))))
+         (pending (length cmds))
+         (results nil))
+    (if (zerop pending)
+        (progn
+          (setq remote--async-cache (remote/targets))
+          (when callback (funcall callback remote--async-cache)))
+      (dolist (cmd cmds)
+        (let ((buf (generate-new-buffer (format " *remote-probe-%s*" (car cmd)))))
+          (make-process
+           :name (format "remote-probe-%s" (car cmd))
+           :buffer buf
+           :command cmd
+           :noquery t
+           :sentinel
+           (lambda (proc _ev)
+             (when (memq (process-status proc) '(exit signal))
+               (when (buffer-live-p buf) (kill-buffer buf))
+               (setq pending (1- pending))
+               (when (zerop pending)
+                 (setq remote--async-cache (remote/targets))
+                 (when callback (funcall callback remote--async-cache)))))))))))
+
+(unless noninteractive
+  (run-with-idle-timer 2.0 nil #'remote/refresh-async))
+
 ;;;###autoload
 (defun remote/connect (&optional arg)
   "Connect to Vault VPS, multi-OS VMs, local Jails/Containers, or Windows WSL.
 By default opens remote files via TRAMP (`dired'/`find-file').
 With prefix ARG, opens an interactive terminal session instead."
   (interactive "P")
-  (let* ((targets (remote/targets))
+  (remote/refresh-async)
+  (let* ((targets (or remote--async-cache (remote/targets)))
          (candidates (mapcar #'car targets))
          (table (lambda (string pred action)
                   (if (eq action 'metadata)
                       '(metadata (display-sort-function . identity)
                                  (cycle-sort-function . identity))
                     (complete-with-action action candidates string pred))))
-         (choice (completing-read "Remote (TRAMP): " table nil t))
+         (prompt-str (if (fboundp 'emacs/format-prompt)
+                         (emacs/format-prompt "Remote" "TRAMP")
+                       "Remote [TRAMP]: "))
+         (choice (completing-read prompt-str table nil t))
          (spec (cdr (assoc choice targets))))
     (pcase (plist-get spec :kind)
       ('ssh (remote--open-ssh spec arg))

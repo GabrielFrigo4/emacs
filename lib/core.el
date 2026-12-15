@@ -294,29 +294,105 @@ Otherwise return MODE."
             mode))
     mode))
 
+;;; ================================
+;;; UI FORMATTING & ABBREVIATIONS
+;;; ================================
+
+(defconst emacs/ui-abbreviations
+  '(("Projects"    . "Proj")
+    ("Aweshell"    . "Shell")
+    ("Terminal"    . "Term")
+    ("Antigravity" . "Agy")
+    ("Contest"     . "CP")
+    ("Remote"      . "SSH")
+    ("Agenda"      . "Agd")
+    ("Notes"       . "Note")
+    ("Reader"      . "Read")
+    ("Manual"      . "Man")
+    ("Aweww"       . "Web")
+    ("Apps"        . "App")
+    ("Browser"     . "Nav")
+    ("Files"       . "Dir")
+    ("WSL"         . "WSL")
+    ("Run"         . "Run")
+    ("Debug"       . "Dbg")
+    ("Tests"       . "Tst")
+    ("Split"       . "Spl")
+    ("Timer"       . "Tmr")
+    ("Template"    . "Tpl")
+    ("Reset"       . "Rst"))
+  "Canonical compact abbreviations shared by Dashboard and Contest UIs.")
+
+(defun emacs/ui-abbreviate (label &optional tier)
+  "Return LABEL formatted for responsive display TIER (`wide', `compact', `icons')."
+  (pcase tier
+    ('icons "")
+    ('compact (or (cdr (assoc label emacs/ui-abbreviations)) label))
+    (_ label)))
+
+(defun emacs/format-help-echo (key title &optional detail right-click)
+  "Format tooltip string with KEY, TITLE, optional DETAIL, and RIGHT-CLICK action."
+  (let* ((head (if (and (stringp key) (not (string-empty-p key)))
+                   (format "[%s] %s" key title)
+                 title))
+         (body (if (and (stringp detail) (not (string-empty-p detail)))
+                   (format "%s — %s" head detail)
+                 head)))
+    (if (and (stringp right-click) (not (string-empty-p right-click)))
+        (format "%s · Clique direito: %s" body right-click)
+      body)))
+
+(defun emacs/format-prompt (label &optional default)
+  "Format minibuffer prompt from LABEL and optional DEFAULT without nested parens."
+  (let* ((clean-label (replace-regexp-in-string "[ \t:]+\\'" "" (or label "")))
+         (clean-def (when (and (stringp default) (not (string-empty-p (string-trim default))))
+                      (let ((s (string-trim default)))
+                        (setq s (replace-regexp-in-string "[ \t]*(\\([^()]*\\))[ \t]*" " · \\1" s))
+                        (replace-regexp-in-string "[ \t]+\\'" "" s)))))
+    (if clean-def
+        (format "%s [%s]: " clean-label clean-def)
+      (format "%s: " clean-label))))
+
 (defun indent/all-config-files ()
-  "Auto-indent all tracked .el files in the Emacs configuration directory."
+  "Auto-indent all tracked .el files in Emacs directory asynchronously."
   (interactive)
   (let* ((config-dir (file-name-as-directory user-emacs-directory))
          (default-directory config-dir)
          (git-bin (executable-find "git"))
-         (files (if git-bin
-                    (ignore-errors (process-lines git-bin "ls-files" "*.el"))
-                  (mapcar (lambda (f) (file-relative-name f config-dir))
-                          (directory-files-recursively config-dir "\\.el\\'")))))
-    (if (not files)
-        (message "Error: Git is not available or no tracked .el files found.")
-      (dolist (file files)
-        (let ((full-path (expand-file-name file config-dir)))
-          (message "Auto-indenting %s..." file)
-          (with-current-buffer (find-file-noselect full-path)
-            (let ((inhibit-read-only t))
-              (emacs-lisp-mode)
-              (setq-local tab-width 2)
-              (setq-local indent-tabs-mode nil)
-              (indent-region (point-min) (point-max))
-              (save-buffer)
-              (kill-buffer))))))
-    (message "All configuration files auto-indented successfully!")))
+         (indent-fn
+          (lambda (files)
+            (if (not files)
+                (message "Error: No tracked .el files found.")
+              (dolist (file files)
+                (let ((full-path (expand-file-name file config-dir)))
+                  (when (file-readable-p full-path)
+                    (with-current-buffer (find-file-noselect full-path)
+                      (let ((inhibit-read-only t))
+                        (emacs-lisp-mode)
+                        (setq-local tab-width 2)
+                        (setq-local indent-tabs-mode nil)
+                        (indent-region (point-min) (point-max))
+                        (save-buffer)
+                        (kill-buffer))))))
+              (message "All configuration files auto-indented successfully!")))))
+    (if git-bin
+        (let ((buf (generate-new-buffer " *git-ls-el*")))
+          (make-process
+           :name "git-ls-el"
+           :buffer buf
+           :command (list git-bin "ls-files" "*.el")
+           :noquery t
+           :sentinel
+           (lambda (proc _ev)
+             (when (memq (process-status proc) '(exit signal))
+               (let ((files (when (and (zerop (process-exit-status proc))
+                                       (buffer-live-p buf))
+                              (with-current-buffer buf
+                                (split-string (buffer-string) "\n" t)))))
+                 (when (buffer-live-p buf) (kill-buffer buf))
+                 (funcall indent-fn files))))))
+      (funcall indent-fn
+               (mapcar (lambda (f) (file-relative-name f config-dir))
+                       (directory-files-recursively config-dir "\\.el\\'"))))))
 
 (provide 'core)

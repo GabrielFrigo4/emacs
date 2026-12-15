@@ -15,6 +15,48 @@
 ;; CORE API FUNCTIONS
 ;; --------------------------------
 
+(defun github/fetch-latest-release-data-async (repo-input callback)
+  "Fetch latest release JSON for REPO-INPUT asynchronously and call CALLBACK."
+  (let ((owner-repo (cond
+                     ((string-match "github\\.com/\\([^/]+\\)/\\([^/]+\\)" repo-input)
+                      (list (match-string 1 repo-input)
+                            (match-string 2 repo-input)))
+                     ((string-match "^\\([^/]+\\)/\\([^/]+\\)$" repo-input)
+                      (list (match-string 1 repo-input)
+                            (match-string 2 repo-input)))
+                     (t nil))))
+    (if (not owner-repo)
+        (progn
+          (message "Invalid GitHub repository format: %s." repo-input)
+          (when callback (funcall callback nil)))
+      (let* ((owner (car owner-repo))
+             (repo (cadr owner-repo))
+             (api-url (format "https://api.github.com/repos/%s/%s/releases/latest" owner repo))
+             (url-request-cache nil)
+             (secrets (auth-source-search :host "api.github.com"))
+             (token (when secrets (plist-get (car secrets) :secret)))
+             (token-value (if (functionp token) (funcall token) token))
+             (url-request-extra-headers
+              (when token-value
+                `(("Authorization" . ,(format "Bearer %s" token-value))
+                  ("User-Agent" . "Emacs/treesit-fetcher")))))
+        (url-retrieve
+         api-url
+         (lambda (status)
+           (let ((data nil)
+                 (buf (current-buffer)))
+             (unwind-protect
+                 (unless (plist-get status :error)
+                   (goto-char (point-min))
+                   (when (re-search-forward "\n\n" nil t)
+                     (setq data (ignore-errors
+                                  (let ((json-object-type 'alist))
+                                    (json-read))))))
+               (when (buffer-live-p buf)
+                 (kill-buffer buf)))
+             (when callback (funcall callback data))))
+         nil t)))))
+
 (defun github/fetch-latest-release-data (repo-input)
   "Internal helper to fetch the latest release data for REPO-INPUT.
 Returns the parsed JSON as an alist on success, or nil on failure."
@@ -107,10 +149,11 @@ Saves downloaded assets into DOWNLOAD-DIR when provided."
           (if (not (seq-empty-p download-items))
               (let* ((item-names (mapcar (lambda (item) (cdr (assoc 'name item))) download-items))
                      (chosen-name
-                      (if (bound-and-true-p vertico-mode)
-                          (let ((vertico-sort-function nil))
-                            (completing-read "Select asset to download: " item-names nil t))
-                        (completing-read "Select asset to download: " item-names nil t)))
+                      (let ((vertico-sort-function (when (bound-and-true-p vertico-mode) nil))
+                            (p (if (fboundp 'emacs/format-prompt)
+                                   (emacs/format-prompt "Select asset to download")
+                                 "Select asset to download: ")))
+                        (completing-read p item-names nil t)))
                      (chosen-item (car (seq-filter (lambda (item) (equal (cdr (assoc 'name item)) chosen-name)) download-items)))
                      (download-url (cdr (assoc 'url chosen-item)))
                      (filename (cdr (assoc 'filename chosen-item)))

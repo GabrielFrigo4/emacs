@@ -503,7 +503,10 @@ STATE is an optional cons cell (VISITED . MAX-DIRS) bounding traversal."
         (let ((default-directory (file-name-as-directory (or (car dirs) "~/"))))
           (call-interactively #'find-file))
       (let* ((pairs (mapcar (lambda (f) (cons (abbreviate-file-name f) f)) files))
-             (choice (completing-read "Abrir livro/documento (PDF/EPUB/DJVU): "
+             (choice (completing-read
+                      (if (fboundp 'emacs/format-prompt)
+                          (emacs/format-prompt "Abrir livro/documento" "PDF/EPUB/DJVU")
+                        "Abrir livro/documento [PDF/EPUB/DJVU]: ")
                                       (mapcar #'car pairs) nil t))
              (path (cdr (assoc choice pairs))))
         (when (and path (file-readable-p path))
@@ -552,15 +555,28 @@ STATE is an optional cons cell (VISITED . MAX-DIRS) bounding traversal."
 ;;; ================================
 
 (defun emacs/file-mime-type (file)
-  "Return MIME type string for FILE via OS `file' utility, or nil.
+  "Return MIME type string for FILE via extension fast-path or OS `file' utility.
 Compatible with Linux, FreeBSD, macOS, and MSYS2."
   (when (and (file-exists-p file)
-             (not (file-directory-p file))
-             (executable-find "file"))
-    (with-temp-buffer
-      (when (zerop (call-process "file" nil t nil "-b" "--mime-type" (expand-file-name file)))
-        (let ((mime (string-trim (buffer-string))))
-          (unless (string-empty-p mime) mime))))))
+             (not (file-directory-p file)))
+    (let ((ext (downcase (or (file-name-extension file) ""))))
+      (or (cdr (assoc ext '(("pdf"  . "application/pdf")
+                            ("epub" . "application/epub+zip")
+                            ("djvu" . "image/vnd.djvu")
+                            ("png"  . "image/png")
+                            ("jpg"  . "image/jpeg")
+                            ("jpeg" . "image/jpeg")
+                            ("svg"  . "image/svg+xml")
+                            ("mp4"  . "video/mp4")
+                            ("mp3"  . "audio/mpeg")
+                            ("txt"  . "text/plain")
+                            ("org"  . "text/plain")
+                            ("md"   . "text/markdown"))))
+          (when (executable-find "file")
+            (with-temp-buffer
+              (when (zerop (call-process "file" nil t nil "-b" "--mime-type" (expand-file-name file)))
+                (let ((mime (string-trim (buffer-string))))
+                  (unless (string-empty-p mime) mime)))))))))
 
 (defun emacs/file-binary-p (file)
   "Return non-nil if FILE exists on disk and appears to be binary.
@@ -1328,7 +1344,11 @@ When FORCE-REFRESH is non-nil, bypasses and rebuilds the cache."
 When FORCE-REFRESH is non-nil, reloads cached desktop entries."
   (interactive "P")
   (let* ((apps (emacs/collect-desktop-apps force-refresh))
-         (choice (completing-read "🚀 Executar Aplicativo: " (mapcar #'car apps) nil t))
+         (choice (completing-read
+                  (if (fboundp 'emacs/format-prompt)
+                      (emacs/format-prompt "Executar Aplicativo")
+                    "Executar Aplicativo: ")
+                  (mapcar #'car apps) nil t))
          (cmd (cdr (assoc choice apps))))
     (when (and cmd (not (string-empty-p cmd)))
       (let ((process-connection-type nil))

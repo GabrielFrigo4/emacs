@@ -140,7 +140,8 @@
                 (setq scheme (if (string-match-p "dark\\|night\\|black" cs) 'dark 'light))))))))
      ((and (member flv '("gnome" "budgie" "pantheon" "adwaita"))
            (or (display-graphic-p) (getenv "DISPLAY") (getenv "WAYLAND_DISPLAY"))
-           (executable-find "gsettings"))
+           (executable-find "gsettings")
+           noninteractive)
       (let* ((default-directory "/")
              (out (ignore-errors
                     (with-temp-buffer

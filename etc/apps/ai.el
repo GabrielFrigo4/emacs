@@ -192,7 +192,11 @@ With prefix ARG (C-u C-c RET), open `gptel-menu'."
                     ("ChatGPT (OpenAI)"         . (chatgpt-backend . gptel-model))
                     ("Claude (Anthropic)"       . (claude-backend . claude-sonnet-4-5))
                     ("DeepSeek"                 . (deepseek-backend . deepseek-chat))))
-         (pick (completing-read "Selecionar backend gptel: " (mapcar #'car choices) nil t))
+         (pick (completing-read
+                (if (fboundp 'emacs/format-prompt)
+                    (emacs/format-prompt "Selecionar backend gptel")
+                  "Selecionar backend gptel: ")
+                (mapcar #'car choices) nil t))
          (spec (cdr (assoc pick choices)))
          (backend-sym (car spec))
          (default-model (cdr spec)))
@@ -371,8 +375,12 @@ Display output in `*ai-cli*', or edit in-place with prefix REPLACE-P."
   (interactive)
   (let* ((choices (mapcar (lambda (entry) (symbol-name (car entry)))
                           ai/cli-backends-alist))
-         (picked (completing-read "CLI Backend de IA: " choices nil t nil nil
-                                  (symbol-name ai/cli-backend))))
+         (picked (completing-read
+                  (if (fboundp 'emacs/format-prompt)
+                      (emacs/format-prompt "CLI Backend de IA" (symbol-name ai/cli-backend))
+                    (format "CLI Backend de IA [%s]: " (symbol-name ai/cli-backend)))
+                  choices nil t nil nil
+                  (symbol-name ai/cli-backend))))
     (when (and picked (not (string-empty-p picked)))
       (setq ai/cli-backend (intern picked))
       (message "CLI AI backend: %s" ai/cli-backend))))

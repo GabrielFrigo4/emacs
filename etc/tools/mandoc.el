@@ -154,9 +154,12 @@ COMMAND is the manual entry name."
 With prefix ARG, prompt between `man', `woman', `mandoc', and `info'."
   (interactive "P")
   (if arg
-      (pcase (completing-read "Manual (man / woman / mandoc / info): "
-                              '("man" "woman" "mandoc" "info")
-                              nil t nil nil "man")
+      (pcase (completing-read
+              (if (fboundp 'emacs/format-prompt)
+                  (emacs/format-prompt "Manual" "man")
+                "Manual [man]: ")
+              '("man" "woman" "mandoc" "info")
+              nil t nil nil "man")
         ("man" (call-interactively #'man))
         ("woman" (mandoc--call-woman))
         ("mandoc" (call-interactively #'eww/mandoc))

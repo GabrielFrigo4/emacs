@@ -311,7 +311,9 @@ appear at the bottom."
                             (seq-find (lambda (l)
                                         (string-prefix-p (concat default-lang " ") l))
                                       labels)))))
-         (prompt-str (format-prompt (string-trim-right prompt ":?[ 	]*") def-label))
+         (prompt-str (if (fboundp 'emacs/format-prompt)
+                         (emacs/format-prompt prompt def-label)
+                       (format-prompt (string-trim-right prompt ":?[ \t]*") def-label)))
          (raw-choice (let ((vertico-sort-function nil)
                            (vertico-preselect 'prompt)
                            (history-add-new-input nil))
@@ -1315,42 +1317,50 @@ When SECONDARY-ACTION is non-nil, bind right-click (`mouse-3') to invoke it."
       (cp/org--make-chip
        (cp/org--icon #'nerd-icons-codicon "nf-cod-sync" 'cp/org-status-warn-face raw-tty "...")
        (if compact-p "..." "Running...")
-       "[C-c C-p x] Executando em segundo plano — clique para cancelar (clique direito: dividir saída)"
+       (if (fboundp 'emacs/format-help-echo)
+           (emacs/format-help-echo "C-c C-p x" "Executando em segundo plano" "clique para cancelar" "dividir saída")
+         "[C-c C-p x] Executando em segundo plano")
        #'contest-cancel-run
        'cp/org-status-warn-face
        #'contest-toggle-split))
      ((null st)
       (funcall badge 'cp/org-button-face #'nerd-icons-codicon "nf-cod-circle" "*"
                "--"
-               "[F2] Status — nenhuma execução registrada (clique direito: dividir saída)"))
+               (if (fboundp 'emacs/format-help-echo)
+                   (emacs/format-help-echo "F2" "Status" "nenhuma execução registrada" "dividir saída")
+                 "[F2] Status")))
      ((memq st '(ac ok))
       (funcall badge 'cp/org-status-ac-face #'nerd-icons-codicon "nf-cod-pass_filled" "OK"
                (if compact-p
                    (upcase (symbol-name st))
                  (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))
-               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar (clique direito: dividir saída)"
-                       (upcase (symbol-name st)) count-str ms)))
+               (if (fboundp 'emacs/format-help-echo)
+                   (emacs/format-help-echo "F2" (format "Última execução: %s%s" (upcase (symbol-name st)) count-str) (format "%.1fms · clique para reexecutar" ms) "dividir saída")
+                 (format "[F2] Última execução: %s" (upcase (symbol-name st))))))
      ((eq st 'tle)
       (funcall badge 'cp/org-status-warn-face #'nerd-icons-codicon "nf-cod-watch" "TLE"
                (if compact-p
                    "TLE"
                  (format "TLE%s %.1fms" count-str ms))
-               (format "[F2] Tempo limite excedido%s em %.1fms — clique para reexecutar (clique direito: dividir saída)"
-                       count-str ms)))
+               (if (fboundp 'emacs/format-help-echo)
+                   (emacs/format-help-echo "F2" (format "Tempo limite excedido%s" count-str) (format "%.1fms · clique para reexecutar" ms) "dividir saída")
+                 "[F2] TLE")))
      ((eq st 'mle)
       (funcall badge 'cp/org-status-warn-face #'nerd-icons-codicon "nf-cod-warning" "MLE"
                (if compact-p
                    "MLE"
                  (format "MLE%s %.1fms" count-str ms))
-               (format "[F2] Limite de memória excedido%s (%s MiB) — clique para reexecutar (clique direito: dividir saída)"
-                       count-str (or contest/memory-limit-mb "?"))))
+               (if (fboundp 'emacs/format-help-echo)
+                   (emacs/format-help-echo "F2" (format "Limite de memória excedido%s" count-str) (format "%s MiB · clique para reexecutar" (or contest/memory-limit-mb "?")) "dividir saída")
+                 "[F2] MLE")))
      (t
       (funcall badge 'cp/org-status-err-face #'nerd-icons-codicon "nf-cod-error" "ERR"
                (if compact-p
                    (upcase (symbol-name st))
                  (format "%s%s %.1fms" (upcase (symbol-name st)) count-str ms))
-               (format "[F2] Última execução: %s%s em %.1fms — clique para reexecutar (clique direito: dividir saída)"
-                       (upcase (symbol-name st)) count-str ms))))))
+               (if (fboundp 'emacs/format-help-echo)
+                   (emacs/format-help-echo "F2" (format "Última execução: %s%s" (upcase (symbol-name st)) count-str) (format "%.1fms · clique para reexecutar" ms) "dividir saída")
+                 (format "[F2] Última execução: %s" (upcase (symbol-name st)))))))))
 
 (defun contest--timer-current-seconds ()
   "Return current elapsed seconds for the buffer Contest timer."
@@ -1934,13 +1944,18 @@ between the end of the left zone and the start of the right zone."
               (cp/org--make-chip
                (cp/org--icon #'nerd-icons-codicon "nf-cod-debug" 'cp/org-button-debug-face raw-tty "D")
                (format "Debug #%s" sid)
-               (format "[Mouse-1] Depurar solução %s — debugger interativo (clique direito: escolher motor)" sid)
+               (if (fboundp 'emacs/format-help-echo)
+                   (emacs/format-help-echo "Mouse-1" (format "Depurar solução %s" sid) "debugger interativo" "escolher motor")
+                 (format "[Mouse-1] Depurar solução %s" sid))
                (lambda () (contest-debug nil target-id))
                'cp/org-button-debug-face
                (lambda ()
-                 (let ((backend (intern (completing-read "Debugger backend: "
-                                                         '("auto" "dape" "gud" "realgud" "terminal")
-                                                         nil t nil nil "auto"))))
+                 (let ((backend (intern (completing-read
+                                         (if (fboundp 'emacs/format-prompt)
+                                             (emacs/format-prompt "Debugger backend" "auto")
+                                           "Debugger backend [auto]: ")
+                                         '("auto" "dape" "gud" "realgud" "terminal")
+                                         nil t nil nil "auto"))))
                    (contest-debug nil target-id backend)))))
              raw-tty))))
       (contest--apply-block-overlays)
@@ -3605,6 +3620,26 @@ Optional SRC-BUF refreshes a linked `org-src' header-line on completion."
 (defvar contest--debugpy-cache nil
   "Cached alist mapping Python binaries to non-nil when `debugpy' is installed.")
 
+(defun cp/warm-probes-async (&optional callback)
+  "Asynchronously probe `debugpy' availability and invoke CALLBACK when done."
+  (let ((py (or (executable-find "python3") (executable-find "python"))))
+    (if (not py)
+        (when callback (funcall callback nil))
+      (make-process
+       :name "cp-debugpy-probe"
+       :command (list py "-c" "import debugpy")
+       :noquery t
+       :sentinel
+       (lambda (proc _ev)
+         (when (memq (process-status proc) '(exit signal))
+           (let ((ok (zerop (process-exit-status proc))))
+             (setq contest--debugpy-cache
+                   (cons (cons py ok) (assoc-delete-all py contest--debugpy-cache)))
+             (when callback (funcall callback ok)))))))))
+
+(unless noninteractive
+  (run-with-idle-timer 3.0 nil #'cp/warm-probes-async))
+
 (defun contest--python-has-debugpy-p (bin)
   "Return non-nil when Python binary BIN can import `debugpy'."
   (let ((cached (assoc bin contest--debugpy-cache)))
@@ -3798,9 +3833,12 @@ With interactive prefix argument, choose BACKEND explicitly."
   (interactive
    (list nil nil
          (when current-prefix-arg
-           (intern (completing-read "Debugger backend: "
-                                    '("auto" "dape" "realgud" "gud" "terminal")
-                                    nil t nil nil "auto")))))
+           (intern (completing-read
+                    (if (fboundp 'emacs/format-prompt)
+                        (emacs/format-prompt "Debugger backend" "auto")
+                      "Debugger backend [auto]: ")
+                    '("auto" "dape" "realgud" "gud" "terminal")
+                    nil t nil nil "auto")))))
   (let* ((arts (contest--debug-prepare-artifacts case-id sol-id))
          (lang (plist-get arts :lang))
          (dir (plist-get arts :dir))
@@ -3980,7 +4018,11 @@ With interactive prefix argument, choose BACKEND explicitly."
   (interactive
    (list (read-string "Problema (ex: a, solve): " "a")
          (when current-prefix-arg
-           (completing-read "Linguagem: " '("cpp" "py") nil t nil nil "cpp"))))
+           (completing-read
+            (if (fboundp 'emacs/format-prompt)
+                (emacs/format-prompt "Linguagem" "cpp")
+              "Linguagem [cpp]: ")
+            '("cpp" "py") nil t nil nil "cpp"))))
   (let* ((ext (or lang "cpp"))
          (clean-name (if (string-match-p "\\." name) name (format "%s.%s" name ext)))
          (target (expand-file-name clean-name default-directory)))
@@ -4001,7 +4043,11 @@ With interactive prefix argument, choose BACKEND explicitly."
     (if (null files)
         (message "Nenhum repositório externo de treino encontrado em $CP_TEMPLATES_DIR ou ~/Workspace/Training/.")
       (let* ((pairs (mapcar (lambda (f) (cons (file-name-nondirectory f) f)) files))
-             (choice (completing-read "Inserir snippet CP: " (mapcar #'car pairs) nil t))
+             (choice (completing-read
+                      (if (fboundp 'emacs/format-prompt)
+                          (emacs/format-prompt "Inserir snippet CP")
+                        "Inserir snippet CP: ")
+                      (mapcar #'car pairs) nil t))
              (path (cdr (assoc choice pairs))))
         (when (and path (file-readable-p path))
           (insert-file-contents path))))))

@@ -1055,7 +1055,7 @@
           (let ((picked (cl-letf (((symbol-function 'completing-read)
                                    (lambda (prompt table _pred _req _init _hist def)
                                      (should (null def))
-                                     (should (string-match-p "default python" prompt))
+                                     (should (string-match-p "python · python3" prompt))
                                      (should (equal (funcall table "" nil 'metadata)
                                                     '(metadata (display-sort-function . identity)
                                                                (cycle-sort-function . identity))))

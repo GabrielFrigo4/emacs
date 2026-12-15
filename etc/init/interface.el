@@ -374,6 +374,29 @@ visual class is simultaneously displaying `*dashboard*'."
           (propertize icon 'face merged 'font-lock-face merged))
       "")))
 
+(defvar-local interface/dashboard--last-tier nil
+  "Last responsive width tier rendered in this Dashboard buffer.")
+
+(defun interface/dashboard-width-tier (&optional width)
+  "Return responsive Dashboard tier (`wide', `compact', or `icons') for WIDTH."
+  (let ((w (or width (window-body-width))))
+    (cond
+     ((>= w 92) 'wide)
+     ((>= w 56) 'compact)
+     (t 'icons))))
+
+(defun interface/dashboard--abbr (label tier)
+  "Return LABEL formatted for TIER using `emacs/ui-abbreviate'."
+  (if (fboundp 'emacs/ui-abbreviate)
+      (emacs/ui-abbreviate label tier)
+    label))
+
+(defun interface/dashboard--help (key title &optional detail right-click)
+  "Format Dashboard tooltip with KEY, TITLE, DETAIL, and RIGHT-CLICK."
+  (if (fboundp 'emacs/format-help-echo)
+      (emacs/format-help-echo key title detail right-click)
+    (format "[%s] %s" key title)))
+
 (defun interface/dashboard-make-button (icon title help action face raw-tty)
   "Build a clean Dashboard navigator button tuple without square brackets.
 ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
@@ -387,24 +410,27 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
           pad
           pad)))
 
-(defun interface/dashboard-navigator-buttons (&optional frame)
-  "Build per-frame navigator buttons rows for Dashboard on FRAME."
+(defun interface/dashboard-navigator-buttons (&optional frame tier)
+  "Build per-frame navigator buttons rows for Dashboard on FRAME at TIER."
   (let* ((target (or frame (selected-frame)))
          (raw-tty (eq (interface/frame-visual-class target) 'tty))
+         (cur-tier (or tier (if (or raw-tty noninteractive) 'wide (interface/dashboard-width-tier (frame-width target)))))
          (os-wm-p (member (getenv "EMACS_OS_MODE") '("x11" "wayland")))
          (_ (unless raw-tty (require 'nerd-icons nil t)))
          (core-row
           (list
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_multiple_outline" 'font-lock-type-face raw-tty)
-            "Projects" "[C-x p p] Alternar projeto — abre seletor de projetos"
+            (interface/dashboard--abbr "Projects" cur-tier)
+            (interface/dashboard--help "C-x p p" "Alternar projeto" "abre seletor de projetos")
             (lambda (&rest _)
               (when (fboundp 'project-switch-project)
                 (call-interactively #'project-switch-project)))
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-console" 'font-lock-string-face raw-tty)
-            "Aweshell" "[C-c C-a] Abrir Aweshell — shell integrado do Emacs"
+            (interface/dashboard--abbr "Aweshell" cur-tier)
+            (interface/dashboard--help "C-c C-a" "Abrir Aweshell" "shell integrado do Emacs")
             (lambda (&rest _)
               (require 'aweshell nil t)
               (if (fboundp 'aweshell/toggle)
@@ -413,7 +439,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-monitor" 'font-lock-keyword-face raw-tty)
-            "Terminal" "[C-c E] Abrir terminal — emulador de terminal"
+            (interface/dashboard--abbr "Terminal" cur-tier)
+            (interface/dashboard--help "C-c E" "Abrir terminal" "emulador de terminal")
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-terminal) (call-interactively #'shell/open-terminal))
@@ -421,7 +448,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             'interface/dashboard-button-face raw-tty)
            (interface/dashboard-make-button
             (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-robot_outline" 'font-lock-constant-face raw-tty)
-            "Antigravity" "[M-x agy] Abrir Antigravity — clique direito: escolher pasta"
+            (interface/dashboard--abbr "Antigravity" cur-tier)
+            (interface/dashboard--help "M-x agy" "Abrir Antigravity" "assistente de código" "escolher pasta")
             (lambda (&rest _)
               (cond
                ((fboundp 'shell/open-antigravity) (call-interactively #'shell/open-antigravity))
@@ -431,7 +459,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
           (when (and (eq system-type 'windows-nt) (executable-find "wsl.exe"))
             (interface/dashboard-make-button
              (interface/dashboard-icon 'nerd-icons-flicon "nf-linux-tux" 'font-lock-constant-face raw-tty)
-             "WSL" "[M-x shell/open-wsl] Abrir WSL — abre no Windows Terminal"
+             (interface/dashboard--abbr "WSL" cur-tier)
+             (interface/dashboard--help "M-x shell/open-wsl" "Abrir WSL" "abre no Windows Terminal")
              (lambda (&rest _)
                (when (fboundp 'shell/open-wsl)
                  (call-interactively #'shell/open-wsl)))
@@ -441,7 +470,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                 (list
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-earth" 'font-lock-type-face raw-tty)
-                  "Aweww" "[M-x aweww] Abrir navegador web — navegador interno"
+                  (interface/dashboard--abbr "Aweww" cur-tier)
+                  (interface/dashboard--help "M-x aweww" "Abrir navegador web" "navegador interno")
                   (lambda (&rest _)
                     (when (fboundp 'aweww)
                       (call-interactively #'aweww)))
@@ -449,21 +479,24 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                  (when (bound-and-true-p notes/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-notebook_outline" 'font-lock-function-name-face raw-tty)
-                    "Notes" "[C-c o N] Abrir notas — caderno rápido em Org-mode"
+                    (interface/dashboard--abbr "Notes" cur-tier)
+                    (interface/dashboard--help "C-c o N" "Abrir notas" "caderno rápido em Org-mode")
                     (lambda (&rest _)
                       (when (fboundp 'notes/open)
                         (call-interactively #'notes/open)))
                     'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_page_variant_outline" 'font-lock-string-face raw-tty)
-                  "Reader" "[C-c o R] Abrir leitor — livros em PDF, EPUB e DJVU"
+                  (interface/dashboard--abbr "Reader" cur-tier)
+                  (interface/dashboard--help "C-c o R" "Abrir leitor" "livros em PDF, EPUB e DJVU")
                   (lambda (&rest _)
                     (when (fboundp 'apps/open-reader)
                       (call-interactively #'apps/open-reader)))
                   'interface/dashboard-button-face raw-tty)
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-book_open_outline" 'font-lock-doc-face raw-tty)
-                  "Manual" "[C-c o M] Abrir manual — consulta Man, WoMan e Info"
+                  (interface/dashboard--abbr "Manual" cur-tier)
+                  (interface/dashboard--help "C-c o M" "Abrir manual" "consulta Man, WoMan e Info")
                   (lambda (&rest _)
                     (cond
                      ((fboundp 'mandoc/open-manual) (call-interactively #'mandoc/open-manual))
@@ -475,15 +508,17 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                  (when (bound-and-true-p cp/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-code_braces" 'font-lock-warning-face raw-tty)
-                    "Contest" "[C-c C-p o] Abrir Contest — caderno multi-linguagem"
+                    (interface/dashboard--abbr "Contest" cur-tier)
+                    (interface/dashboard--help "C-c C-p o" "Abrir Contest" "caderno multi-linguagem" "escolher linguagem/toolchain")
                     (lambda (&rest _)
                       (cond
-                       ((fboundp 'contest) (call-interactively #'contest))
+                       ((fboundp 'contest) (contest current-prefix-arg))
                        ((fboundp 'cp/org) (call-interactively #'cp/org))))
                     'interface/dashboard-button-face raw-tty))
                  (interface/dashboard-make-button
                   (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-server_network" 'font-lock-builtin-face raw-tty)
-                  "Remote" "[C-c o c] Conectar remoto — VPS, VMs e WSL via TRAMP"
+                  (interface/dashboard--abbr "Remote" cur-tier)
+                  (interface/dashboard--help "C-c o c" "Conectar remoto" "VPS, VMs e WSL via TRAMP")
                   (lambda (&rest _)
                     (when (fboundp 'remote/connect)
                       (call-interactively #'remote/connect)))
@@ -492,7 +527,8 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
                  (when (bound-and-true-p org-suite/enable)
                    (interface/dashboard-make-button
                     (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-calendar_check" 'font-lock-keyword-face raw-tty)
-                    "Agenda" "[C-c a d] Abrir Agenda — painel do dia em Org-mode"
+                    (interface/dashboard--abbr "Agenda" cur-tier)
+                    (interface/dashboard--help "C-c a d" "Abrir Agenda" "painel do dia em Org-mode")
                     (lambda (&rest _)
                       (require 'org nil t)
                       (when (fboundp 'org/ensure-suite-dirs)
@@ -504,21 +540,24 @@ ICON, TITLE, HELP, ACTION, FACE, and RAW-TTY set presentation details."
             (list
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-view_grid_outline" 'font-lock-function-name-face raw-tty)
-              "Apps" "[Super+a] Lançador de aplicativos — menu do ambiente"
+              (interface/dashboard--abbr "Apps" cur-tier)
+              (interface/dashboard--help "Super+a" "Lançador de aplicativos" "menu do ambiente")
               (lambda (&rest _)
                 (when (fboundp 'emacs/os-app-launcher)
                   (emacs/os-app-launcher)))
               'interface/dashboard-button-face raw-tty)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-web" 'font-lock-builtin-face raw-tty)
-              "Browser" "[C-c o b] Abrir navegador — navegador web externo"
+              (interface/dashboard--abbr "Browser" cur-tier)
+              (interface/dashboard--help "C-c o b" "Abrir navegador" "navegador web externo")
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-browser)
                   (emacs/open-browser)))
               'interface/dashboard-button-face raw-tty)
              (interface/dashboard-make-button
               (interface/dashboard-icon 'nerd-icons-mdicon "nf-md-folder_open" 'font-lock-variable-name-face raw-tty)
-              "Files" "[C-c o d] Gerenciador de arquivos — abre pasta atual"
+              (interface/dashboard--abbr "Files" cur-tier)
+              (interface/dashboard--help "C-c o d" "Gerenciador de arquivos" "abre pasta atual")
               (lambda (&rest _)
                 (when (fboundp 'emacs/open-file-manager)
                   (emacs/open-file-manager)))
@@ -766,6 +805,29 @@ CLOSING-FRAME is excluded from the live window check."
 
 (defalias 'dashboard-open 'interface/show-dashboard)
 
+(defun interface/dashboard-on-window-size-change (frame)
+  "Refresh Dashboard buffers on FRAME when responsive width tier changes."
+  (when (and (frame-live-p frame)
+             (not (interface/initial-terminal-frame-p frame)))
+    (dolist (win (window-list frame 'no-minibuf))
+      (let ((buf (window-buffer win)))
+        (when (and (buffer-live-p buf)
+                   (with-current-buffer buf (derived-mode-p 'dashboard-mode)))
+          (let ((new-tier (interface/dashboard-width-tier (window-body-width win))))
+            (with-current-buffer buf
+              (unless (eq new-tier interface/dashboard--last-tier)
+                (setq-local interface/dashboard--last-tier new-tier)
+                (when (fboundp 'dashboard-insert-startupify-lists)
+                  (let* ((cfg (interface/dashboard-adapt-to-frame frame))
+                         (dashboard-buffer-name (buffer-name buf))
+                         (dashboard-startup-banner (plist-get cfg :banner))
+                         (dashboard-display-icons-p (plist-get cfg :display-icons))
+                         (dashboard-icon-type (plist-get cfg :icon-type))
+                         (dashboard-set-heading-icons (plist-get cfg :heading-icons))
+                         (dashboard-set-file-icons (plist-get cfg :file-icons))
+                         (dashboard-navigator-buttons (interface/dashboard-navigator-buttons frame new-tier)))
+                    (dashboard-insert-startupify-lists t)))))))))))
+
 (defun interface/dashboard-setup-echo-help ()
   "Enable idle minibuffer tooltip display for Dashboard widgets."
   (setq-local help-at-pt-display-when-idle t)
@@ -810,6 +872,7 @@ CLOSING-FRAME is excluded from the live window check."
                   (interface/show-dashboard f)))))
   (add-hook 'server-after-make-frame-hook #'interface/show-dashboard)
   (add-hook 'delete-frame-functions #'interface/cleanup-dashboard-buffers)
+  (add-hook 'window-size-change-functions #'interface/dashboard-on-window-size-change)
   (when (boundp 'dashboard-mode-map)
     (define-key dashboard-mode-map [down-mouse-3] #'ignore)
     (define-key dashboard-mode-map [mouse-3] #'interface/dashboard-secondary-click))
