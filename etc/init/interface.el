@@ -395,8 +395,8 @@ visual class is simultaneously displaying `*dashboard*'."
   "Return responsive Dashboard tier (`wide', `compact', or `icons') for WIDTH."
   (let ((w (or width (window-body-width))))
     (cond
-     ((>= w 92) 'wide)
-     ((>= w 56) 'compact)
+     ((>= w 64) 'wide)
+     ((>= w 42) 'compact)
      (t 'icons))))
 
 (defun interface/dashboard--chip-width (btn)
@@ -604,18 +604,16 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and QUICK-KEY set presentation."
               'interface/dashboard-button-face raw-tty "f")))))
     (delq nil (list core-row apps-row tools-row desktop-row))))
 
-(defun interface/dashboard--insert-chip (btn &optional col-w)
-  "Insert a Dashboard widget chip for BTN padded to optional COL-W."
+(defun interface/dashboard--insert-chip (btn &optional col-end)
+  "Insert a Dashboard widget chip for BTN aligned up to optional COL-END."
   (let* ((icon (car btn))
          (title (cadr btn))
          (help (or (caddr btn) ""))
          (action (or (nth 3 btn) #'ignore))
          (face (or (nth 4 btn) 'dashboard-navigator))
          (prefix (or (nth 5 btn) (propertize "[" 'face face)))
-         (suffix (or (nth 6 btn) (propertize "]" 'face face)))
+         (suffix (if col-end "" (or (nth 6 btn) (propertize "]" 'face face))))
          (quick-key (nth 7 btn))
-         (pad-n (if col-w (max 0 (- col-w (interface/dashboard--chip-width btn))) 0))
-         (pad-str (if (> pad-n 0) (propertize (make-string pad-n ?\s) 'face face) ""))
          (btn-start (point)))
     (widget-create 'item
                    :tag (concat
@@ -635,9 +633,10 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and QUICK-KEY set presentation."
                          (when (and icon title
                                     (not (string-equal icon ""))
                                     (not (string-equal title "")))
-                           (propertize " " 'face `(:inherit (variable-pitch ,face))))
+                           (propertize " " 'face face))
                          (when title (propertize title 'face face))
-                         pad-str)
+                         (when col-end
+                           (propertize " " 'face face 'display `(space :align-to ,col-end))))
                    :help-echo help
                    :action action
                    :button-face 'dashboard-items-face
@@ -651,7 +650,7 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and QUICK-KEY set presentation."
                                'mouse-face 'interface/dashboard-button-hover-face))))
 
 (defun interface/dashboard-insert-navigator-a ()
-  "Insert Dashboard navigator as hybrid semantic columns or classic rows."
+  "Insert Dashboard navigator as pixel-aligned semantic columns or classic rows."
   (when (bound-and-true-p dashboard-navigator-buttons)
     (let* ((groups dashboard-navigator-buttons)
            (has-keys (seq-some (lambda (g) (seq-some (lambda (b) (nth 7 b)) g)) groups)))
@@ -671,7 +670,8 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and QUICK-KEY set presentation."
                   (insert (propertize "\n" 'face '(:height 0.25)))))
               (setq row-tail (cdr row-tail))))
         (let* ((all-btns (apply #'append groups))
-               (col-w (apply #'max 12 (mapcar #'interface/dashboard--chip-width all-btns)))
+               (col-w (+ 2 (apply #'max 12 (mapcar #'interface/dashboard--chip-width all-btns))))
+               (gap 3)
                (win-w (or (when-let* ((w (get-buffer-window (current-buffer) t)))
                             (window-body-width w))
                           (frame-width (selected-frame))))
@@ -681,29 +681,32 @@ ICON, TITLE, HELP, ACTION, FACE, RAW-TTY, and QUICK-KEY set presentation."
                                 collect (cons h g))))
           (while paired
             (let* ((band (cl-subseq paired 0 (min ncols (length paired))))
+                   (band-cols (length band))
+                   (total-w (+ (* band-cols col-w) (* (max 0 (1- band-cols)) gap)))
+                   (left-pad (max 0 (/ (- win-w total-w) 2)))
                    (max-rows (apply #'max (mapcar (lambda (p) (length (cdr p))) band))))
-              (setq paired (nthcdr (length band) paired))
+              (setq paired (nthcdr band-cols paired))
               (cl-loop for col in band
                        for idx from 0
-                       do (insert (propertize (truncate-string-to-width (car col) col-w 0 ?\s)
-                                              'face 'interface/dashboard-column-heading-face))
-                       when (< (1+ idx) (length band)) do (insert "   "))
-              (when (fboundp 'dashboard-center-text)
-                (dashboard-center-text (line-beginning-position) (line-end-position)))
-              (insert "\n")
+                       for col-start = (+ left-pad (* idx (+ col-w gap)))
+                       do (insert (propertize " " 'display `(space :align-to ,col-start))
+                                  (propertize (car col) 'face 'interface/dashboard-column-heading-face)))
+              (insert "\n" (propertize "\n" 'face '(:height 0.25)))
               (dotimes (r max-rows)
                 (cl-loop for col in band
                          for idx from 0
+                         for col-start = (+ left-pad (* idx (+ col-w gap)))
+                         for col-end = (+ col-start col-w)
                          for btn = (nth r (cdr col))
-                         do (if btn
-                                (interface/dashboard--insert-chip btn col-w)
-                              (insert (make-string col-w ?\s)))
-                         when (< (1+ idx) (length band)) do (insert "   "))
-                (when (fboundp 'dashboard-center-text)
-                  (dashboard-center-text (line-beginning-position) (line-end-position)))
-                (insert "\n"))
+                         when btn
+                         do (progn
+                              (insert (propertize " " 'display `(space :align-to ,col-start)))
+                              (interface/dashboard--insert-chip btn col-end)))
+                (insert "\n")
+                (when (< (1+ r) max-rows)
+                  (insert (propertize "\n" 'face '(:height 0.25)))))
               (when paired
-                (insert (propertize "\n" 'face '(:height 0.45)))))))))))
+                (insert (propertize "\n" 'face '(:height 0.55)))))))))))
 
 (defvar-local interface/dashboard--pressed-widget nil
   "Dashboard widget pressed on `down-mouse-1' awaiting `mouse-1' release.")

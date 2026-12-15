@@ -29,9 +29,9 @@
   (should (equal (emacs/ui-abbreviate "Contest" 'compact) "CP"))
   (should (equal (emacs/ui-abbreviate "Antigravity" 'compact) "Agy"))
   (should (equal (emacs/ui-abbreviate "Contest" 'icons) ""))
-  (should (eq (interface/dashboard-width-tier 100) 'wide))
-  (should (eq (interface/dashboard-width-tier 70) 'compact))
-  (should (eq (interface/dashboard-width-tier 40) 'icons)))
+  (should (eq (interface/dashboard-width-tier 80) 'wide))
+  (should (eq (interface/dashboard-width-tier 50) 'compact))
+  (should (eq (interface/dashboard-width-tier 35) 'icons)))
 
 (ert-deftest test-passo4/async-helpers-defined ()
   "Verify async helper functions exist and invoke callbacks cleanly."
