@@ -101,7 +101,7 @@ Para assegurar longevidade, determinismo, idempotência e soberania técnica, to
 
 > _O tempo do programador é caro; economize-o em preferência ao tempo da máquina._
 
-- Priorize determinismo de desenvolvimento, velocidade de depuração e interfaces ergonômicas sobre microotimizações prematuras que aumentem a carga cognitiva da engenharia.
+- Priorize determinismo de desenvolvimento, velocidade de depuração e interfaces ergonômicas sobre micro-otimizações prematuras que aumentem a carga cognitiva da engenharia.
 - A automação de tarefas repetitivas, testes estáticos instantâneos e tooling determinístico preservam o recurso mais finito da engenharia: a atenção humana.
 
 ### 14. Regra da Geração (_Rule of Generation_)
@@ -149,7 +149,7 @@ Para assegurar longevidade, determinismo, idempotência e soberania técnica, to
 
 > _Projete cada módulo para ser 100% autossuficiente e tolerante ao isolamento; conecte-o de forma silenciosa e oportuna quando seus pares estiverem presentes._
 
-- **Cidadão de Primeira Classe Isolado:** Qualquer repositório, módulo ou utilitário deve poder ser clonado, compilado e operado de forma isolada, sem exigir a presença obrigatória de outros componentes do ecossistema. A ausência de módulos pares nunca deve gerar falhas, quebras de build ou avisos ruídosos.
+- **Cidadão de Primeira Classe Isolado:** Qualquer repositório, módulo ou utilitário deve poder ser clonado, compilado e operado de forma isolada, sem exigir a presença obrigatória de outros componentes do ecossistema. A ausência de módulos pares nunca deve gerar falhas, quebras de build ou avisos ruidosos.
 - **Sinergia Oportunística Silenciosa:** Se um componente detectar a presença de módulos complementares no ambiente hospedeiro, ele se integra e ativa recursos estendidos de modo transparente e em silêncio.
 - **Reentrância Idempotente:** Operações de inicialização, compilação ou sincronização devem ser repetíveis com segurança a qualquer momento, auto-curando o estado sem intervenção manual.
 
@@ -167,7 +167,7 @@ Para assegurar longevidade, determinismo, idempotência e soberania técnica, to
 
 - **Isolamento entre Fonte e Runtime:** Repositórios de código-fonte são exclusivamente bancadas de desenvolvimento e versionamento. Nenhum arquivo dentro da árvore de desenvolvimento deve ser consumido diretamente por runtimes do sistema sem passar por etapas formais de instalação (`make install`, empacotamento ou deploy determinístico).
 - **Invariante da Produção Imaculada (Zero-Dirty Invariant):** Ambientes de produção e instalações ativas devem permanecer íntegros e limpos. Não crie links simbólicos de dotfiles ou artefatos que apontem para pastas temporárias ou árvores de desenvolvimento em constante mutação.
-- **Ciclo Obrigatório de Propagação:** O fluxo de entrega obedece a um pipeline estrito e auditável: validação local na bancada $\rightarrow$ integração e commit no controle de versão $\rightarrow$ deploy canônico em produção via gerenciador de pacotes, release ou automação soberana.
+- **Ciclo Obrigatório de Propagação:** O fluxo de entrega obedece a um pipeline estrito e auditável: validação local na bancada → integração e commit no controle de versão → deploy canônico em produção via gerenciador de pacotes, release ou automação soberana.
 
 ### 22. Regra da Antifragilidade & Auto-Cura Ativa (_Rule of Antifragility & Active Self-Healing_)
 
