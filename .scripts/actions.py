@@ -24,7 +24,7 @@ OS_PRIORITY = {
 }
 
 ACTIVE_STATUSES = {"in_progress", "queued", "waiting", "requested", "pending"}
-FAILED_CONCLUSIONS = {"failure", "cancelled", "timed_out"}
+FAILED_CONCLUSIONS = {"failure", "cancelled", "timed_out", "startup_failure", "action_required"}
 
 SIGNAL_RE = re.compile(
     r"(\b\d+(?:\.\d+)?\s*(?:ms|s)\b|"
@@ -177,8 +177,37 @@ def cmd_audit(repos):
     return 0
 
 
+def _emit_empty_log_fallback(repo, rid, flag, proc):
+    """Print stderr, job statuses, steps and view annotations when gh logs are empty."""
+    print(f"  [AVISO] {flag} sem saida (rc={proc.returncode}); exibindo diagnostico por job:")
+    if proc.stderr and proc.stderr.strip():
+        print(f"  [stderr] {proc.stderr.strip()}")
+    jp = run_gh(repo, "run", "view", rid, "--json", "jobs")
+    if jp.returncode == 0 and jp.stdout.strip():
+        jobs = sorted(json.loads(jp.stdout).get("jobs", []), key=sort_job_key)
+        for job in jobs:
+            jname, jst = job.get("name", "?"), job.get("status", "?")
+            jconc = job.get("conclusion") or jst
+            jid = job.get("databaseId", "?")
+            print(f"  {status_icon(jst, jconc)} {jname} ({jid}) | {jst}/{jconc}")
+            if jconc not in ("success", "skipped"):
+                steps = [
+                    s for s in (job.get("steps") or [])
+                    if (s.get("conclusion") or s.get("status") or "") not in ("success", "skipped")
+                ]
+                for step in steps:
+                    sc = step.get("conclusion") or step.get("status") or "?"
+                    print(f"    - [{sc}] {step.get('name', '?')}")
+                if not steps:
+                    print("    - (sem steps executados; possivel cancelamento antes de adquirir runner)")
+    vp = run_gh(repo, "run", "view", rid)
+    if vp.stdout and vp.stdout.strip():
+        print("  [gh run view]")
+        sys.stdout.write(vp.stdout.rstrip() + "\n")
+
+
 def cmd_logs(repos, all_logs=False):
-    """Stream either failed-only logs or full raw logs for all latest workflow runs."""
+    """Stream failed-only or full logs, falling back to job details when empty."""
     flag = "--log" if all_logs else "--log-failed"
     for repo in repos:
         if len(repos) > 1:
@@ -194,12 +223,12 @@ def cmd_logs(repos, all_logs=False):
             rid = str(run["databaseId"])
             print(f"\n--- [{repo}] [{wf}] run {rid} ({flag}) ---")
             proc = run_gh(repo, "run", "view", rid, flag)
-            if proc.stdout:
-                sys.stdout.write(proc.stdout)
-                if not proc.stdout.endswith("\n"):
-                    sys.stdout.write("\n")
-            if proc.returncode != 0 and proc.stderr:
-                sys.stderr.write(proc.stderr)
+            if proc.stdout and proc.stdout.strip():
+                sys.stdout.write(proc.stdout.rstrip("\n") + "\n")
+                if proc.returncode != 0 and proc.stderr:
+                    sys.stderr.write(proc.stderr)
+            else:
+                _emit_empty_log_fallback(repo, rid, flag, proc)
     return 0
 
 

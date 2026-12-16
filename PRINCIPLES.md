@@ -211,13 +211,15 @@ Para assegurar longevidade, determinismo, idempotência e soberania técnica, to
 
 ### 4. Taxonomia Tripartite de Comentários (Regra do Não-Vazamento)
 
-O código adota estritamente três categorias formais de comentários, com banimento absoluto de narrativas óbvias:
+O código adota três categorias formais de comentários, com proibição de narrativas óbvias:
 
 1. **Comentários de Sistema (PERMITIDOS):** Instruções indispensáveis para o sistema operacional, compiladores, interpretadores e linters (ex.: shebangs `#!/usr/bin/env sh`, pragmas `#pragma once`, diretivas `;;; -*- lexical-binding: t -*-`, anotações de linters).
 2. **Comentários Estruturais de 64/32 Colunas (PERMITIDOS):**
     - _Cabeçalho de Topo:_ Exclusivo para as linhas 2 a 4 do arquivo, delimitado por exatamente 64 hífens (`# ----------------------------------------------------------------`).
     - _Seções e Subseções Internas:_ Delimitadores internos usam estritamente réguas de 32 colunas (`### ================================` para seções primárias ou `### --------------------------------` para subseções), com títulos em LETRAS MAIÚSCULAS contidos no limite de 32 caracteres (sem parênteses ou colchetes). Em arquivos `.gitignore`, seções estruturais usam réguas de 64 sinais de igualdade (`# ================================================================`).
-3. **Comentários Explicativos/Narrativos (PROIBIDOS):** É estritamente proibido inserir comentários que parafraseiem o código, expliquem lógica algorítmica óbvia ou atuem como muleta para código confuso. Esta proibição aplica-se a código-fonte, arquivos de configuração e **blocos de código dentro de arquivos Markdown**.
+3. **Comentários Explicativos/Narrativos (PROIBIDOS):** Não insira comentários que parafraseiem o código, expliquem lógica algorítmica óbvia ou atuem como substituto de código claro. Esta proibição aplica-se a código-fonte, arquivos de configuração e **blocos de código dentro de arquivos Markdown**.
+
+- **Documentação Formal de Símbolos (Docstrings e Doc-Comments):** Em qualquer linguagem que separe comentários narrativos de documentação formal (ex.: Python, Lisp/Emacs Lisp, Rust, Zig, Elixir, Julia, Go, JSDoc/TSDoc, Javadoc, Doxygen, C# XML, Ruby YARD), essa documentação não é comentário e permanece permitida no topo do módulo, em tipos e em funções ou métodos.
 
 ### 5. Autoexplicabilidade & Nomenclatura Semântica
 
@@ -241,6 +243,7 @@ O código adota estritamente três categorias formais de comentários, com banim
 
 - Scripts portáveis de automação utilizam interpretador POSIX `sh` com shebang universal `#!/usr/bin/env sh`.
 - Bashismos (`[[ ]]`, `&>`, arrays, diretiva `source`) são banidos em scripts `sh`.
+- Scripts portáveis (`Setup`, hooks e utilitários) evitam `local` para rodar em `dash`, FreeBSD `sh`, NetBSD `sh` e illumos `ksh93`; o `Shell` interativo foca na Classe Ouro (`zsh`, `bash`, FreeBSD `sh`, OpenBSD `ksh`).
 - **Banimento de Octais em Caracteres e Escapes ANSI:** Nunca utilize notação octal base-8 (como o escape octal de `ESC`/`0x1b` ou `SOH`/`0x01`) para caracteres de controle de terminal. Utilize `$'\e'` ou notação hexadecimal (`\x1b`). A notação octal é reservada com exclusividade para permissões POSIX (`chmod 0755`, `chmod 0644`, `umask`).
 
 ### 8. Quoting Defensivo, Redirecionamentos Seguros & Elevação Antifrágil
