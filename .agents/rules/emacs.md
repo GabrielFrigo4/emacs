@@ -1,31 +1,19 @@
-# 🔮 Emacs Engineering Principles & Guidelines
-
-> Regras de engenharia e diretrizes de desenvolvimento para a configuração do GNU Emacs.
-
+---
+description: Regras de engenharia, lexical-binding, docstrings Elisp e modo nativo para a configuração do GNU Emacs.
+globs: "**/*"
+always_on: true
 ---
 
-## 🏛️ Invariantes de Código Elisp
+# Emacs — Regras de Engenharia
 
-1. **Robustez & Fail-Safe:** Módulos que dependem de compiladores externos (`gcc`, `libvterm`, `tree-sitter`) ou dependências de rede (`elpaca`, `llm`, `gptel`) devem ser protegidos com checagens de disponibilidade (`executable-find`, `condition-case`) e toggles em `init.el`.
-2. **Arquitetura de 3 Camadas de Comentários:**
-    - Topo do arquivo: Header Banner com 64 `-` (`;; ----...`).
-    - Seções principais: Delimitador com 32 `=` (`;; ====...`).
-    - Subseções: Delimitador com 32 `-` (`;; ----...`).
-    - Sem comentários narrativos inline.
-3. **Escopo de Variáveis & Nomenclatura:**
-    - Variáveis globais privadas devem usar prefixo semântico de namespace (ex: `scroll/`, `treesit/`, `ia/`).
-    - Não poluir o namespace global do Emacs com símbolos curtos e ambíguos.
-4. **Performance de Inicialização:**
-    - Adiar carregamento de pacotes pesados (`:defer t`, `with-eval-after-load`).
-    - Tempo de carregamento interativo deve ser monitorado e mantido enxuto.
-5. **Lexical Binding Obrigatório (Linha 1):**
-    - Todo arquivo `.el` DEVE começar estritamente com `;;; -*- lexical-binding: t -*-` na Linha 1.
-    - Evita warnings do compilador nativo e byte-compiler no Emacs 30/31+, previne vazamento de escopo dinâmico e otimiza compilação `.eln`.
-6. **Padrão Modal (Emacs Nativo por Padrão + `C-z` Local):**
-    - O Emacs DEVE iniciar 100% em modo nativo do Emacs em todos os buffers, `M-x` e minibuffer (sem `(evil-mode 1)` global nem `advice-add` sobre estado inicial).
-    - O modo Vim (`evil`) é ativado exclusivamente sob demanda e de forma local ao buffer via `C-z` (`evil-local-mode`).
-7. **Padrão de Autodocumentação Integral em Elisp (GNU Emacs Self-Documenting Standard):**
-    - 100% dos formulários `defun`, `defmacro`, `defvar`, `defcustom` e `defface` DEVEM possuir docstrings completas e autônomas (distintas de comentários `;;` narrativos, que são terminantemente banidos).
-    - A primeira linha da docstring deve consistir em oração concisa e autossuficiente de até 80 colunas ($\le 80$ cols).
-    - Parâmetros formais DEVEM ser grafados rigorosamente em `MAIÚSCULAS` (ex: `ARGS`, `FRAME`, `DIR`).
-    - Símbolos e comandos referenciados DEVEM usar a notação canônica com acento grave e apóstrofo (` `simbolo' `) para geração de hiperlinks interativos nos buffers de ajuda `_Help_` (`C-h f`, `C-h v`, `C-h k`, `which-key`).
+Diretrizes de desenvolvimento para a configuração modular do GNU Emacs (`${HOME}/.emacs.d`).
+
+## Invariantes de Código Elisp
+
+1. **Robustez e fail-safe:** módulos dependentes de ferramentas externas (`gcc`, `libvterm`, `tree-sitter`) ou rede (`elpaca`, `llm`, `gptel`) devem usar checagens (`executable-find`, `condition-case`) e toggles em `init.el`.
+2. **Arquitetura de comentários em 3 camadas:** topo com 64 `-` (`;; ----...`), seções principais com 32 `=` (`;;; ====...`) e subseções com 32 `-` (`;;; ----...`). Não use comentários narrativos inline.
+3. **Namespace e escopo:** variáveis e funções privadas devem usar prefixo semântico (ex.: `scroll/`, `treesit/`, `ia/`), sem poluir o namespace global com símbolos curtos.
+4. **Performance de inicialização:** adie pacotes pesados (`:defer t`, `with-eval-after-load`) e mantenha o boot interativo enxuto.
+5. **Lexical binding na linha 1:** todo arquivo `.el` deve começar com `;;; -*- lexical-binding: t -*-` na linha 1, evitando warnings do compilador nativo e do byte-compiler em versões modernas do GNU Emacs e otimizando `.eln`.
+6. **Padrão modal (Emacs nativo + `C-z` local):** o Emacs inicia em modo nativo em todos os buffers, `M-x` e minibuffer (sem `(evil-mode 1)` global). O modo Vim (`evil`) é ativado apenas sob demanda e por buffer via `C-z` (`evil-local-mode`).
+7. **Autodocumentação Elisp:** todos os `defun`, `defmacro`, `defvar`, `defcustom` e `defface` devem possuir docstrings completas e autônomas (distintas de comentários `;;` narrativos, que não são permitidos): primeira linha concisa de ≤ 80 colunas, parâmetros formais em `MAIÚSCULAS` (ex.: `ARGS`, `FRAME`, `DIR`) e referências a símbolos na notação `` `simbolo' `` para hiperlinks em `*Help*` (`C-h f`, `C-h v`, `C-h k`, `which-key`).

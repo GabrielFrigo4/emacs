@@ -1,40 +1,24 @@
 ---
-description: Regra canônica com os 22 princípios soberanos de engenharia e diretrizes operacionais.
+description: Diretrizes canônicas das 5 regras soberanas (18 a 22) e invariantes práticos de repositório.
 globs: "**/*"
 always_on: true
 ---
 
-# 📜 Princípios Soberanos de Engenharia & Diretrizes Canônicas
+# Princípios Soberanos e Invariantes
 
-Todo trabalho de engenharia e desenvolvimento neste repositório obedece rigorosamente aos 22 Princípios de Engenharia (17 Princípios UNIX de Eric S. Raymond + 5 Regras de Soberania & Antifragilidade).
+Os 17 princípios clássicos UNIX (Eric S. Raymond) vivem em `PRINCIPLES.md` na raiz do repositório. Esta regra mantém em foco apenas as **5 extensões soberanas do ecossistema** e os invariantes operacionais de repositório.
 
-## 🏛️ Os 22 Princípios de Design
+## As 5 Regras Soberanas (18 a 22)
 
-1. **Modularidade:** Partes simples conectadas por interfaces limpas.
-2. **Clareza:** Clareza é melhor que esperteza; legibilidade sobre truques crípticos.
-3. **Composição:** Projete programas para serem conectados a outros programas.
-4. **Separação:** Separe política do mecanismo; separe o motor da interface.
-5. **Simplicidade:** Projete para a simplicidade; adicione complexidade apenas onde estritamente necessário.
-6. **Parcimônia:** Escreva código grande apenas quando demonstrado que nada menor resolverá.
-7. **Transparência:** Projete para visibilidade facilitando inspeção e auditoria.
-8. **Robustez:** Robustez advém da simplicidade e da validação defensiva de invariantes.
-9. **Representação:** Dobre conhecimento em dados/estruturas antes de espalhar lógica condicional.
-10. **Menor Espanto:** Siga sempre as convenções canônicas menos surpreendentes da plataforma.
-11. **Silêncio:** Programas devem executar quietos no sucesso, reportando apenas falhas reais.
-12. **Reparo:** Falhe ruidosamente e o mais rápido possível (fail-fast).
-13. **Economia:** Economize o tempo humano de engenharia em preferência ao tempo de máquina.
-14. **Geração:** Evite código mecânico e repetitivo; automatize scaffolds e templates.
-15. **Otimização:** Meça antes de otimizar; nunca sacrifique clareza por micro-otimizações precoces.
-16. **Diversidade:** Desconfie de visões absolutistas; forneça interoperabilidade e portabilidade.
-17. **Extensibilidade:** Projete para o futuro reconhecendo que os requisitos irão evoluir.
-18. **Soberania do Usuário:** Infraestrutura e dados pertencem ao criador; repatrie dependências de nuvem e serviços proprietários.
-19. **Autonomia Reentrante:** Toda operação deve ser idempotente, auto-recuperável e executável repetidamente sem efeitos colaterais.
-20. **Hermetismo de Produção:** Deleção de `.agents/` e governança de IA não interfere em nenhum artefato de build ou execução de produção (`rm -rf .agents`).
-21. **Desacoplamento Dev-Hub:** O código canônico reside na bancada de desenvolvimento; instalações em produção são atualizadas via pull limpo.
-22. **Antifragilidade & Resiliência Ativa:** O sistema se fortalece sob estresse e perturbação com auto-cura em tempo de voo e fallback dinâmico em cascata.
+1. **18. Soberania do Usuário:** Infraestrutura e dados pertencem ao criador; prefira ferramentas locais e elevação configurada pelo usuário (`doas` com `doas.conf` ou `sudo`).
+2. **19. Autonomia Reentrante:** Toda operação é idempotente, executável repetidamente sem efeitos colaterais e opera isolada mesmo fora do hub.
+3. **20. Hermetismo de Produção (`rm -rf .agents`):** Nenhum script, build ou runtime de produção depende de `.agents/` ou `.githooks/`.
+4. **21. Desacoplamento Dev-Hub:** O código canônico fica na bancada; clones de produção recebem atualizações apenas via `git pull --ff-only`, mantendo `git status` limpo.
+5. **22. Antifragilidade e Resiliência Ativa:** Valide pré-requisitos, resolva caminhos dinamicamente sem versões fixas e falhe de forma explícita (_fail-closed_).
 
-## 🎯 Invariantes Operacionais
+## Invariantes Operacionais
 
-- **Makefile Silencioso:** Todo repositório possui `Makefile` POSIX `.SILENT:` com help colorido interativo (`make help`).
-- **Githooks Autônomos:** Pre-commit e commit-msg em POSIX `sh` sem dependências globais externas.
-- **Permissões Canônicas:** `chmod 0755` para `.githooks/*` e scripts/entrypoints executáveis iniciados com shebang `#!`; `chmod 0644` para bibliotecas `sourced`, arquivos de configuração, código-fonte e documentação.
+- **Makefile silencioso:** Cabeçalho `.POSIX:` e `.SILENT:` com catálogo `make help`.
+- **Githooks autônomos:** `pre-commit` e `commit-msg` em POSIX `sh` sem dependências globais externas.
+- **Permissões canônicas (4 dígitos):** `0755` para executáveis e `.githooks/*`, `0644` para bibliotecas _sourced_, configs e docs (`0700`/`0600` no `Vault`).
+- **Documentação sincronizada:** Atualize o `README.md` do diretório tocado e `TODO.md` quando o escopo mudar.
