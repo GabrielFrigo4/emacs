@@ -1050,8 +1050,8 @@ Available styles: `multi', `multi-mini', `single', `single-mini'."
   "Emit warning UI message."
   (let ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " ")))
     (if (aweshell--ui-color-p)
-        (eshell-printn (format "%s %s" (propertize "⚠️ " 'face '(:foreground "yellow" :weight bold)) msg))
-      (eshell-printn (format "  WARN %s" msg)))))
+        (eshell-errorn (format "%s %s" (propertize "⚠️ " 'face '(:foreground "yellow" :weight bold)) msg))
+      (eshell-errorn (format "  WARN %s" msg)))))
 
 (defun eshell/_ui_err (&rest args)
   "Emit error UI message."
