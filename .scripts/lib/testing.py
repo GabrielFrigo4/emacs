@@ -12,6 +12,10 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 IGNORE_TEST_DIRS: frozenset[str] = frozenset({
     ".git", ".githooks", ".venv", "venv", "node_modules", "usr", "elpaca",
@@ -28,6 +32,28 @@ GENERIC_TOKENS: frozenset[str] = frozenset({
 })
 
 GENERIC_CONTAINER_DIRS: frozenset[str] = frozenset({"", ".", ".scripts", "test", "tests", "scripts"})
+
+GIT_LOCAL_ENV_VARS: frozenset[str] = frozenset({
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_CONFIG",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_DIR",
+    "GIT_GRAFT_FILE",
+    "GIT_IMPLICIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_INTERNAL_SUPER_PREFIX",
+    "GIT_NO_REPLACE_OBJECTS",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_PREFIX",
+    "GIT_REPLACE_REF_BASE",
+    "GIT_SHALLOW_FILE",
+    "GIT_SUPER_PREFIX",
+    "GIT_WORK_TREE",
+})
+
+_GIT_CONFIG_ENV_PREFIXES: tuple[str, ...] = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_")
 
 _TOKEN_SPLIT_RX = re.compile(r"[-_]+")
 _DOCTEST_RUNNER = (
@@ -47,6 +73,30 @@ _DOCTEST_RUNNER = (
     "res = doctest.testmod(mod, verbose=False)\n"
     "raise SystemExit(1 if res.failed else 0)\n"
 )
+
+
+def build_test_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Return an environment copy stripped of hook-inherited Git repo variables.
+
+    Git exports repository-local variables such as ``GIT_DIR`` and
+    ``GIT_INDEX_FILE`` during hooks (using absolute paths inside submodules
+    and linked worktrees). Removing them keeps nested ``git`` calls in tests
+    and doctests from targeting or mutating the outer repository.
+
+    Args:
+        base_env: Source environment mapping; defaults to ``os.environ``.
+
+    Returns:
+        Sanitized environment dictionary with ``PYTHONDONTWRITEBYTECODE=1``.
+    """
+    source = os.environ if base_env is None else base_env
+    env = {
+        key: value
+        for key, value in source.items()
+        if key not in GIT_LOCAL_ENV_VARS and not key.startswith(_GIT_CONFIG_ENV_PREFIXES)
+    }
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    return env
 
 
 def _norm_posix(path: str) -> str:
@@ -185,8 +235,7 @@ def _resolve_import_target(path: str) -> tuple[str, str, str]:
 def run_doctest_file(path: str) -> int:
     """Execute doctests for ``path`` in an isolated subprocess without invoking ``__main__``."""
     abs_path, pkg_root, mod_name = _resolve_import_target(path)
-    env = dict(os.environ)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env = build_test_env()
     res = subprocess.run(
         [sys.executable, "-B", "-c", _DOCTEST_RUNNER, abs_path, pkg_root, mod_name],
         env=env,
@@ -220,8 +269,7 @@ def run_selective_tests(
     if not existing_staged:
         return 0
 
-    env = dict(os.environ)
-    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env = build_test_env()
     candidates = find_candidate_tests([*tracked, *existing_staged])
     matched = find_matching_tests(existing_staged, candidates)
     for test_path in matched:
