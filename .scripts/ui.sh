@@ -9,7 +9,7 @@ set -eu
 ### ANSI ESCAPE SEQUENCES
 ### ================================
 # shellcheck disable=SC3003
-		_ui_escape=$'\e'
+_ui_escape=$'\e'
 if [ "${#_ui_escape}" -ne 1 ]; then
 	_ui_escape="$(printf '\x1b')"
 fi
@@ -29,6 +29,7 @@ _ui_magenta="${_ui_escape}[1;35m"
 
 _ui_has_color() {
 	[ -z "${NO_COLOR:-}" ] || return 1
+	[ "${CLICOLOR:-}" != "0" ] || return 1
 	[ -t "${1:-1}" ] || return 1
 	case "${TERM:-}" in dumb|"") return 1 ;; *) return 0 ;; esac
 }
@@ -50,10 +51,10 @@ _ui_has_icons() {
 ### ================================
 _ui_step() { _ui_has_color && printf "%s==>%s %s\n" "${_ui_cyan}" "${_ui_reset}" "$*" || printf "==> %s\n" "$*"; }
 _ui_sub()  { if _ui_has_icons; then printf "%s  ↳%s %s\n" "${_ui_blue}" "${_ui_reset}" "$*"; elif _ui_has_color; then printf "%s  ->%s %s\n" "${_ui_blue}" "${_ui_reset}" "$*"; else printf "  -> %s\n" "$*"; fi; }
-_ui_ok()   { if _ui_has_icons; then printf "%s  ✅%s %s\n" "${_ui_green}" "${_ui_reset}" "$*"; elif _ui_has_color; then printf "%s  OK%s %s\n" "${_ui_green}" "${_ui_reset}" "$*"; else printf "  OK %s\n" "$*"; fi; }
-_ui_warn() { if _ui_has_icons 2; then printf "%s  ⚠️ %s %s\n" "${_ui_yellow}" "${_ui_reset}" "$*" >&2; elif _ui_has_color 2; then printf "%s  WARN%s %s\n" "${_ui_yellow}" "${_ui_reset}" "$*" >&2; else printf "  WARN %s\n" "$*" >&2; fi; }
-_ui_err()  { if _ui_has_icons 2; then printf "%s  ❌%s %s\n" "${_ui_red}" "${_ui_reset}" "$*" >&2; elif _ui_has_color 2; then printf "%s  FAIL%s %s\n" "${_ui_red}" "${_ui_reset}" "$*" >&2; else printf "  FAIL %s\n" "$*" >&2; fi; }
-_ui_info() { if _ui_has_icons; then printf "%s  ℹ️ %s %s\n" "${_ui_magenta}" "${_ui_reset}" "$*"; elif _ui_has_color; then printf "%s  INFO%s %s\n" "${_ui_magenta}" "${_ui_reset}" "$*"; else printf "  INFO %s\n" "$*"; fi; }
+_ui_ok()   { if _ui_has_icons; then printf "%s  ✔%s %s\n" "${_ui_green}" "${_ui_reset}" "$*"; elif _ui_has_color; then printf "%s  OK%s %s\n" "${_ui_green}" "${_ui_reset}" "$*"; else printf "  OK %s\n" "$*"; fi; }
+_ui_warn() { if _ui_has_icons 2; then printf "%s  %s %s\n" "${_ui_yellow}" "${_ui_reset}" "$*" >&2; elif _ui_has_color 2; then printf "%s  WARN%s %s\n" "${_ui_yellow}" "${_ui_reset}" "$*" >&2; else printf "  WARN %s\n" "$*" >&2; fi; }
+_ui_err()  { if _ui_has_icons 2; then printf "%s  ✘%s %s\n" "${_ui_red}" "${_ui_reset}" "$*" >&2; elif _ui_has_color 2; then printf "%s  FAIL%s %s\n" "${_ui_red}" "${_ui_reset}" "$*" >&2; else printf "  FAIL %s\n" "$*" >&2; fi; }
+_ui_info() { if _ui_has_icons; then printf "%s  %s %s\n" "${_ui_magenta}" "${_ui_reset}" "$*"; elif _ui_has_color; then printf "%s  INFO%s %s\n" "${_ui_magenta}" "${_ui_reset}" "$*"; else printf "  INFO %s\n" "$*"; fi; }
 
 _ui_banner() {
 	_title="${1:-}"
@@ -67,6 +68,7 @@ _ui_banner() {
 		printf "%s\n  %s\n%s\n" "${_sep}" "${_title}" "${_sep}"
 	fi
 	printf "\n"
+	unset _title _sep
 }
 
 ### ================================

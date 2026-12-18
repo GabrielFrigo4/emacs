@@ -1023,49 +1023,66 @@ Available styles: `multi', `multi-mini', `single', `single-mini'."
 
 (defun aweshell--ui-color-p ()
   "Return non-nil if current frame or terminal supports color."
-  (and (fboundp 'display-color-p) (display-color-p (selected-frame))))
+  (let ((no-color (getenv "NO_COLOR"))
+        (clicolor (getenv "CLICOLOR"))
+        (term (or (getenv "TERM") ""))
+        (graphic-p (and (fboundp 'display-graphic-p) (display-graphic-p (selected-frame)))))
+    (and (or (null no-color) (string= no-color ""))
+         (not (equal clicolor "0"))
+         (or graphic-p (not (string= term "dumb")))
+         (fboundp 'display-color-p)
+         (display-color-p (selected-frame)))))
+
+(defun aweshell--ui-icons-p ()
+  "Return non-nil if vector glyphs are permitted for UI output."
+  (let ((no-icons (getenv "NO_ICONS"))
+        (force-raw (or (getenv "FORCE_RAW_TTY") ""))
+        (flags (list (or (getenv "RAW_TTY") "")
+                     (or (getenv "LC_RAW_TTY") "")
+                     (or (getenv "UNIVERSAL_RAW_TTY") "")))
+        (term (or (getenv "TERM") ""))
+        (graphic-p (and (fboundp 'display-graphic-p) (display-graphic-p (selected-frame)))))
+    (and (aweshell--ui-color-p)
+         (or (null no-icons) (string= no-icons ""))
+         (not (member force-raw '("1" "true" "yes")))
+         (or (member "0" flags) (member "false" flags) (member "no" flags)
+             (and (not (or (member "1" flags) (member "true" flags) (member "yes" flags)))
+                  (or graphic-p
+                      (and (not (string= term "linux"))
+                           (not (string-match-p "\\`\\(cons25\\|wvt25\\|wsvt\\|vt[0-9]\\)" term)))))))))
+
+(defun aweshell--ui-emit (face glyph plain args &optional stderr)
+  "Emit semantic UI line using FACE, GLYPH, PLAIN, ARGS, and optional STDERR."
+  (let* ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " "))
+         (line (cond
+                ((aweshell--ui-icons-p) (format "%s %s" (propertize glyph 'face face) msg))
+                ((aweshell--ui-color-p) (format "%s %s" (propertize plain 'face face) msg))
+                (t (format "%s %s" plain msg)))))
+    (if stderr (eshell-errorn line) (eshell-printn line))))
 
 (defun eshell/_ui_step (&rest args)
-  "Emit step UI message."
-  (let ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " ")))
-    (if (aweshell--ui-color-p)
-        (eshell-printn (format "%s %s" (propertize "▶️" 'face '(:foreground "cyan" :weight bold)) msg))
-      (eshell-printn (format "==> %s" msg)))))
+  "Emit step UI message with ARGS."
+  (aweshell--ui-emit '(:foreground "cyan" :weight bold) "==>" "==>" args))
 
 (defun eshell/_ui_sub (&rest args)
-  "Emit sub-step UI message."
-  (let ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " ")))
-    (if (aweshell--ui-color-p)
-        (eshell-printn (format "%s %s" (propertize "↳" 'face '(:foreground "deep sky blue" :weight bold)) msg))
-      (eshell-printn (format "  -> %s" msg)))))
+  "Emit sub-step UI message with ARGS."
+  (aweshell--ui-emit '(:foreground "deep sky blue" :weight bold) "  ↳" "  ->" args))
 
 (defun eshell/_ui_ok (&rest args)
-  "Emit success UI message."
-  (let ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " ")))
-    (if (aweshell--ui-color-p)
-        (eshell-printn (format "%s %s" (propertize "✅" 'face '(:foreground "green" :weight bold)) msg))
-      (eshell-printn (format "  OK %s" msg)))))
+  "Emit success UI message with ARGS."
+  (aweshell--ui-emit '(:foreground "green" :weight bold) "  ✔" "  OK" args))
 
 (defun eshell/_ui_warn (&rest args)
-  "Emit warning UI message."
-  (let ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " ")))
-    (if (aweshell--ui-color-p)
-        (eshell-errorn (format "%s %s" (propertize "⚠️ " 'face '(:foreground "yellow" :weight bold)) msg))
-      (eshell-errorn (format "  WARN %s" msg)))))
+  "Emit warning UI message with ARGS."
+  (aweshell--ui-emit '(:foreground "yellow" :weight bold) "  " "  WARN" args t))
 
 (defun eshell/_ui_err (&rest args)
-  "Emit error UI message."
-  (let ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " ")))
-    (if (aweshell--ui-color-p)
-        (eshell-errorn (format "%s %s" (propertize "❌" 'face '(:foreground "red" :weight bold)) msg))
-      (eshell-errorn (format "  FAIL %s" msg)))))
+  "Emit error UI message with ARGS."
+  (aweshell--ui-emit '(:foreground "red" :weight bold) "  ✘" "  FAIL" args t))
 
 (defun eshell/_ui_info (&rest args)
-  "Emit info UI message."
-  (let ((msg (string-join (mapcar (lambda (x) (format "%s" x)) args) " ")))
-    (if (aweshell--ui-color-p)
-        (eshell-printn (format "%s %s" (propertize "ℹ️ " 'face '(:foreground "magenta" :weight bold)) msg))
-      (eshell-printn (format "  INFO %s" msg)))))
+  "Emit info UI message with ARGS."
+  (aweshell--ui-emit '(:foreground "magenta" :weight bold) "  " "  INFO" args))
 
 (defun eshell/_ui_banner (&rest args)
   "Emit banner UI delimiter."
