@@ -1,0 +1,245 @@
+# template:sync
+# ----------------------------------------------------------------
+# Module: Selective Unittest & AST-Gated Doctest Runner
+# ----------------------------------------------------------------
+"""Runs only matching Python tests and staged doctests during pre-commit."""
+
+from __future__ import annotations
+
+import ast
+import os
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+IGNORE_TEST_DIRS: frozenset[str] = frozenset({
+    ".git", ".githooks", ".venv", "venv", "node_modules", "usr", "elpaca",
+    "elpa", "build", "dist", "target", "var", "tmp", "cache", ".cache",
+    "vendor", "third_party", "_OLD_", "examples", "references", "resources",
+    "templates", "docs", "agents", "skills", "__pycache__",
+})
+
+GENERIC_TOKENS: frozenset[str] = frozenset({
+    "scripts", "library", "functions", "common", "core", "test", "tests",
+    "utils", "util", "init", "main", "python", "template", "lib", "src",
+    "cli", "defaults", "help", "text", "base", "types", "config", "state",
+    "profile", "ops", "ui",
+})
+
+GENERIC_CONTAINER_DIRS: frozenset[str] = frozenset({"", ".", ".scripts", "test", "tests", "scripts"})
+
+_TOKEN_SPLIT_RX = re.compile(r"[-_]+")
+_DOCTEST_RUNNER = (
+    "import doctest, importlib, importlib.util, sys\n"
+    "from pathlib import Path\n"
+    "file_path, pkg_root, mod_name = sys.argv[1], sys.argv[2], sys.argv[3]\n"
+    "if pkg_root and pkg_root not in sys.path:\n"
+    "    sys.path.insert(0, pkg_root)\n"
+    "if '.' in mod_name:\n"
+    "    mod = importlib.import_module(mod_name)\n"
+    "else:\n"
+    "    spec = importlib.util.spec_from_file_location('_doctest_target', file_path)\n"
+    "    if spec is None or spec.loader is None:\n"
+    "        raise SystemExit(1)\n"
+    "    mod = importlib.util.module_from_spec(spec)\n"
+    "    spec.loader.exec_module(mod)\n"
+    "res = doctest.testmod(mod, verbose=False)\n"
+    "raise SystemExit(1 if res.failed else 0)\n"
+)
+
+
+def _norm_posix(path: str) -> str:
+    """Convert path separators to POSIX forward slashes."""
+    return path.replace("\\", "/")
+
+
+def _path_tokens(path: str) -> set[str]:
+    """Extract non-generic lowercase identifier tokens from a staged path."""
+    norm = _norm_posix(path)
+    parts = [part for part in norm.split("/") if part]
+    tokens: set[str] = set()
+    for part in parts:
+        stem = part[:-3] if part.endswith(".py") else part
+        cleaned = stem.lstrip("_.")
+        for chunk in _TOKEN_SPLIT_RX.split(cleaned):
+            low = chunk.lower()
+            if len(low) >= 4 and low not in GENERIC_TOKENS:
+                tokens.add(low)
+    if ".scripts" in parts and "lib" in parts:
+        tokens.add("hooks")
+    return tokens
+
+
+def _test_stem_tokens(path: str) -> set[str]:
+    """Extract non-generic lowercase identifier tokens from a test filename stem."""
+    base = os.path.basename(_norm_posix(path))
+    stem = base[:-3] if base.endswith(".py") else base
+    tokens: set[str] = set()
+    for chunk in _TOKEN_SPLIT_RX.split(stem.lstrip("_")):
+        low = chunk.lower()
+        if len(low) >= 4 and low not in GENERIC_TOKENS:
+            tokens.add(low)
+    return tokens
+
+
+def _is_ignored_test_path(path: str) -> bool:
+    """Return True when any parent directory of ``path`` is excluded from test discovery."""
+    parts = _norm_posix(path).split("/")[:-1]
+    return any(part in IGNORE_TEST_DIRS for part in parts)
+
+
+def find_candidate_tests(paths: list[str]) -> list[str]:
+    """Return sorted test files matching ``test_*.py`` or ``test-*.py``."""
+    candidates: set[str] = set()
+    for path in paths:
+        norm = _norm_posix(path)
+        if not norm.endswith(".py") or _is_ignored_test_path(norm):
+            continue
+        base = os.path.basename(norm)
+        if base.startswith(("test_", "test-")) and os.path.isfile(norm):
+            candidates.add(norm)
+    return sorted(candidates)
+
+
+def _is_ancestor_dir(candidate_dir: str, staged_dir: str) -> bool:
+    """Return True when non-generic ``candidate_dir`` contains ``staged_dir``."""
+    if not candidate_dir or os.path.basename(candidate_dir) in GENERIC_CONTAINER_DIRS:
+        return False
+    return staged_dir == candidate_dir or staged_dir.startswith(f"{candidate_dir}/")
+
+
+def find_matching_tests(staged_py: list[str], candidate_tests: list[str]) -> list[str]:
+    """Select candidate tests relevant to the staged Python files.
+
+    Args:
+        staged_py: Staged Python file paths.
+        candidate_tests: Available repository test file paths.
+
+    Returns:
+        Sorted list of matched test paths without duplicates.
+    """
+    matched: set[str] = set()
+    cand_info = [
+        (cand, os.path.dirname(_norm_posix(cand)), _test_stem_tokens(cand))
+        for cand in candidate_tests
+    ]
+    for raw_staged in staged_py:
+        staged = _norm_posix(raw_staged)
+        if not staged.endswith(".py"):
+            continue
+        staged_dir = os.path.dirname(staged)
+        staged_tokens = _path_tokens(staged)
+        staged_is_test = os.path.basename(staged).startswith(("test_", "test-"))
+        for cand, cand_dir, cand_tokens in cand_info:
+            if staged == cand:
+                matched.add(cand)
+            elif staged_is_test:
+                continue
+            elif _is_ancestor_dir(cand_dir, staged_dir):
+                matched.add(cand)
+            elif staged_tokens and cand_tokens and (staged_tokens & cand_tokens):
+                matched.add(cand)
+    return sorted(matched)
+
+
+def has_doctest_examples(path: str) -> bool:
+    """Return True when ``path`` defines any docstring containing a ``>>> `` example."""
+    try:
+        with open(path, "r", encoding="utf-8") as fp:
+            source = fp.read()
+        tree = ast.parse(source, filename=path)
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError):
+        return False
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            doc = ast.get_docstring(node, clean=False)
+            if doc and any(line.lstrip().startswith(">>> ") for line in doc.splitlines()):
+                return True
+    return False
+
+
+def _is_doctest_candidate(path: str) -> bool:
+    """Return True when ``path`` is eligible for isolated doctest execution."""
+    norm = _norm_posix(path)
+    base = os.path.basename(norm)
+    if not norm.endswith(".py") or base == "__init__.py" or base.startswith(("test_", "test-")):
+        return False
+    if norm.startswith(".scripts/audit/") or "/.scripts/audit/" in norm:
+        return False
+    return not _is_ignored_test_path(norm)
+
+
+def _resolve_import_target(path: str) -> tuple[str, str, str]:
+    """Resolve absolute file path, package root, and dotted module name."""
+    abs_path = Path(path).resolve()
+    parts = [abs_path.stem]
+    cur = abs_path.parent
+    while (cur / "__init__.py").is_file():
+        parts.append(cur.name)
+        cur = cur.parent
+    parts.reverse()
+    return str(abs_path), str(cur), ".".join(parts)
+
+
+def run_doctest_file(path: str) -> int:
+    """Execute doctests for ``path`` in an isolated subprocess without invoking ``__main__``."""
+    abs_path, pkg_root, mod_name = _resolve_import_target(path)
+    env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    res = subprocess.run(
+        [sys.executable, "-B", "-c", _DOCTEST_RUNNER, abs_path, pkg_root, mod_name],
+        env=env,
+    )
+    return res.returncode
+
+
+def run_selective_tests(
+    staged_py: list[str],
+    tracked: list[str],
+    label: str = "pre-commit",
+) -> int:
+    """Run matching unit tests and AST-gated doctests for staged Python files.
+
+    Set ``SKIP_HOOK_TESTS=1`` in the environment to bypass execution.
+
+    Args:
+        staged_py: Staged Python file paths.
+        tracked: All tracked repository file paths.
+        label: Tag used in diagnostic messages.
+
+    Returns:
+        Zero on success, or the first non-zero exit status.
+    """
+    if os.environ.get("SKIP_HOOK_TESTS") == "1":
+        return 0
+    existing_staged = sorted({
+        _norm_posix(path) for path in staged_py
+        if path.endswith(".py") and os.path.isfile(path)
+    })
+    if not existing_staged:
+        return 0
+
+    env = dict(os.environ)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    candidates = find_candidate_tests([*tracked, *existing_staged])
+    matched = find_matching_tests(existing_staged, candidates)
+    for test_path in matched:
+        base = os.path.basename(test_path)
+        parent = os.path.dirname(test_path) or "."
+        if base.startswith("test_"):
+            cmd = [sys.executable, "-B", "-m", "unittest", "discover", "-s", parent, "-p", base]
+        else:
+            cmd = [sys.executable, "-B", test_path]
+        res = subprocess.run(cmd, env=env)
+        if res.returncode != 0:
+            sys.stderr.write(f"❌ [{label}] Selective test failed: {test_path}\n")
+            return res.returncode
+
+    for path in existing_staged:
+        if _is_doctest_candidate(path) and has_doctest_examples(path):
+            rc = run_doctest_file(path)
+            if rc != 0:
+                sys.stderr.write(f"❌ [{label}] Doctest failed: {path}\n")
+                return rc
+    return 0
