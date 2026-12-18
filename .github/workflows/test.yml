@@ -24,10 +24,23 @@ jobs:
               with:
                   submodules: recursive
 
-            - name: Install GNU Emacs 30+
+            - name: Resolve Latest Stable GNU Emacs
+              id: emacs-version
+              run: |
+                  _url="https://raw.githubusercontent.com/purcell/nix-emacs-ci/master/flake.nix"
+                  _ver="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 30 "${_url}" |
+                      grep -oE '"emacs-[0-9]+-[0-9]+"[[:space:]]*=' |
+                      sed -e 's/^"emacs-//' -e 's/"[[:space:]]*=$//' -e 's/-/./g' |
+                      LC_ALL=C sort -t. -k1,1nr -k2,2nr |
+                      head -n 1 || true)"
+                  [ -n "${_ver}" ] || { echo "Failed to resolve latest GNU Emacs release from purcell/nix-emacs-ci" >&2; exit 1; }
+                  printf 'Resolved GNU Emacs release: %s\n' "${_ver}"
+                  printf 'version=%s\n' "${_ver}" >> "${GITHUB_OUTPUT}"
+
+            - name: Install GNU Emacs (Latest Stable)
               uses: purcell/setup-emacs@master
               with:
-                  version: 30.1
+                  version: ${{ steps.emacs-version.outputs.version }}
 
             - name: Run Offline Lint, ERT Suite & Daemon Smoke
               run: |
@@ -216,10 +229,23 @@ jobs:
               with:
                   submodules: recursive
 
-            - name: Install GNU Emacs 30+
+            - name: Resolve Latest Stable GNU Emacs
+              id: emacs-version
+              run: |
+                  _url="https://raw.githubusercontent.com/purcell/nix-emacs-ci/master/flake.nix"
+                  _ver="$(curl -fsSL --retry 3 --retry-delay 2 --connect-timeout 15 --max-time 30 "${_url}" |
+                      grep -oE '"emacs-[0-9]+-[0-9]+"[[:space:]]*=' |
+                      sed -e 's/^"emacs-//' -e 's/"[[:space:]]*=$//' -e 's/-/./g' |
+                      LC_ALL=C sort -t. -k1,1nr -k2,2nr |
+                      head -n 1 || true)"
+                  [ -n "${_ver}" ] || { echo "Failed to resolve latest GNU Emacs release from purcell/nix-emacs-ci" >&2; exit 1; }
+                  printf 'Resolved GNU Emacs release: %s\n' "${_ver}"
+                  printf 'version=%s\n' "${_ver}" >> "${GITHUB_OUTPUT}"
+
+            - name: Install GNU Emacs (Latest Stable)
               uses: purcell/setup-emacs@master
               with:
-                  version: 30.1
+                  version: ${{ steps.emacs-version.outputs.version }}
 
             - name: Run Offline Lint, ERT Suite & Daemon Smoke
               run: |
