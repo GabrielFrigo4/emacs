@@ -47,7 +47,15 @@ jobs:
                     sudo add-apt-repository -y universe || true
                     sudo apt update || true
                   fi
-                  for pkg in zsh fish lua5.4; do
+                  _lua_pkgs="$(apt-cache pkgnames lua 2> "/dev/null" | grep -E '^lua[0-9]+\.[0-9]+$' | sed 's/^lua//' | LC_ALL=C sort -t. -k1,1nr -k2,2nr || true)"
+                  _lua_pkg=""
+                  for _cand in ${_lua_pkgs}; do
+                    if apt-cache show "lua${_cand}" > "/dev/null" 2>&1; then
+                      _lua_pkg="lua${_cand}"
+                      break
+                    fi
+                  done
+                  for pkg in zsh fish ${_lua_pkg}; do
                     sudo apt install -y --no-install-recommends "$pkg" || true
                   done
 
@@ -223,7 +231,7 @@ jobs:
             - name: Validate Shell, Lua & Python Syntax
               run: |
                   PYTHONDONTWRITEBYTECODE=1 python3 -c '
-                  import os, py_compile, shutil, subprocess, sys
+                  import os, py_compile, re, shutil, subprocess, sys
 
                   def resolve_shell(name):
                       for cand in (shutil.which(name), f"/usr/bin/{name}", f"/bin/{name}"):
@@ -232,6 +240,30 @@ jobs:
                               if r.returncode == 0:
                                   return cand
                       return None
+
+                  def resolve_luac():
+                      direct = shutil.which("luac")
+                      if direct:
+                          return direct
+                      rx = re.compile(r"^luac(\d+)\.(\d+)$")
+                      best = None
+                      for d in os.environ.get("PATH", "").split(os.pathsep):
+                          if not d or not os.path.isdir(d):
+                              continue
+                          try:
+                              entries = os.listdir(d)
+                          except OSError:
+                              continue
+                          for entry in entries:
+                              m = rx.match(entry)
+                              if not m:
+                                  continue
+                              cand = os.path.join(d, entry)
+                              if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                                  ver = (int(m.group(1)), int(m.group(2)))
+                                  if best is None or ver > best[0]:
+                                      best = (ver, cand)
+                      return best[1] if best else None
 
                   out = subprocess.check_output(["git", "-c", "core.quotePath=false", "ls-files", "-z"]).split(b"\0")
                   sh_compat = subprocess.run(["sh", "-c", "f-f() { :; }"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
@@ -297,7 +329,7 @@ jobs:
                               if r.returncode != 0:
                                   sys.exit(r.returncode)
 
-                  luac_bin = shutil.which("luac") or shutil.which("luac5.4")
+                  luac_bin = resolve_luac()
                   if luac_bin and lua_targets:
                       for p in lua_targets:
                           r = subprocess.run([luac_bin, "-p", p])

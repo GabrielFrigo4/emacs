@@ -100,10 +100,84 @@ jobs:
                       _conf_path="$(sed -n 's/^PKG_PATH=//p' /etc/pkg_install.conf 2> "/dev/null" | head -n 1)"
                       _fallback="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_rel}/All;https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_maj}.0/All;https://ftp.NetBSD.org/pub/pkgsrc/packages/NetBSD/${_arch}/${_maj}.0/All"
                       export PKG_PATH="${_conf_path:+${_conf_path};}${_fallback}"
-                      pkg_add emacs-nox11 || pkg_add emacs30-nox11 || pkg_add emacs29-nox11 || pkg_add emacs
-                      pkg_add python312 || pkg_add python311 || true
-                      _py="$(command -v python3.12 || command -v python3.11 || true)"
-                      if [ -n "${_py}" ] && ! command -v python3 > "/dev/null" 2>&1; then ln -sf "${_py}" /usr/pkg/bin/python3; fi
+                      _sort_versions_desc() {
+                        awk '
+                          NF {
+                            orig = $0; key = ""; rest = orig
+                            while (match(rest, /[0-9]+/)) {
+                              num = substr(rest, RSTART, RLENGTH)
+                              sub(/^0+/, "", num)
+                              if (num == "") num = "0"
+                              while (length(num) < 12) num = "0" num
+                              key = key substr(rest, 1, RSTART - 1) num
+                              rest = substr(rest, RSTART + RLENGTH)
+                            }
+                            printf "%s\t%s\n", key rest, orig
+                          }
+                        ' | LC_ALL=C sort -r | cut -f2-
+                      }
+                      _nb_find_pkgs() {
+                        _pat="$1"
+                        _found=""
+                        if command -v pkgin > "/dev/null" 2>&1; then
+                          _found="$(pkgin search "^${_pat}" 2> "/dev/null" | awk '{print $1}' | sed -n 's/^\('"${_pat}"'\)-[0-9].*/\1/p' | sort -u | _sort_versions_desc || true)"
+                        fi
+                        if [ -z "${_found}" ] && command -v ftp > "/dev/null" 2>&1; then
+                          _old_ifs="${IFS}"
+                          IFS=';'
+                          for _repo_url in ${PKG_PATH}; do
+                            [ -n "${_repo_url}" ] || continue
+                            _idx_url="${_repo_url%/}/"
+                            _found="$(ftp -V -q 15 -o - "${_idx_url}" 2> "/dev/null" | grep -oE "href=\"${_pat}-[0-9]" | sed 's/^href="//;s/-[0-9]$//' | sort -u | _sort_versions_desc || true)"
+                            [ -n "${_found}" ] && break
+                          done
+                          IFS="${_old_ifs}"
+                        fi
+                        if [ -n "${_found}" ]; then
+                          printf '%s\n' "${_found}"
+                        fi
+                      }
+                      _nb_install() {
+                        if command -v pkg_add > "/dev/null" 2>&1; then
+                          pkg_add -u "$1" || pkg_add -I "$1" || pkg_add "$1"
+                        elif command -v pkgin > "/dev/null" 2>&1; then
+                          pkgin -y install "$1"
+                        else
+                          return 1
+                        fi
+                      }
+                      _nb_py_latest() {
+                        for _b in /usr/pkg/bin/python3.[0-9]*; do
+                          [ -x "${_b}" ] && printf '%s\n' "${_b}"
+                        done | grep -E '/python3\.[0-9]+$' | _sort_versions_desc | head -n 1 || true
+                      }
+                      if ! command -v emacs > "/dev/null" 2>&1; then
+                        _nb_install emacs-nox11 || true
+                      fi
+                      if ! command -v emacs > "/dev/null" 2>&1; then
+                        _emacs_pkgs="$(_nb_find_pkgs 'emacs[0-9][0-9]*-nox11' || true)"
+                        for _ep in ${_emacs_pkgs}; do
+                          _nb_install "${_ep}" || true
+                          command -v emacs > "/dev/null" 2>&1 && break
+                        done
+                      fi
+                      if ! command -v emacs > "/dev/null" 2>&1; then
+                        _nb_install emacs
+                      fi
+                      _py_existing="$(_nb_py_latest)"
+                      if ! command -v python3 > "/dev/null" 2>&1 && [ -z "${_py_existing}" ]; then
+                        _py_pkgs="$(_nb_find_pkgs 'python3[0-9][0-9]*' || true)"
+                        for _pp in ${_py_pkgs}; do
+                          _nb_install "${_pp}" || true
+                          _py_existing="$(_nb_py_latest)"
+                          [ -n "${_py_existing}" ] && break
+                        done
+                      fi
+                      _py_latest="$(_nb_py_latest)"
+                      if [ -n "${_py_latest}" ] && [ ! -x "/usr/pkg/bin/python3" ]; then
+                        ln -sf "${_py_latest}" /usr/pkg/bin/python3
+                      fi
+                      command -v emacs > "/dev/null" 2>&1
                   run: |
                       export PATH="/usr/pkg/bin:/usr/pkg/sbin:/usr/sbin:${PATH}"
                       EMACS_OFFLINE_TEST=1 emacs -Q --batch -l test/lint-elisp.el
