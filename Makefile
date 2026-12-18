@@ -1,20 +1,42 @@
 .POSIX:
 .SILENT:
+# template:sync
 
 MAKEFLAGS += --no-print-directory -s
 
+# template:sync:local:start header
 # ----------------------------------------------------------------
 # Makefile: Emacs Lisp Suite
 # ----------------------------------------------------------------
+# template:sync:local:end header
 
-.PHONY: actions actions-audit actions-logs actions-logs-all actions-rerun actions-cancel help hooks test batch test-filter test-guards test-suites indent format prettier ci upmodes treesit update clean audit
+PYTHON          ?= python3
+PY_ENV           = PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 PYTHONIOENCODING=utf-8 PYTHON_LAZY_IMPORTS=all
+PY               = $(PY_ENV) $(PYTHON) -B
+TASKS            = $(PY) .scripts/tasks
+UI               = sh .scripts/ui.sh
+DOCTEST_OPTIONAL = if [ "$$($(TASKS) check-py 2> "/dev/null" || true)" = "ok" ]; then $(TASKS) doctest; else $(UI) info "Python 3.11+ ausente; pulando doctests."; fi
 
-ACTIONS_REPOS = .
-UI            = sh .scripts/ui.sh
+LOCAL_PHONY      =
+ACTIONS_REPOS    = .
+HOOKS_REPOS      = .
+PRETTIER_REPOS   = .
+CLEAN_ARGS       =
+CLEAN_SUBDIRS    =
+FORMAT_DEPS      =
+
+# template:sync:local:start vars
+FORMAT_DEPS      = indent
+CLEAN_ARGS       = --dir var --dir tmp --dir eln-cache --dir tree-sitter --dir elpa --dir auto-save-list --dir tramp --glob '*.elc' --glob '*.eln' --glob '*.tmp' --glob '*.log' --emacs
+LOCAL_PHONY      = test test-lint test-ert test-daemon batch test-filter test-guards test-suites indent ci upmodes treesit update audit
+# template:sync:local:end vars
+
+.PHONY: help hooks format prettier lint lint-format doctest clean actions actions-audit actions-logs actions-logs-all actions-rerun actions-cancel $(LOCAL_PHONY)
 
 ### ================================
 ### HELP & DOCUMENTATION
 ### ================================
+# template:sync:local:start help
 help:
 	. ./.scripts/ui.sh; \
 	_ui_help_header "GNU Emacs — Ambiente Modular Elisp & Produtividade"; \
@@ -22,6 +44,7 @@ help:
 	_ui_help_cmd "hooks"            "Configura e aplica permissões canônicas em .githooks"; \
 	_ui_help_sec "Qualidade & Formatação:"; \
 	_ui_help_cmd "test"             "Valida inicialização limpa e filtros de avisos"; \
+	_ui_help_cmd "doctest"          "Executa doctests Python filtrados via AST"; \
 	_ui_help_cmd "test-filter"      "Valida filtro de avisos obsoletos (Elpaca vs Config)"; \
 	_ui_help_cmd "test-guards"      "Valida guardas de PGTK, GTK3 e sockets do daemon"; \
 	_ui_help_cmd "batch"            "Executa boot limpo batch do Emacs"; \
@@ -44,16 +67,57 @@ help:
 	_ui_help_cmd "actions-rerun"    "Re-executa apenas jobs falhos/cancelados"; \
 	_ui_help_cmd "actions-cancel"   "Cancela todos os runs ativos/travados"; \
 	printf '\n'
+# template:sync:local:end help
 
 ### ================================
-### GIT HOOKS & PERMISSIONS
+### SHARED TASKS & HOOKS
 ### ================================
 hooks:
-	$(UI) step "Configurando ganchos Git (.githooks)..."
-	chmod 0755 .githooks/pre-commit .githooks/commit-msg 2> "/dev/null" || true
-	git config core.hooksPath .githooks 2> "/dev/null" || true
-	$(UI) ok "Emacs: core.hooksPath -> .githooks"
+	$(TASKS) hooks $(HOOKS_REPOS)
 
+doctest:
+	$(TASKS) doctest
+
+format: $(FORMAT_DEPS) prettier
+
+prettier:
+	$(TASKS) prettier $(PRETTIER_REPOS)
+
+lint:
+	$(TASKS) prettier --check $(PRETTIER_REPOS)
+
+lint-format: lint
+
+clean:
+	for _r in $(CLEAN_SUBDIRS) ""; do \
+		if [ -n "$$_r" ] && [ -e "$$_r/Makefile" ]; then \
+			(cd "$$_r" && $(MAKE) clean) 2> "/dev/null" || true; \
+		fi; \
+	done
+	$(TASKS) clean $(CLEAN_ARGS)
+
+### ================================
+### GITHUB ACTIONS CLI
+### ================================
+actions:
+	$(TASKS) actions summary $(ACTIONS_REPOS)
+
+actions-audit:
+	$(TASKS) actions audit $(ACTIONS_REPOS)
+
+actions-logs:
+	$(TASKS) actions logs-failed $(ACTIONS_REPOS)
+
+actions-logs-all:
+	$(TASKS) actions logs-all $(ACTIONS_REPOS)
+
+actions-rerun:
+	$(TASKS) actions rerun $(ACTIONS_REPOS)
+
+actions-cancel:
+	$(TASKS) actions cancel $(ACTIONS_REPOS)
+
+# template:sync:local:start local
 ### ================================
 ### TREE-SITTER
 ### ================================
@@ -79,6 +143,7 @@ upmodes:
 ### TESTING & FORMATTING
 ### ================================
 test: test-lint test-ert
+	$(DOCTEST_OPTIONAL)
 
 test-lint:
 	$(UI) step "Validando lint estático Elisp (lexical-binding, parênteses, guardas)..."
@@ -146,12 +211,6 @@ batch: test-lint
 		$(UI) info "emacs não encontrado no PATH; ignorando teste batch."; \
 	fi
 
-clean:
-	$(UI) step "Limpando artefatos temporários e de compilação..."
-	rm -rf var tmp eln-cache tree-sitter elpa auto-save-list tramp 2> "/dev/null" || true
-	find . -type f \( -name "*.elc" -o -name "*.eln" -o -name "*~" -o -name "$$(printf '\043*\043')" -o -name "*.tmp" -o -name "*.log" \) -exec rm -f {} + 2> "/dev/null" || true
-	$(UI) ok "Ambiente limpo e higienizado"
-
 audit:
 	$(UI) step "Auditando conformidade estrutural do Emacs..."
 	if [ -d "var" ] || [ -d "tmp" ]; then \
@@ -160,19 +219,6 @@ audit:
 	fi
 	$(UI) ok "Emacs: auditoria aprovada sem inconformidades"
 
-format: indent prettier
-	$(UI) ok "Formatação concluída"
-
-prettier:
-	$(UI) step "Formatando documentações e configurações com Prettier..."
-	if command -v prettier > "/dev/null" 2>&1; then \
-		prettier --write --ignore-unknown .; \
-	elif command -v npx > "/dev/null" 2>&1; then \
-		npx --yes prettier --write --ignore-unknown .; \
-	else \
-		$(UI) warn "Prettier não encontrado no PATH."; \
-	fi
-
 indent:
 	if [ -f "bin/indent-all.sh" ]; then \
 		sh bin/indent-all.sh; \
@@ -180,24 +226,4 @@ indent:
 
 ci: test
 	$(UI) ok "Emacs 100% pronto para produção"
-
-### ================================
-### GITHUB ACTIONS CLI
-### ================================
-actions:
-	PYTHONDONTWRITEBYTECODE=1 python3 .scripts/actions.py summary $(ACTIONS_REPOS)
-
-actions-audit:
-	PYTHONDONTWRITEBYTECODE=1 python3 .scripts/actions.py audit $(ACTIONS_REPOS)
-
-actions-logs:
-	PYTHONDONTWRITEBYTECODE=1 python3 .scripts/actions.py logs-failed $(ACTIONS_REPOS)
-
-actions-logs-all:
-	PYTHONDONTWRITEBYTECODE=1 python3 .scripts/actions.py logs-all $(ACTIONS_REPOS)
-
-actions-rerun:
-	PYTHONDONTWRITEBYTECODE=1 python3 .scripts/actions.py rerun $(ACTIONS_REPOS)
-
-actions-cancel:
-	PYTHONDONTWRITEBYTECODE=1 python3 .scripts/actions.py cancel $(ACTIONS_REPOS)
+# template:sync:local:end local

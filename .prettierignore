@@ -1,3 +1,4 @@
+# template:sync
 .git/
 .venv/
 .cache/
@@ -6,8 +7,11 @@ var/
 tmp/
 build/
 dist/
+
+# template:sync:local:start
 elpaca/
 elpa/
 eln-cache/
 tree-sitter/
 usr/local/
+# template:sync:local:end
