@@ -238,6 +238,10 @@ composer.lock     linguist-generated=true -diff
 .gitignore        export-ignore
 .editorconfig     export-ignore
 .github/          export-ignore
+# template:sync:local:start scripts-export
 .scripts/         export-ignore
+# template:sync:local:end scripts-export
+# template:sync:local:start repo-extra
+# template:sync:local:end repo-extra
 .agents/          export-ignore
 .githooks/        export-ignore
