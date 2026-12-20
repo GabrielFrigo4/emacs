@@ -1,5 +1,5 @@
 # ----------------------------------------------------------------
-# Git Ignore: Emacs Lisp Suite
+# Git Ignore: Sovereign Project Template
 # ----------------------------------------------------------------
 
 # ================================================================
@@ -101,34 +101,3 @@ vgcore.*
 *.asc
 id_rsa*
 id_ed25519*
-
-# ================================================================
-# PROJECT & STACK SPECIFIC ARTIFACTS
-# ================================================================
-!bin/
-*.elc
-*.eln
-/eln-cache/
-/tree-sitter/
-/elpa/
-/url/
-/auto-save-list/
-/tramp/
-/semanticdb/
-/server/
-/.cache/
-/opt/
-/tmp/
-/var/
-/eshell/
-/usr/eshell/
-/eaf/
-/all-the-fonts/
-/history
-/recentf
-/savehist
-/places
-/bookmarks
-/projects
-/transient/
-/custom.el
