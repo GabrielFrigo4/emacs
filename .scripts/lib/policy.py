@@ -451,7 +451,7 @@ def audit_static_policy(
             try:
                 with open(path, "rb") as fp:
                     first_line = fp.readline()
-                if first_line.startswith(b"#!") and not first_line.startswith(b"#!/usr/bin/env"):
+                if first_line.startswith(b"#!") and not first_line.startswith((b"#!/usr/bin/env", b"#!/usr/libexec/flua")):
                     decoded = first_line.decode("utf-8", "replace").strip()
                     results["shebang"].append(f"{path}: {decoded}")
             except OSError:
