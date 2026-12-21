@@ -66,16 +66,16 @@ ANSI_COLORS: Mapping[str, str] = _freeze({
     "green": f"{_ESC}[1;32m",
     "yellow": f"{_ESC}[1;33m",
     "red": f"{_ESC}[1;31m",
-    "magenta": f"{_ESC}[1;35m",
+    "magenta": f"{_ESC}[1;36m",
 })
 
 STATUS_GLYPHS: Mapping[str, str] = _freeze({
     "step": "==>",
     "sub": "\u21b3",
     "ok": "\u2714",
-    "warn": "\uf071",
+    "warn": "\u25b2",
     "err": "\u2718",
-    "info": "\uf05a",
+    "info": "\u2022",
 })
 
 STATUS_ASCII: Mapping[str, str] = _freeze({

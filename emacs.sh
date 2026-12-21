@@ -42,11 +42,11 @@ _emacs_treesit() {
 		  (condition-case err
 		      (progn (message "Compilando gramatica: %s..." lang) (treesit-install-language-grammar lang))
 		    (error (message "Erro ao compilar %s: %s" lang err))))'
-	echo "  ✅ Gramáticas Tree-sitter compiladas com sucesso!"
+	echo "  ✔ Gramáticas Tree-sitter compiladas com sucesso!"
 }
 
 _emacs_upmodes() {
-	echo "ℹ️  [Emacs] Modos Elisp locais (usr/local/*) integrados nativamente."
+	echo "•  [Emacs] Modos Elisp locais (usr/local/*) integrados nativamente."
 }
 
 _emacs_test() {
@@ -54,19 +54,19 @@ _emacs_test() {
 	if command -v emacs > "/dev/null" 2>&1; then
 		EMACS_OFFLINE_TEST=1 emacs -Q --batch -l "${_EMACS_ROOT}/test/lint-elisp.el" || return 1
 		EMACS_OFFLINE_TEST=1 emacs -Q --batch -l "${_EMACS_ROOT}/test/run-all.el" || return 1
-		echo "  ✅ Emacs: lint & suíte ERT OK"
+		echo "  ✔ Emacs: lint & suíte ERT OK"
 	else
-		echo "ℹ️  emacs não encontrado no PATH; ignorando testes."
+		echo "•  emacs não encontrado no PATH; ignorando testes."
 	fi
 }
 
 _emacs_doctor() {
 	echo "🔍 [Emacs] Diagnóstico do componente..."
 	if command -v emacs > "/dev/null" 2>&1; then
-		echo "  ✅ emacs detectado: $(command -v emacs)"
+		echo "  ✔ emacs detectado: $(command -v emacs)"
 		emacs --version | head -n 1 | sed 's/^/     /'
 	else
-		echo "  ❌ emacs não encontrado no PATH."
+		echo "  ✘ emacs não encontrado no PATH."
 	fi
 }
 
@@ -74,7 +74,7 @@ _emacs_indent() {
 	if [ -f "${_EMACS_ROOT}/bin/indent-all.sh" ]; then
 		sh "${_EMACS_ROOT}/bin/indent-all.sh"
 	else
-		echo "ℹ️  Script indent-all.sh não encontrado."
+		echo "•  Script indent-all.sh não encontrado."
 	fi
 }
 
@@ -93,7 +93,7 @@ case "${_cmd}" in
 	treesit)    _emacs_treesit ;;
 	help|-h|--help) _emacs_help ;;
 	*)
-		echo "❌ Comando desconhecido: ${_cmd}" >&2
+		echo "✘ Comando desconhecido: ${_cmd}" >&2
 		_emacs_help >&2
 		exit 1
 		;;
