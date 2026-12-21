@@ -103,7 +103,10 @@ def configure_utf8_stdio(streams: Iterable[Any] | None = None) -> None:
         reconfigure = getattr(stream, "reconfigure", None)
         if callable(reconfigure):
             try:
-                reconfigure(encoding="utf-8", errors="replace")
+                if stream is sys.stdin:
+                    reconfigure(encoding="utf-8", errors="replace")
+                else:
+                    reconfigure(encoding="utf-8", errors="replace", newline="\n")
             except (OSError, ValueError):
                 pass
 

@@ -3508,4 +3508,61 @@ Returns a plist (:cmd CMD :delim DELIM :lines nil) or nil."
             (when (fboundp 'completion-preview-mode)
               (completion-preview-mode -1))))
 
+
+;;; ================================================================
+;;; PARIDADE CANONICA ADICIONAL (AGY-EXPORT, VAULT-AGE, NET-HEAL, VMS)
+;;; ================================================================
+(defun eshell/agy-export (&rest args)
+  "Export Antigravity CLI session with secret redaction using ARGS."
+  (aweshell--run-shell-fn "agy-export" "agy-export" args nil nil nil))
+(defalias 'eshell/agy-exp 'eshell/agy-export)
+(defalias 'eshell/agye 'eshell/agy-export)
+
+(defun eshell/vault-age-encrypt (&rest args)
+  "Encrypt file(s) with Vault Age recipient using ARGS."
+  (aweshell--run-shell-fn "vault-age-encrypt" "vault-age-encrypt" args nil t t))
+
+(defun eshell/vault-age-decrypt (&rest args)
+  "Decrypt Age-encrypted file(s) with Vault identity using ARGS."
+  (aweshell--run-shell-fn "vault-age-decrypt" "vault-age-decrypt" args nil t t))
+
+(defun eshell/vault-age-keygen (&rest args)
+  "Generate or inspect Vault Age identity key using ARGS."
+  (aweshell--run-shell-fn "vault-age-keygen" "vault-age-keygen" args nil t t))
+
+(defun eshell/net-heal (&rest args)
+  "Diagnose and self-heal network/Wi-Fi connectivity using ARGS."
+  (aweshell--run-shell-fn "net-heal" "net-heal" args nil nil nil))
+(defalias 'eshell/nheal 'eshell/net-heal)
+(defalias 'eshell/wifi-heal 'eshell/net-heal)
+
+(defalias 'eshell/ix 'eshell/il)
+(defalias 'eshell/ixc 'eshell/ilc)
+
+(defun eshell/mx (&rest args)
+  "Dispatch macOS VM orchestrator with ARGS."
+  (aweshell--run-shell-fn "mx" "mx" args (aweshell--hypervisor-visual-p args) nil nil))
+(defalias 'eshell/macos-vm 'eshell/mx)
+
+(defun eshell/wn (&rest args)
+  "Dispatch Windows VM orchestrator with ARGS."
+  (aweshell--run-shell-fn "wn" "wn" args (aweshell--hypervisor-visual-p args) nil nil))
+(defalias 'eshell/windows-vm 'eshell/wn)
+
+(defun eshell/vms (&rest args)
+  "List VMs and containers overview with ARGS."
+  (aweshell--run-shell-fn "vms" "vms" args nil nil nil))
+
+(defun eshell/personal-server (&rest args)
+  "Connect to personal server with ARGS."
+  (aweshell--run-shell-fn "personal-server" "personal-server" args t nil nil))
+
+(defun eshell/venture-server (&rest args)
+  "Connect to venture server with ARGS."
+  (aweshell--run-shell-fn "venture-server" "venture-server" args t nil nil))
+
+(defun eshell/update-environment (&rest args)
+  "Synchronize Environment repositories with ARGS."
+  (aweshell--run-shell-fn "update-environment" "Update-Environment" args nil nil nil))
+
 (provide 'aweshell)
