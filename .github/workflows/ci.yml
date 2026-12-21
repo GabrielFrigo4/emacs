@@ -12,6 +12,9 @@ concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
 
+permissions:
+    contents: read
+
 env:
     FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
     PYTHONDONTWRITEBYTECODE: "1"
@@ -23,9 +26,10 @@ jobs:
     quality-gate:
         name: 🛡️ Universal Quality Gate
         runs-on: ubuntu-latest
+        timeout-minutes: 15
 
         steps:
-            - name: Checkout Repository
+            - name: Checkout Code
               uses: actions/checkout@v7
               with:
                   fetch-depth: 0
@@ -46,10 +50,10 @@ jobs:
 
             - name: Install Shell & Lua Interpreters
               run: |
-                  sudo apt update || true
+                  sudo apt-get update || true
                   if ! apt-cache show zsh > "/dev/null" 2>&1; then
                     sudo add-apt-repository -y universe || true
-                    sudo apt update || true
+                    sudo apt-get update || true
                   fi
                   _lua_pkgs="$(apt-cache pkgnames lua 2> "/dev/null" | grep -E '^lua[0-9]+\.[0-9]+$' | sed 's/^lua//' | LC_ALL=C sort -t. -k1,1nr -k2,2nr || true)"
                   _lua_pkg=""
@@ -59,14 +63,12 @@ jobs:
                       break
                     fi
                   done
-                  for pkg in zsh fish ${_lua_pkg}; do
-                    sudo apt install -y --no-install-recommends "$pkg" || true
-                  done
+                  sudo apt-get install -y --no-install-recommends zsh fish ${_lua_pkg} || true
 
             - name: Check Whitespace & Conflict Markers
               run: python3 -B .scripts/hooks/ci_gate.py conflicts
 
-            - name: Audit Git Index Modes (Regra 4a) & EOL (LF)
+            - name: Audit Git Index Modes & EOL (LF)
               run: python3 -B .scripts/hooks/ci_gate.py modes
 
             - name: Run Static Policy Audit
@@ -75,12 +77,12 @@ jobs:
             - name: Validate Shell, Lua & Python Syntax
               run: python3 -B .scripts/hooks/ci_gate.py syntax
 
-            - name: Setup Node.js & Prettier
+            - name: Setup Node.js
               uses: actions/setup-node@v7
               with:
                   node-version: "lts/*"
 
-            - name: Validate Formatting (Prettier)
+            - name: Install & Validate Formatting (Prettier)
               run: |
                   npm install -g prettier
                   python3 -B .scripts/hooks/ci_gate.py prettier

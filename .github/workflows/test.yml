@@ -5,10 +5,14 @@ on:
         branches: [main, master]
     pull_request:
         branches: [main, master]
+    workflow_dispatch:
 
 concurrency:
     group: ${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: true
+
+permissions:
+    contents: read
 
 env:
     FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -18,8 +22,9 @@ jobs:
     linux:
         name: 🐧 Linux (Ubuntu)
         runs-on: ubuntu-latest
+        timeout-minutes: 15
         steps:
-            - name: Checkout Code
+            - name: Checkout Code & Submodules
               uses: actions/checkout@v7
               with:
                   submodules: recursive
@@ -50,8 +55,9 @@ jobs:
     freebsd:
         name: 😈 FreeBSD
         runs-on: ubuntu-latest
+        timeout-minutes: 20
         steps:
-            - name: Checkout Code
+            - name: Checkout Code & Submodules
               uses: actions/checkout@v7
               with:
                   submodules: recursive
@@ -71,8 +77,9 @@ jobs:
     openbsd:
         name: 🐡 OpenBSD
         runs-on: ubuntu-latest
+        timeout-minutes: 20
         steps:
-            - name: Checkout Code
+            - name: Checkout Code & Submodules
               uses: actions/checkout@v7
               with:
                   submodules: recursive
@@ -93,8 +100,9 @@ jobs:
     netbsd:
         name: 🚩 NetBSD
         runs-on: ubuntu-latest
+        timeout-minutes: 20
         steps:
-            - name: Checkout Code
+            - name: Checkout Code & Submodules
               uses: actions/checkout@v7
               with:
                   submodules: recursive
@@ -199,15 +207,19 @@ jobs:
     illumos:
         name: ☀️ illumos (OmniOS)
         runs-on: ubuntu-latest
+        timeout-minutes: 20
         steps:
-            - name: Checkout Code
+            - name: Checkout Code & Submodules
               uses: actions/checkout@v7
+              with:
+                  submodules: recursive
 
-            - name: Validate Emacs Repo & Offline Syntax in OmniOS
+            - name: Validate Emacs Repo & Offline Syntax in illumos
               uses: vmactions/omnios-vm@v1
               with:
                   usesh: true
                   cache-after-prepare: true
+                  envs: "CI GITHUB_ACTIONS EMACS_OFFLINE_TEST"
                   prepare: |
                       pkg install -q git || true
                   run: |
@@ -223,8 +235,9 @@ jobs:
     macos:
         name: 🍎 macOS (Darwin)
         runs-on: macos-latest
+        timeout-minutes: 15
         steps:
-            - name: Checkout Code
+            - name: Checkout Code & Submodules
               uses: actions/checkout@v7
               with:
                   submodules: recursive
@@ -253,10 +266,11 @@ jobs:
                   make test-daemon
 
     windows:
-        name: 🪟 Windows (MSYS2)
+        name: 🪟 Windows
         runs-on: windows-latest
+        timeout-minutes: 20
         steps:
-            - name: Checkout Code
+            - name: Checkout Code & Submodules
               uses: actions/checkout@v7
               with:
                   submodules: recursive
@@ -265,7 +279,7 @@ jobs:
               uses: msys2/setup-msys2@v2
               with:
                   msystem: UCRT64
-                  update: true
+                  update: false
                   install: mingw-w64-ucrt-x86_64-emacs mingw-w64-ucrt-x86_64-python git make
 
             - name: Run Offline Lint & ERT Suite
