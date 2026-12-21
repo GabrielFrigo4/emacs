@@ -86,6 +86,7 @@ core
 *.core
 vgcore.*
 
+# template:sync:local:start runtime
 # ================================================================
 # EMACS RUNTIME ARTIFACTS
 # ================================================================
@@ -93,6 +94,7 @@ eln-cache/
 eshell/
 tree-sitter/
 usr/eshell/
+# template:sync:local:end runtime
 
 # ================================================================
 # SECRETS, KEYS & LOCAL ENVIRONMENT
