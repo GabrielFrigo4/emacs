@@ -22,7 +22,7 @@ jobs:
     linux:
         name: 🐧 Linux (Ubuntu)
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        timeout-minutes: 25
         steps:
             - name: Checkout Code & Submodules
               uses: actions/checkout@v7
@@ -43,7 +43,7 @@ jobs:
                   printf 'version=%s\n' "${_ver}" >> "${GITHUB_OUTPUT}"
 
             - name: Install GNU Emacs (Latest Stable)
-              uses: purcell/setup-emacs@master
+              uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master
               with:
                   version: ${{ steps.emacs-version.outputs.version }}
 
@@ -235,7 +235,7 @@ jobs:
     macos:
         name: 🍎 macOS (Darwin)
         runs-on: macos-latest
-        timeout-minutes: 15
+        timeout-minutes: 25
         steps:
             - name: Checkout Code & Submodules
               uses: actions/checkout@v7
@@ -256,7 +256,7 @@ jobs:
                   printf 'version=%s\n' "${_ver}" >> "${GITHUB_OUTPUT}"
 
             - name: Install GNU Emacs (Latest Stable)
-              uses: purcell/setup-emacs@master
+              uses: purcell/setup-emacs@34c6ded44899fd1bf74d2889558befd1750e61a7 # master
               with:
                   version: ${{ steps.emacs-version.outputs.version }}
 
