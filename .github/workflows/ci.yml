@@ -89,4 +89,6 @@ jobs:
 
             - name: Run Architecture Audit Suite
               if: hashFiles('.scripts/audit/all.py') != ''
-              run: python3 -B .scripts/audit/all.py
+              run: |
+                  python3 -c "import yaml" >/dev/null 2>&1 || python3 -m pip install --quiet pyyaml 2>/dev/null || true
+                  python3 -B .scripts/audit/all.py
