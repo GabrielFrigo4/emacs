@@ -133,7 +133,7 @@
                           "/jpy:localhost:")
                          t))
                     (test-remote/assert (= orig-called 1)))))))
-          (cl-letf (((symbol-function 'remote--wsl-distros) (lambda () '("Arch" "Fedora")))
+          (cl-letf (((symbol-function 'remote--wsl-distros) (lambda () '("Arch" "Artix" "Fedora")))
                     ((symbol-function 'remote--host-env-alist) (lambda () nil)))
             (let ((process-environment (cl-list* "PERSONAL_SERVER_IP="
                                                  "VENTURE_SERVER_IP="
@@ -143,6 +143,7 @@
               (let ((targets (let ((system-type 'windows-nt))
                                (remote/targets))))
                 (test-remote/assert (assoc "[WSL] Arch" targets))
+                (test-remote/assert (assoc "[WSL] Artix" targets))
                 (test-remote/assert (assoc "[WSL] Fedora" targets))))))
       (ignore-errors (delete-directory tmp-root t)))))
 
@@ -162,11 +163,13 @@
           (make-directory vms-dir t)
           (make-directory (expand-file-name "freebsd/root" bastille-dir) t)
           (make-directory (expand-file-name "devuan/root" lx-jails-dir) t)
+          (make-directory (expand-file-name "artix/root" lx-jails-dir) t)
           (make-directory (expand-file-name "alpine/etc" lx-jails-dir) t)
           (make-directory (expand-file-name "debian/root" lx-jails-dir) t)
           (with-temp-file (expand-file-name "devuan/.lxc-ip" lx-jails-dir)
-            (insert "192.168.10.11
-"))
+            (insert "192.168.10.11\n"))
+          (with-temp-file (expand-file-name "artix/.lxc-ip" lx-jails-dir)
+            (insert "192.168.10.12\n"))
           (with-temp-file (expand-file-name "OpenBSD.env" vms-dir)
             (insert "VM_NAME=OpenBSD
 VM_GUEST_ID=ob
@@ -182,6 +185,22 @@ VM_USER=gabrielf
 VM_IP=192.168.8.10
 VM_SSH_PORT=2222
 VM_BACKEND=kvm
+"))
+          (with-temp-file (expand-file-name "arch.env" vms-dir)
+            (insert "VM_NAME=arch
+VM_GUEST_ID=lx
+VM_USER=arch
+VM_IP=192.168.8.11
+VM_SSH_PORT=22
+VM_BACKEND=kvm
+"))
+          (with-temp-file (expand-file-name "artix.env" vms-dir)
+            (insert "VM_NAME=artix
+VM_GUEST_ID=lx
+VM_USER=artix
+VM_IP=192.168.8.12
+VM_SSH_PORT=22
+VM_BACKEND=bhyve
 "))
           (cl-letf (((symbol-function 'remote--freebsd-jls-entries) (lambda () nil))
                     ((symbol-function 'remote--freebsd-zfs-bastille-entries) (lambda () nil)))
@@ -203,31 +222,44 @@ VM_BACKEND=kvm
             (let* ((targets (remote/targets))
                    (ob-spec (cdr (assoc "[Bhyve] OpenBSD (gabrielf@192.168.8.4)" targets)))
                    (lab-spec (cdr (assoc "[KVM] lab (Linux) (gabrielf@192.168.8.10)" targets)))
+                   (arch-spec (cdr (assoc "[KVM] arch (Linux) (arch@192.168.8.11)" targets)))
+                   (artix-vm-spec (cdr (assoc "[Bhyve] artix (Linux) (artix@192.168.8.12)" targets)))
                    (fbc-spec (cdr (assoc "[Jail/FreeBSD] freebsd (root)" targets)))
                    (lxc-spec (cdr (assoc "[Jail/Linuxulator] devuan (root@192.168.10.11)" targets)))
+                   (artix-jail-spec (cdr (assoc "[Jail/Linuxulator] artix (root@192.168.10.12)" targets)))
                    (alpine-spec (cdr (assoc "[Jail/Linuxulator] alpine (root)" targets))))
               (test-remote/assert ob-spec "Dynamic OpenBSD VM state target missing")
               (test-remote/assert lab-spec "Dynamic custom KVM VM state target missing")
+              (test-remote/assert arch-spec "Dynamic Arch (systemd) VM state target missing")
+              (test-remote/assert artix-vm-spec "Dynamic Artix (OpenRC) VM state target missing")
               (test-remote/assert (string= (plist-get lab-spec :port) "2222"))
+              (test-remote/assert (string= (plist-get arch-spec :slug) "vmarch"))
+              (test-remote/assert (string= (plist-get artix-vm-spec :slug) "vmartix"))
               (test-remote/assert fbc-spec "Bastille FreeBSD jail target missing")
               (test-remote/assert lxc-spec "Linuxulator jail target missing")
+              (test-remote/assert artix-jail-spec "Linuxulator Artix (OpenRC) jail target missing")
               (test-remote/assert alpine-spec "Linuxulator rootfs without .lxc-ip must still be listed")
               (test-remote/assert (not (assoc "[Jail/Linuxulator] debian (root)" targets)) "Empty phantom Linux jail without .lxc-ip or etc must be ignored")
               (remote--register-container-tramp-methods)
               (let* ((fbc-path (remote--container-tramp-path fbc-spec))
                      (lxc-path (remote--container-tramp-path lxc-spec))
+                     (artix-path (remote--container-tramp-path artix-jail-spec))
                      (zone-path (remote--container-tramp-path '(:kind container :engine zone :name "omnios" :root "/zones/omnios/root")))
                      (fbc-vec (tramp-dissect-file-name fbc-path))
                      (lxc-vec (tramp-dissect-file-name lxc-path))
+                     (artix-vec (tramp-dissect-file-name artix-path))
                      (zone-vec (tramp-dissect-file-name zone-path)))
                 (test-remote/assert (string-match-p "\\`/\\(?:doas\\|sudo\\):root@localhost|jexec:freebsd:/root/\\'" fbc-path))
                 (test-remote/assert (string-match-p "\\`/\\(?:doas\\|sudo\\):root@localhost|jexec:devuan:/root/\\'" lxc-path))
+                (test-remote/assert (string-match-p "\\`/\\(?:doas\\|sudo\\):root@localhost|jexec:artix:/root/\\'" artix-path))
                 (test-remote/assert (string-match-p "\\`/\\(?:doas\\|sudo\\):root@localhost|zlogin:omnios:/root/\\'" zone-path))
                 (test-remote/assert (string= (tramp-file-name-method fbc-vec) "jexec"))
                 (test-remote/assert (string= (tramp-file-name-host fbc-vec) "freebsd"))
                 (test-remote/assert (string= (tramp-file-name-localname fbc-vec) "/root/"))
                 (test-remote/assert (string= (tramp-file-name-method lxc-vec) "jexec"))
                 (test-remote/assert (string= (tramp-file-name-host lxc-vec) "devuan"))
+                (test-remote/assert (string= (tramp-file-name-method artix-vec) "jexec"))
+                (test-remote/assert (string= (tramp-file-name-host artix-vec) "artix"))
                 (test-remote/assert (string= (tramp-file-name-method zone-vec) "zlogin"))
                 (test-remote/assert (string= (tramp-file-name-host zone-vec) "omnios"))
                 (test-remote/assert (assoc "incus" tramp-methods)))
@@ -241,7 +273,8 @@ VM_BACKEND=kvm
   (cl-letf (((symbol-function 'remote--freebsd-jls-entries)
              (lambda ()
                '(("freebsd" "192.168.10.10" "/usr/local/bastille/jails/freebsd/root")
-                 ("devuan" "192.168.10.11" "/compat/linux-jails/devuan"))))
+                 ("devuan" "192.168.10.11" "/compat/linux-jails/devuan")
+                 ("artix" "192.168.10.12" "/compat/linux-jails/artix"))))
             ((symbol-function 'remote--freebsd-zfs-bastille-entries)
              (lambda ()
                '(("freebsd" . "/usr/local/bastille/jails/freebsd")
@@ -265,7 +298,8 @@ VM_BACKEND=kvm
       (let ((targets (remote/targets)))
         (test-remote/assert (assoc "[Jail/FreeBSD] freebsd (root@192.168.10.10)" targets))
         (test-remote/assert (assoc "[Jail/FreeBSD] web01 (root)" targets))
-        (test-remote/assert (assoc "[Jail/Linuxulator] devuan (root@192.168.10.11)" targets))))))
+        (test-remote/assert (assoc "[Jail/Linuxulator] devuan (root@192.168.10.11)" targets))
+        (test-remote/assert (assoc "[Jail/Linuxulator] artix (root@192.168.10.12)" targets))))))
 
 (ert-deftest test-remote-tramp/illumos-zone-brands ()
   "Verify illumos native zones, LX-Linux zones, and bhyve VM zones are labeled distinctly."
@@ -277,11 +311,13 @@ VM_BACKEND=kvm
                  (insert "0:global:running:/:uuid0:ipkg:shared\n"
                          "1:ix-dev:running:/zones/ix-dev:uuid1:lipkg:excl\n"
                          "2:lx-alpine:installed:/zones/lx-alpine:uuid2:lx:excl\n"
-                         "3:om-vm:running:/zones/om-vm:uuid3:bhyve:excl\n"))
+                         "3:lx-artix:running:/zones/lx-artix:uuid3:lx:excl\n"
+                         "4:om-vm:running:/zones/om-vm:uuid4:bhyve:excl\n"))
                0)))
     (let ((targets (remote--illumos-zone-targets)))
       (test-remote/assert (assoc "[Zone/illumos] ix-dev (running)" targets))
       (test-remote/assert (assoc "[Zone/LX-Linux] lx-alpine (installed)" targets))
+      (test-remote/assert (assoc "[Zone/LX-Linux] lx-artix (running)" targets))
       (test-remote/assert (assoc "[VM/bhyve] om-vm (running)" targets))
       (test-remote/assert (not (cl-some (lambda (x) (string-match-p "global" (car x))) targets))))))
 

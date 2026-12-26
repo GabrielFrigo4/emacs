@@ -256,7 +256,7 @@
   "Directory containing FreeBSD BastilleBSD jail instances.")
 
 (defvar remote-linuxulator-jails-dir "/compat/linux-jails"
-  "Directory containing FreeBSD Linuxulator (Devuan/OpenRC) jail instances.")
+  "Directory containing FreeBSD Linuxulator (Devuan/Artix OpenRC, Alpine) jail instances.")
 
 (defun remote--vm-state-dir ()
   "Return directory storing per-instance VM state files (`*.env')."

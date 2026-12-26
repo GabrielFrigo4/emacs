@@ -22,6 +22,13 @@ O `Aweshell` atua como embaixador do `Universal Shell` dentro do runtime Emacs L
     - `eshell-command-aliases-list` não deve sombrear dispatchers `eshell/*`.
     - `vs`/`gs`/`vcs-status`, `vd`/`gd`/`vcs-diff`, `glog`/`vcs-log`, `gcm`/`vcs-commit`, `gl`/`vcs-pull`, `gp`/`vcs-push`, `gbr`/`vcs-branch`, `gsw`/`vcs-switch`, `vcs-add`, `grev`/`vcs-revert`, `got-init` e atalhos `tog` (`tg`, `tgl`, `tgd`, `tgb`, `tgt`) operam em simetria.
 
-4. **Ergonomia Lisp/buffers e splicing seguro:**
+4. **Paridade de distribuições (`--distro`) e catálogo de 19 SOs:**
+    - `aweshell-completions.el` espelha integralmente `Shell/.scripts/gen-completions.py` (`aweshell-universal-flag-values-alist`), incluindo:
+        - VMs (`linux`/`lx`, `freebsd`/`fb`, `openbsd`/`ob`, `netbsd`/`nb`, `illumos`/`ix`, `windows-vm`/`wn`, `macos-vm`/`mx`, `android`/`ad`, `virt`): `debian`, `rocky`, `alpine`, `arch` (systemd), `artix` (OpenRC, sem systemd).
+        - Containers (`freebsd-container`/`fbc`, `linux-container`/`lxc`, `illumos-container`/`ixc`, `container`/`cntr`): `debian`, `rocky`, `devuan`, `alpine`, `arch` (systemd), `artix` (OpenRC, sem systemd).
+    - `etc/tools/remote.el` descobre dinamicamente VMs, Jails Bastille/Linuxulator (`devuan`, `artix`, `alpine`), containers Incus, zonas illumos LX-Linux e distros WSL (`Arch`, `Artix`, `Fedora`, etc.).
+    - `.scripts/_ui.py` (`OS_ICONS`) cobre todos os 19 SOs do PolyCTF e aliases associados: `fedora`, `debian`, `ubuntu`, `rocky`, `alma`/`almalinux`, `oraclelinux`/`ol`/`oracle`, `amazonlinux`/`amzn`/`amazon`, `azurelinux`/`mariner`, `flatcar`, `talos`, `alpine`, `void`, `devuan`, `arch`, `artix`, `nixos`, `gentoo`, `opensuse`/`sles`, `freebsd`.
+
+5. **Ergonomia Lisp/buffers e splicing seguro:**
     - `e <arquivo>`, `ee <arquivo>`, `d`/`dired`, `o`/`open` seguem os paradigmas do Emacs.
     - Aliases do Eshell usam `$@*` (splicing) em vez de `$*`.
