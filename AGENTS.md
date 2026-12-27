@@ -16,7 +16,7 @@
     1. **Standalone-First & Out-of-the-Box:** o repo funciona isoladamente após `git clone` (permissões no Git Index `0755`/`0644`, `0700`/`0600` em cofres), sem dependências de `.agents/` (`rm -rf .agents` preserva 100% da operação).
     2. **Zero-Drift (Bancada -> Push -> Produção):** edite apenas na bancada (`$WORKSPACE_DIR` ou repo autônomo); nunca edite clones de runtime ou symlinks de produção.
     3. **Zero-Hardcoding (_fail-closed_):** proibido fixar versões, releases, hostnames ou caminhos absolutos pessoais (salvo normas formais de especificação ou piso mínimo `Python 3.11+` com resolução dinâmica estilo IFUNC).
-    4. **Zero Comentários Narrativos + Docstrings Formais:** apenas diretivas de sistema e réguas 64/32; docstrings e doc-comments formais em qualquer linguagem são documentação obrigatória de contrato.
+    4. **Data-Driven Design & Zero Comentários Freestyle:** prefira tabelas declarativas (**Data-Driven / Table-Driven**; **DOD** em C); apenas diretivas de sistema, réguas 64/32 e docstrings/doc-comments formais de contrato (zero comentários narrativos/freestyle).
     5. **Sincronia de Docs:** toda mudança arquitetural atualiza o `README.md` afetado e `TODO.md` quando o escopo mudar.
 
 <!-- template:sync:local:start repo -->

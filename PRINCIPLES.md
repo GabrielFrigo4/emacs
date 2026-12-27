@@ -75,6 +75,7 @@ Para assegurar longevidade, determinismo, idempotência e soberania técnica, to
 
 - Estruturas de dados refinadas e modelos tabulares declarativos reduzem a necessidade de lógica procedural intrincada e fluxos condicionais ramificados.
 - Mapeamentos estáticos, tabelas de símbolos e esquemas formais tornam os programas fáceis de validar, manter e expandir.
+- **Data-Driven / Table-Driven Design & DOD:** Prefira tabelas e estruturas declarativas a cadeias `if/elif/switch` rígidas em engines, repositórios, sites VPS e exploits (sem quebrar o exploit); em C e _hot paths_, aplique **Data-Oriented Design (DOD)** com layouts contíguos e despacho por tabelas `static const`.
 
 ### 10. Regra do Menor Espanto (_Rule of Least Surprise_)
 
@@ -217,7 +218,7 @@ O código adota três categorias formais de comentários, com proibição de nar
 2. **Comentários Estruturais de 64/32 Colunas (PERMITIDOS):**
     - _Cabeçalho de Topo:_ Exclusivo para as linhas 2 a 4 do arquivo, delimitado por exatamente 64 hífens (`# ----------------------------------------------------------------`).
     - _Seções e Subseções Internas:_ Delimitadores internos usam estritamente réguas de 32 colunas (`### ================================` para seções primárias ou `### --------------------------------` para subseções), com títulos em LETRAS MAIÚSCULAS contidos no limite de 32 caracteres (sem parênteses ou colchetes). Em arquivos `.gitignore`, seções estruturais usam réguas de 64 sinais de igualdade (`# ================================================================`).
-3. **Comentários Explicativos/Narrativos (PROIBIDOS):** Não insira comentários que parafraseiem o código, expliquem lógica algorítmica óbvia ou atuem como substituto de código claro. Esta proibição aplica-se a código-fonte, arquivos de configuração e **blocos de código dentro de arquivos Markdown**.
+3. **Comentários Explicativos/Narrativos/Freestyle (PROIBIDOS):** Não insira comentários que parafraseiem o código, expliquem lógica algorítmica óbvia ou sejam comentários freestyle/desalinhados. Esta proibição aplica-se a código-fonte, arquivos de configuração, engines, sites VPS, exploits (sem quebrar o exploit) e **blocos de código dentro de arquivos Markdown**.
 
 - **Documentação Formal de Símbolos (Docstrings e Doc-Comments):** Em qualquer linguagem que separe comentários narrativos de documentação formal (ex.: Python, Lisp/Emacs Lisp, Rust, Zig, Elixir, Julia, Go, JSDoc/TSDoc, Javadoc, Doxygen, C# XML, Ruby YARD), essa documentação não é comentário e permanece permitida no topo do módulo, em tipos e em funções ou métodos.
 

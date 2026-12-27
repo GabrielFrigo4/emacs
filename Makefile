@@ -10,12 +10,13 @@ MAKEFLAGS += --no-print-directory -s
 # ----------------------------------------------------------------
 # template:sync:local:end header
 
-PYTHON          ?= python3
-PY_ENV           = PYTHONDONTWRITEBYTECODE=1 PYTHONUTF8=1 PYTHONIOENCODING=utf-8 PYTHON_LAZY_IMPORTS=all
-PY               = $(PY_ENV) $(PYTHON) -B
+_PY_           = python3
+_PY_Windows_NT = python
+PYTHON        ?= $(_PY_$(OS))
+PY               = $(PYTHON) -B -X utf8
 TASKS            = $(PY) .scripts/tasks
-UI               = sh .scripts/ui.sh
-DOCTEST_OPTIONAL = if [ "$$($(TASKS) check-py 2> "/dev/null" || true)" = "ok" ]; then $(TASKS) doctest; else $(UI) info "Python 3.11+ ausente; pulando doctests."; fi
+UI               = $(PY) .scripts/_ui.py
+DOCTEST_OPTIONAL = $(PY) -c "import sys, subprocess; sys.exit(subprocess.call([sys.executable, '-B', '-X', 'utf8', '.scripts/tasks', 'doctest']) if sys.version_info >= (3, 11) else 0)"
 
 LOCAL_PHONY      =
 ACTIONS_REPOS    = .
@@ -89,11 +90,7 @@ lint:
 lint-format: lint
 
 clean:
-	for _r in $(CLEAN_SUBDIRS) ""; do \
-		if [ -n "$$_r" ] && [ -e "$$_r/Makefile" ]; then \
-			(cd "$$_r" && $(MAKE) clean) 2> "/dev/null" || true; \
-		fi; \
-	done
+	$(PY) -c "from pathlib import Path; import subprocess; [subprocess.run([r'$(MAKE)', 'clean'], cwd=d, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for d in '$(CLEAN_SUBDIRS)'.split() if (Path(d) / 'Makefile').exists()]"
 	$(TASKS) clean $(CLEAN_ARGS)
 
 ### ================================

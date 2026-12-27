@@ -449,3 +449,104 @@ def os_icon(
     if not glyph:
         glyph = DEFAULT_OS_ICON
     return f"{glyph} " if trailing_space else glyph
+
+
+def help_header(
+    title: str,
+    suffix: str = "",
+    stream: TextIO | None = None,
+) -> None:
+    """Emit a Makefile help catalog header respecting color capability."""
+    target = sys.stdout if stream is None else stream
+    if has_color(target):
+        white = ANSI_COLORS["white"]
+        reset = ANSI_COLORS["reset"]
+        tail = f" {suffix}" if suffix else ""
+        target.write(f"\n  {white}{title}{reset}{tail}\n")
+    else:
+        tail = f" {suffix}" if suffix else ""
+        target.write(f"\n  {title}{tail}\n")
+    target.write("  ============================================================\n")
+    target.flush()
+
+
+def help_sec(title: str, stream: TextIO | None = None) -> None:
+    """Emit a Makefile help catalog section title."""
+    target = sys.stdout if stream is None else stream
+    if has_color(target):
+        yellow = ANSI_COLORS["yellow"]
+        reset = ANSI_COLORS["reset"]
+        target.write(f"\n  {yellow}{title}{reset}\n")
+    else:
+        target.write(f"\n  {title}\n")
+    target.flush()
+
+
+def help_cmd(cmd: str, desc: str, stream: TextIO | None = None) -> None:
+    """Emit a Makefile help catalog command row."""
+    target = sys.stdout if stream is None else stream
+    if has_color(target):
+        cyan = ANSI_COLORS["cyan_plain"]
+        reset = ANSI_COLORS["reset"]
+        target.write(f"    {cyan}make {cmd:<22}{reset} {desc}\n")
+    else:
+        target.write(f"    make {cmd:<22} {desc}\n")
+    target.flush()
+
+
+def main(argv: list[str] | None = None) -> int:
+    """CLI entrypoint for cross-platform Makefile and script UI output."""
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args:
+        sys.stderr.write(
+            "Uso: _ui.py <step|sub|ok|warn|err|info|sec|banner|help-header|help-sec|help-cmd> [args...]\n"
+        )
+        return 2
+
+    cmd = args[0]
+    rest = args[1:]
+    message = " ".join(rest)
+
+    if cmd == "step":
+        step(message)
+        return 0
+    if cmd == "sub":
+        sub(message)
+        return 0
+    if cmd == "ok":
+        ok(message)
+        return 0
+    if cmd == "warn":
+        warn(message)
+        return 0
+    if cmd == "err":
+        err(message)
+        return 0
+    if cmd == "info":
+        info(message)
+        return 0
+    if cmd in ("sec", "help-sec"):
+        help_sec(message)
+        return 0
+    if cmd == "banner":
+        banner(message)
+        return 0
+    if cmd == "help-header":
+        title = rest[0] if rest else ""
+        meta = rest[1] if len(rest) > 1 else ""
+        help_header(title, meta)
+        return 0
+    if cmd == "help-cmd":
+        name = rest[0] if rest else ""
+        desc = " ".join(rest[1:]) if len(rest) > 1 else ""
+        help_cmd(name, desc)
+        return 0
+
+    sys.stderr.write(
+        "Uso: _ui.py <step|sub|ok|warn|err|info|sec|banner|help-header|help-sec|help-cmd> [args...]\n"
+    )
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
