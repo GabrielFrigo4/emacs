@@ -22,11 +22,10 @@ VALID_TYPES: tuple[str, ...] = (
     "style", "ci", "test", "sec", "init", "build", "perf", "revert",
 )
 SKIP_PREFIXES: tuple[str, ...] = ("Merge ", "Revert ", "fixup!", "squash!")
-SKIP_CLEAN_PREFIXES: tuple[str, ...] = ("Merge", "Revert", "fixup!", "squash!")
 
-_SUBJECT_RX = re.compile(r"^([a-zA-Z]+)(\([a-zA-Z0-9_,.-]+\))?:\s*(.*)$")
+_SUBJECT_RX = re.compile(r"^([a-zA-Z]+)(\([a-zA-Z0-9_,./-]+\))?(!)?:\s*(.*)$")
 _SEMANTIC_RX = re.compile(
-    r"^(?:" + "|".join(VALID_TYPES) + r")(?:\([a-zA-Z0-9_,.-]+\))?:\s+.+"
+    r"^(?:" + "|".join(VALID_TYPES) + r")(?:\([a-zA-Z0-9_,./-]+\))?!?:\s+.+"
 )
 
 
@@ -47,9 +46,10 @@ def normalize_commit_subject(subject: str) -> str:
     if match:
         commit_type = match.group(1).lower()
         scope = match.group(2) or ""
-        rest = match.group(3).strip()
+        bang = match.group(3) or ""
+        rest = match.group(4).strip()
         if commit_type in VALID_TYPES:
-            return f"{commit_type}{scope}: {rest}"
+            return f"{commit_type}{scope}{bang}: {rest}"
     return f"chore: {trimmed}"
 
 
@@ -74,9 +74,9 @@ def normalize_message_file(path: str) -> bool:
         return False
     first_line = lines[0].rstrip("\r\n")
     new_first = normalize_commit_subject(first_line)
-    if new_first == first_line and "\r\n" not in content:
+    if new_first == first_line and "\r" not in content:
         return False
-    first_nl = "\n" if (len(lines) > 1 or content.endswith("\n")) else ""
+    first_nl = "\n" if (len(lines) > 1 or content.endswith(("\n", "\r"))) else ""
     normalized = [new_first + first_nl] + [
         line.rstrip("\r\n") + ("\n" if line.endswith(("\n", "\r")) else "")
         for line in lines[1:]
@@ -99,19 +99,23 @@ def validate_message(content: str) -> list[str]:
         line for line in content.splitlines()
         if not line.lstrip().startswith("#")
     ]
-    clean = " ".join(visible).strip()
-    if clean.startswith(SKIP_CLEAN_PREFIXES):
-        return []
-    if not clean:
+    if not visible:
         return ["❌ [commit-msg] Commit message cannot be empty!"]
-    if len(clean) < 8:
+    subject = visible[0].strip()
+    if subject.startswith(SKIP_PREFIXES):
+        return []
+    if not subject:
+        return ["❌ [commit-msg] Commit message cannot be empty!"]
+    if len(subject) < 8:
         return ["❌ [commit-msg] Commit message too short (minimum 8 characters)."]
-    if not _SEMANTIC_RX.match(clean):
+    if not _SEMANTIC_RX.match(subject):
         return [
             "❌ [commit-msg] Semantic prefix convention violated!",
             "   Allowed formats:",
             "     <type>: <description>",
             "     <type>(<scope>): <description>",
+            "     <type>!: <description>",
+            "     <type>(<scope>)!: <description>",
             f"   Allowed types: {', '.join(VALID_TYPES)}",
             "   Example: 'chore(submodules): update environment and module pointers'",
         ]
@@ -129,8 +133,9 @@ def main(argv: list[str] | None = None) -> int:
     try:
         with open(msg_file, "r", encoding="utf-8", errors="replace") as fp:
             content = fp.read()
-    except OSError:
-        return 0
+    except OSError as exc:
+        sys.stderr.write(f"❌ [commit-msg] Failed to read commit message file: {exc}\n")
+        return 1
     errors = validate_message(content)
     if errors:
         for line in errors:

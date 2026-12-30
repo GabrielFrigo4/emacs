@@ -16,7 +16,6 @@ PYTHON        ?= $(_PY_$(OS))
 PY               = $(PYTHON) -B -X utf8
 TASKS            = $(PY) .scripts/tasks
 UI               = $(PY) .scripts/_ui.py
-DOCTEST_OPTIONAL = $(PY) -c "import sys, subprocess; sys.exit(subprocess.call([sys.executable, '-B', '-X', 'utf8', '.scripts/tasks', 'doctest']) if sys.version_info >= (3, 11) else 0)"
 
 LOCAL_PHONY      =
 ACTIONS_REPOS    = .

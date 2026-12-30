@@ -94,6 +94,8 @@ vimrc             text eol=lf
 *.toml            text eol=lf
 *.xml             text eol=lf
 *.svg             text eol=lf
+*.tmpl            text eol=lf
+*.snippet         text eol=lf
 *.csv             text eol=lf
 *.ini             text eol=lf
 *.conf            text eol=lf
@@ -105,6 +107,7 @@ vimrc             text eol=lf
 # TOOLING, DOTFILES & EXTENSIONLESS TEXT
 # ================================================================
 .prettierrc       text eol=lf
+.prettierignore   text eol=lf
 .clang-format     text eol=lf
 .stylua.toml      text eol=lf
 .clangd           text eol=lf

@@ -42,7 +42,11 @@ def _cmd_conflicts() -> int:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     ).returncode == 0
-    diff_cmd = ["git", "diff", "--check", "HEAD~1..HEAD"] if has_parent else ["git", "diff", "--check"]
+    diff_cmd = (
+        ["git", "diff", "--check", "HEAD~1..HEAD"]
+        if has_parent
+        else ["git", "show", "--check", "--format=", "HEAD"]
+    )
     if subprocess.run(diff_cmd).returncode != 0:
         return 1
     tracked = ls_files()

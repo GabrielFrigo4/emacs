@@ -58,19 +58,27 @@ _GIT_CONFIG_ENV_PREFIXES: tuple[str, ...] = ("GIT_CONFIG_KEY_", "GIT_CONFIG_VALU
 _TOKEN_SPLIT_RX = re.compile(r"[-_]+")
 _DOCTEST_RUNNER = (
     "import doctest, importlib, importlib.util, sys\n"
-    "from pathlib import Path\n"
     "file_path, pkg_root, mod_name = sys.argv[1], sys.argv[2], sys.argv[3]\n"
     "if pkg_root and pkg_root not in sys.path:\n"
     "    sys.path.insert(0, pkg_root)\n"
     "if '.' in mod_name:\n"
     "    mod = importlib.import_module(mod_name)\n"
+    "    res = doctest.testmod(mod, verbose=False)\n"
     "else:\n"
     "    spec = importlib.util.spec_from_file_location('_doctest_target', file_path)\n"
     "    if spec is None or spec.loader is None:\n"
     "        raise SystemExit(1)\n"
     "    mod = importlib.util.module_from_spec(spec)\n"
-    "    spec.loader.exec_module(mod)\n"
-    "res = doctest.testmod(mod, verbose=False)\n"
+    "    prev = sys.modules.get(spec.name)\n"
+    "    sys.modules[spec.name] = mod\n"
+    "    try:\n"
+    "        spec.loader.exec_module(mod)\n"
+    "        res = doctest.testmod(mod, verbose=False)\n"
+    "    finally:\n"
+    "        if prev is None:\n"
+    "            sys.modules.pop(spec.name, None)\n"
+    "        else:\n"
+    "            sys.modules[spec.name] = prev\n"
     "raise SystemExit(1 if res.failed else 0)\n"
 )
 
@@ -96,6 +104,8 @@ def build_test_env(base_env: Mapping[str, str] | None = None) -> dict[str, str]:
         if key not in GIT_LOCAL_ENV_VARS and not key.startswith(_GIT_CONFIG_ENV_PREFIXES)
     }
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["PYTHONUTF8"] = "1"
+    env["PYTHONIOENCODING"] = "utf-8"
     return env
 
 
@@ -159,6 +169,23 @@ def _is_ancestor_dir(candidate_dir: str, staged_dir: str) -> bool:
     return staged_dir == candidate_dir or staged_dir.startswith(f"{candidate_dir}/")
 
 
+def _clean_stem(path: str) -> str:
+    """Return the normalized lowercase module stem without leading underscores."""
+    base = os.path.basename(_norm_posix(path))
+    stem = base[:-3] if base.endswith(".py") else base
+    return stem.lstrip("_.").lower()
+
+
+def _exact_test_target(cand_path: str) -> str:
+    """Return the target stem for ``test_<name>.py`` or ``test-<name>.py``."""
+    base = os.path.basename(_norm_posix(cand_path))
+    stem = base[:-3] if base.endswith(".py") else base
+    for prefix in ("test_", "test-"):
+        if stem.startswith(prefix):
+            return stem[len(prefix):].lower()
+    return ""
+
+
 def find_matching_tests(staged_py: list[str], candidate_tests: list[str]) -> list[str]:
     """Select candidate tests relevant to the staged Python files.
 
@@ -171,22 +198,31 @@ def find_matching_tests(staged_py: list[str], candidate_tests: list[str]) -> lis
     """
     matched: set[str] = set()
     cand_info = [
-        (cand, os.path.dirname(_norm_posix(cand)), _test_stem_tokens(cand))
+        (
+            cand,
+            os.path.dirname(_norm_posix(cand)),
+            _test_stem_tokens(cand),
+            _exact_test_target(cand),
+        )
         for cand in candidate_tests
     ]
+    exact_allowed_generic = GENERIC_TOKENS - {"ui"}
     for raw_staged in staged_py:
         staged = _norm_posix(raw_staged)
         if not staged.endswith(".py"):
             continue
         staged_dir = os.path.dirname(staged)
         staged_tokens = _path_tokens(staged)
+        staged_stem = _clean_stem(staged)
         staged_is_test = os.path.basename(staged).startswith(("test_", "test-"))
-        for cand, cand_dir, cand_tokens in cand_info:
+        for cand, cand_dir, cand_tokens, cand_target in cand_info:
             if staged == cand:
                 matched.add(cand)
             elif staged_is_test:
                 continue
             elif _is_ancestor_dir(cand_dir, staged_dir):
+                matched.add(cand)
+            elif staged_stem and staged_stem == cand_target and staged_stem not in exact_allowed_generic:
                 matched.add(cand)
             elif staged_tokens and cand_tokens and (staged_tokens & cand_tokens):
                 matched.add(cand)

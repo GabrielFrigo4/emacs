@@ -14,9 +14,42 @@ import sys
 
 from lib.policy import PRETTIER_EXTS
 
-_LUAC_RX = re.compile(r"^luac(\d+)\.(\d+)$")
+_LUAC_RX = re.compile(r"^luac(\d+)\.(\d+)(?:\.exe)?$", re.IGNORECASE)
+_SHEBANG_INTERP_RX = re.compile(
+    r"^#!\s*(?:/usr/bin/env\s+(?:(?:-\S+|[A-Za-z_]\w*=\S*)\s+)*)?(?:[^\s]*/)?(sh|bash|zsh|ksh|fish|python\d*(?:\.\d+)*)\b"
+)
 _SHELL_NAMES = ("sh", "bash", "zsh", "ksh", "fish")
+_SKIP_DIRS = frozenset({"node_modules", ".venv", "venv"})
 _PRETTIER_CHUNK = 100
+
+
+def _is_ignored_win_shell(cand: str) -> bool:
+    """Return True for WSL bash or WindowsApps stubs on Windows."""
+    if os.name != "nt":
+        return False
+    low = cand.replace("/", "\\").lower()
+    return "\\system32\\bash.exe" in low or "\\windowsapps\\" in low
+
+
+def _iter_shell_candidates(name: str) -> list[str]:
+    """Collect candidate interpreter paths for ``name`` across platforms."""
+    candidates: list[str] = []
+    direct = shutil.which(name)
+    if direct:
+        candidates.append(direct)
+    if os.name == "nt":
+        for directory in os.environ.get("PATH", "").split(os.pathsep):
+            if not directory:
+                continue
+            for ext in (".exe", ""):
+                cand = os.path.join(directory, f"{name}{ext}")
+                if cand not in candidates:
+                    candidates.append(cand)
+    else:
+        for cand in (f"/usr/bin/{name}", f"/bin/{name}"):
+            if cand not in candidates:
+                candidates.append(cand)
+    return candidates
 
 
 def resolve_shell(name: str) -> str | None:
@@ -28,13 +61,18 @@ def resolve_shell(name: str) -> str | None:
     Returns:
         Absolute path to a functional shell interpreter, or ``None``.
     """
-    for cand in (shutil.which(name), f"/usr/bin/{name}", f"/bin/{name}"):
+    for cand in _iter_shell_candidates(name):
+        if _is_ignored_win_shell(cand):
+            continue
         if cand and os.path.isfile(cand):
-            res = subprocess.run(
-                [cand, "-n", "-c", ":"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
+            try:
+                res = subprocess.run(
+                    [cand, "-n", "-c", ":"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                continue
             if res.returncode == 0:
                 return cand
     return None
@@ -105,44 +143,49 @@ def classify_targets(tracked: list[str], sh_compat: bool) -> dict[str, list[str]
         (".bash", "bash"),
     )
     for path in tracked:
-        if "node_modules/" in path or ".venv/" in path or not os.path.isfile(path):
+        norm = path.replace("\\", "/")
+        parts = norm.split("/")[:-1]
+        if any(part in _SKIP_DIRS for part in parts) or not os.path.isfile(path):
             continue
-        matched_key = next((key for suffix, key in ext_map if path.endswith(suffix)), None)
+        matched_key = next((key for suffix, key in ext_map if norm.endswith(suffix)), None)
         if matched_key is not None:
             buckets[matched_key].append(path)
             continue
-        if not (path.endswith(".sh") or path.startswith((".githooks/", ".scripts/"))):
+        if not (norm.endswith(".sh") or norm.startswith((".githooks/", ".scripts/"))):
             continue
         try:
             with open(path, "rb") as fp:
                 first = fp.readline().decode("utf-8", "replace").strip()
         except OSError:
             continue
-        if path.startswith(".scripts/") and not path.endswith(".sh"):
-            if not (first.startswith("#!") and any(shell in first for shell in _SHELL_NAMES)):
-                continue
-        if path.startswith(".githooks/") or first in ("#!/usr/bin/env sh", "#!/bin/sh"):
-            buckets["sh"].append(path)
-        if "zsh" in first:
-            buckets["zsh"].append(path)
-        elif "bash" in first:
-            buckets["bash"].append(path)
-        elif "ksh" in first:
-            buckets["ksh"].append(path)
-        elif "fish" in first:
-            buckets["fish"].append(path)
-        elif "python" in first:
+        sb_match = _SHEBANG_INTERP_RX.match(first)
+        interp = sb_match.group(1) if sb_match else ""
+        if interp.startswith("python"):
+            buckets["py"].append(path)
             continue
+        if norm.startswith(".scripts/") and not norm.endswith(".sh"):
+            if interp not in _SHELL_NAMES:
+                continue
+        if interp == "zsh":
+            buckets["zsh"].append(path)
+        elif interp == "bash":
+            buckets["bash"].append(path)
+        elif interp == "ksh":
+            buckets["ksh"].append(path)
+        elif interp == "fish":
+            buckets["fish"].append(path)
+        elif interp == "sh" or norm.startswith(".githooks/"):
+            buckets["sh"].append(path)
         else:
-            segs = f"/{path}"
-            is_bash = "/bash/" in segs or path.endswith("bash.sh")
-            is_zsh = "/zsh/" in segs or path.endswith("zsh.sh")
-            is_ksh = "/ksh/" in segs or path.endswith("ksh.sh")
+            segs = f"/{norm}"
+            is_bash = "/bash/" in segs or norm.endswith("bash.sh")
+            is_zsh = "/zsh/" in segs or norm.endswith("zsh.sh")
+            is_ksh = "/ksh/" in segs or norm.endswith("ksh.sh")
             if not is_bash and not is_ksh:
                 buckets["zsh"].append(path)
             if not is_zsh and not is_ksh:
                 buckets["bash"].append(path)
-            if is_ksh or path.startswith(("core/", "library/")):
+            if is_ksh or norm.startswith(("core/", "library/")):
                 buckets["ksh"].append(path)
             if sh_compat and not (is_zsh or is_bash or is_ksh) and path not in buckets["sh"]:
                 buckets["sh"].append(path)
@@ -205,24 +248,28 @@ def find_prettier_targets(
     return [
         path for path in paths
         if attrs.get(path, {}).get("filter") != "git-crypt"
-        and "node_modules/" not in path
-        and ".venv/" not in path
+        and not any(part in _SKIP_DIRS for part in path.replace("\\", "/").split("/")[:-1])
         and os.path.isfile(path)
-        and path.endswith(PRETTIER_EXTS)
+        and path.lower().endswith(PRETTIER_EXTS)
     ]
+
+
+def _wrap_script_cmd(bin_path: str) -> list[str]:
+    """Wrap ``.ps1`` shims with ``pwsh``/``powershell`` for direct subprocess execution."""
+    if bin_path.lower().endswith(".ps1"):
+        pwsh = shutil.which("pwsh") or shutil.which("powershell") or "pwsh"
+        return [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", bin_path]
+    return [bin_path]
 
 
 def resolve_prettier_cmd() -> list[str] | None:
     """Return the base command vector to invoke Prettier, or ``None`` if absent."""
     prettier_bin = shutil.which("prettier")
     if prettier_bin:
-        if prettier_bin.lower().endswith(".ps1"):
-            pwsh = shutil.which("pwsh") or shutil.which("powershell") or "pwsh"
-            return [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", prettier_bin]
-        return [prettier_bin]
+        return _wrap_script_cmd(prettier_bin)
     npx_bin = shutil.which("npx")
     if npx_bin:
-        return [npx_bin, "--no-install", "prettier"]
+        return [*_wrap_script_cmd(npx_bin), "--no-install", "prettier"]
     return None
 
 
@@ -268,9 +315,13 @@ def run_prettier(
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             if res.returncode != 0:
+                detail = (res.stderr or "").strip()
+                suffix = f": {detail}" if detail else ""
                 sys.stderr.write(
-                    f"⚠️  [{label}] prettier failed (exit {res.returncode}); check formatting before pushing.\n"
+                    f"⚠️  [{label}] prettier failed (exit {res.returncode}){suffix}\n"
                 )
     return 0

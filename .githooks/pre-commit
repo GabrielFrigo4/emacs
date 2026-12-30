@@ -17,7 +17,7 @@ cd "${_repo_root}"
 _is_valid_py() {
 	[ -f "$1" ] && [ -x "$1" ] || return 1
 	case "$1" in
-		*/WindowsApps/*|*\\WindowsApps\\*) return 1 ;;
+		*/[Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss]/*|*\\[Ww][Ii][Nn][Dd][Oo][Ww][Ss][Aa][Pp][Pp][Ss]\\*) return 1 ;;
 	esac
 	"$1" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' > "/dev/null" 2>&1
 }
@@ -28,7 +28,7 @@ _resolve_py() {
 		while [ -n "${_rest}" ]; do
 			_dir="${_rest%%:*}"
 			_rest="${_rest#*:}"
-			[ -n "${_dir}" ] || _dir="."
+			[ -n "${_dir}" ] || continue
 			_bin="${_dir}/${_name}"
 			if _is_valid_py "${_bin}"; then
 				printf '%s\n' "${_bin}"

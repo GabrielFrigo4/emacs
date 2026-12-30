@@ -50,8 +50,11 @@ _VAULT_SECRET_DIRS: frozenset[str] = frozenset({
     "keys", "config", "network", "servers", "tokens", "ssh",
 })
 _DOCTEST_PRUNE: frozenset[str] = IGNORE_TEST_DIRS | frozenset({"Open Source", "OSS"})
-_PIPE_DIRTY_RX = re.compile("\x1b\\[|[\ue000-\uf8ff]")
-_HELP_CMD_RX = re.compile(r'_ui_help_cmd\s+"([^"]+)"\s+"([^"]+)"')
+_PIPE_DIRTY_RX = re.compile(
+    r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[()][A-Za-z0-9]|[@-Z\\-_])"
+    r"|[\ue000-\uf8ff\U000f0000-\U0010ffff]"
+)
+_HELP_CMD_RX = re.compile(r'(?:_ui_help_cmd|\$\(UI\)\s+help-cmd)\s+"([^"]+)"\s+"([^"]+)"')
 _PHONY_RX = re.compile(r"^\.PHONY:\s*(.+)$", re.MULTILINE)
 _ACTION_CHOICES: tuple[str, ...] = (
     "summary", "audit", "logs-failed", "logs-all", "rerun", "cancel",
@@ -181,12 +184,25 @@ def _cmd_hooks(repos: list[str]) -> int:
                 if entry.is_file() and not entry.is_symlink():
                     _safe_chmod(entry, mode)
         if (repo_path / ".git").exists():
-            subprocess.run(
-                ["git", "-C", str(repo_path), "config", "core.hooksPath", ".githooks"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-            )
             label = repo_path.resolve().name if raw_repo == "." else raw_repo
+            try:
+                res = subprocess.run(
+                    ["git", "-C", str(repo_path), "config", "core.hooksPath", ".githooks"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                )
+            except FileNotFoundError:
+                _print_err("git não encontrado no PATH.")
+                return 1
+            if res.returncode != 0:
+                detail = (res.stderr or "").strip()
+                _print_err(
+                    f"{label}: falha ao configurar core.hooksPath ({detail or f'exit {res.returncode}'})"
+                )
+                return res.returncode
             _print_ok(f"{label}: core.hooksPath -> .githooks")
         elif hooks_dir.is_dir():
             label = repo_path.resolve().name if raw_repo == "." else raw_repo
@@ -299,7 +315,7 @@ def _is_doctest_eligible(path: str) -> bool:
     if norm.startswith(".scripts/audit/") or "/.scripts/audit/" in norm:
         return False
     parts = [part for part in norm.split("/")[:-1] if part and part != "."]
-    return not any(part in IGNORE_TEST_DIRS for part in parts) and os.path.isfile(norm)
+    return not any(part in _DOCTEST_PRUNE for part in parts) and os.path.isfile(norm)
 
 
 def _walk_python_files(root_dir: Path, is_vault: bool) -> list[str]:
@@ -314,7 +330,11 @@ def _walk_python_files(root_dir: Path, is_vault: bool) -> list[str]:
         ]
         for fname in sorted(files):
             if fname.endswith(".py"):
-                found.append(os.path.relpath(root_path / fname, Path.cwd()))
+                full = root_path / fname
+                try:
+                    found.append(os.path.relpath(full, Path.cwd()))
+                except ValueError:
+                    found.append(str(full))
     return found
 
 
@@ -382,6 +402,8 @@ def _cmd_check_bytecode() -> int:
                 continue
             if dname == "__pycache__":
                 hits.append(os.path.relpath(root_path / dname, cwd))
+                continue
+            if (root_path / dname / ".git").exists():
                 continue
             kept.append(dname)
         dirs[:] = kept
@@ -465,9 +487,14 @@ def _cmd_test() -> int:
     env = _child_env()
     for rel_dir in _UNITTEST_DIRS:
         candidate = Path(rel_dir)
-        if candidate.is_dir() and any(candidate.glob("test_*.py")):
+        if not candidate.is_dir():
+            continue
+        for test_file in sorted(candidate.rglob("test_*.py")):
             rc = subprocess.run(
-                [sys.executable, "-B", "-m", "unittest", "discover", "-s", rel_dir, "-p", "test_*.py", "-v"],
+                [
+                    sys.executable, "-B", "-m", "unittest", "discover",
+                    "-s", str(test_file.parent), "-p", test_file.name, "-v",
+                ],
                 env=env,
             ).returncode
             if rc != 0:

@@ -10,11 +10,11 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
+from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 EXPECTED_WORKFLOWS = (
     ".github/workflows/latex-pdf.yml",
@@ -45,6 +45,8 @@ def _cmd_collect() -> int:
     raw = subprocess.check_output(
         ["gh", "api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100"],
         text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     latest_by_path: dict[str, dict[str, object]] = {}
     for run in json.loads(raw).get("workflow_runs", []):
@@ -104,15 +106,33 @@ def _collect_release_map(dist_pdfs: set[str]) -> list[tuple[str, str]]:
     txt = makefile.read_text(encoding="utf-8", errors="ignore")
     if not any(line.startswith("release-map:") for line in txt.splitlines()):
         return []
-    out = subprocess.check_output(["make", "-s", "release-map"], text=True)
+    out = subprocess.check_output(
+        ["make", "-s", "release-map"],
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     entries: list[tuple[str, str]] = []
     for raw_line in out.splitlines():
         if "\t" not in raw_line:
             continue
         src_path, pdf_name = [part.strip() for part in raw_line.split("\t", 1)]
         if pdf_name in dist_pdfs:
-            entries.append((src_path.lstrip("./"), pdf_name))
+            entries.append((src_path.removeprefix("./"), pdf_name))
     return entries
+
+
+def _resolve_tz(tz_name: str):
+    """Resolve ``tz_name`` via ``ZoneInfo``, falling back to UTC if tzdata is absent."""
+    try:
+        return ZoneInfo(tz_name), tz_name
+    except (ZoneInfoNotFoundError, KeyError, ValueError):
+        return timezone.utc, "UTC"
+
+
+def _pdf_link(base_url: str, pdf_name: str, emoji: str) -> str:
+    """Format a Markdown download bullet with a URL-quoted PDF filename."""
+    return f"- {emoji} [`{pdf_name}`]({base_url}/{quote(pdf_name)})"
 
 
 def _cmd_notes() -> int:
@@ -126,7 +146,12 @@ def _cmd_notes() -> int:
     section_heading = os.environ.get("RELEASE_SECTION_HEADING", "## 📦 Arquivos Disponíveis para Download")
     default_bucket = os.environ.get("RELEASE_DEFAULT_BUCKET", "Documentos")
     emoji = os.environ.get("RELEASE_EMOJI", "📄")
-    now_str = datetime.now(ZoneInfo(tz_name)).strftime("%d/%m/%Y %H:%M")
+    tz_obj, resolved_tz = _resolve_tz(tz_name)
+    tz_label = os.environ.get(
+        "RELEASE_TZ_LABEL",
+        "Horário de Brasília" if resolved_tz == "America/Sao_Paulo" else resolved_tz,
+    )
+    now_str = datetime.now(tz_obj).strftime("%d/%m/%Y %H:%M")
 
     dist_pdfs = {p.name for p in Path("dist").glob("*.pdf")}
     mapped = _collect_release_map(dist_pdfs)
@@ -135,7 +160,7 @@ def _cmd_notes() -> int:
         heading, "", description, cta, "",
         f"- **Repositório:** `{repo}`",
         f"- **Commit:** `{sha}`",
-        f"- **Data de Geração:** `{now_str} (Horário de Brasília)`",
+        f"- **Data de Geração:** `{now_str} ({tz_label})`",
         f"- **{total_label}:** `{len(dist_pdfs)} PDF(s)`",
         "", "---", "", section_heading, "",
     ]
@@ -159,15 +184,15 @@ def _cmd_notes() -> int:
             title_top = top if any(c.isupper() for c in top) else top.capitalize()
             lines.extend([f"### 📂 {title_top}", ""])
             for pdf_name in sorted(set(direct.get(top, []))):
-                lines.append(f"- {emoji} [`{pdf_name}`]({base_url}/{pdf_name})")
+                lines.append(_pdf_link(base_url, pdf_name, emoji))
             for sub in sorted(tree.get(top, {})):
                 lines.append(f"- **{sub}/**")
                 for pdf_name in sorted(set(tree[top][sub])):
-                    lines.append(f"  - {emoji} [`{pdf_name}`]({base_url}/{pdf_name})")
+                    lines.append("  " + _pdf_link(base_url, pdf_name, emoji))
             lines.append("")
     else:
         for pdf_name in sorted(dist_pdfs):
-            lines.append(f"- {emoji} [`{pdf_name}`]({base_url}/{pdf_name})")
+            lines.append(_pdf_link(base_url, pdf_name, emoji))
         lines.append("")
 
     Path("release_note.md").write_text("\n".join(lines).rstrip() + "\n", encoding="utf-8")
@@ -180,12 +205,37 @@ def _cmd_publish() -> int:
     if not pdfs:
         print("Erro: Nenhum PDF em dist/ para publicar.", file=sys.stderr)
         return 1
-    subprocess.run(["gh", "release", "delete", "latest", "--cleanup-tag", "--yes"], check=False)
-    time.sleep(3)
-    subprocess.run(
-        ["gh", "release", "create", "latest", "--title", title, "--notes-file", "release_note.md", "--target", target_sha, *pdfs],
-        check=True,
-    )
+    exists = subprocess.run(
+        ["gh", "release", "view", "latest"],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    ).returncode == 0
+    if exists:
+        subprocess.run(
+            ["gh", "release", "upload", "latest", *pdfs, "--clobber"],
+            check=True,
+        )
+        subprocess.run(
+            [
+                "gh", "release", "edit", "latest",
+                "--title", title,
+                "--notes-file", "release_note.md",
+                "--target", target_sha,
+            ],
+            check=True,
+        )
+    else:
+        subprocess.run(
+            [
+                "gh", "release", "create", "latest",
+                "--title", title,
+                "--notes-file", "release_note.md",
+                "--target", target_sha,
+                *pdfs,
+            ],
+            check=True,
+        )
     return 0
 
 

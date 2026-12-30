@@ -70,11 +70,14 @@ _OCTAL_001 = chr(92) + "001"
 _REDIR_RX = re.compile(">" + r"\s*/dev/null")
 _USER_PREFIX = "gab" + "riel"
 _PATH_RX = re.compile(
-    rf"(/home/{_USER_PREFIX}|/Users/{_USER_PREFIX}|C:\\+Users\\+{_USER_PREFIX}|{_USER_PREFIX}f@)",
+    rf"(/home/{_USER_PREFIX}|/Users/{_USER_PREFIX}|C:[\\/]+Users[\\/]+{_USER_PREFIX}|{_USER_PREFIX}f@)",
     re.IGNORECASE,
 )
 _LEAKED_RX = re.compile(
-    r"(\.DS_Store|vault_env_.*\.bat|\.bak$|~$|\.tmp$|\.swp$|Thumbs\.db|\.py[cod]$)"
+    r"^(?:\.DS_Store|Thumbs\.db|vault_env_.*\.bat)$|\.(?:bak|tmp|swp|py[cod])$|~$"
+)
+_VALID_SHEBANG_RX = re.compile(
+    rb"^#!(?:/usr/bin/env|/usr/libexec/flua|/sbin/openrc-run)(?:[ \t\r\n]|$)"
 )
 _CONFLICT_PREFIXES: tuple[str, str] = ("<" * 7 + " ", ">" * 7 + " ")
 
@@ -185,12 +188,12 @@ def is_prohibited_artifact(path: str) -> bool:
     >>> is_prohibited_artifact("src/app.py")
     False
     """
-    if "node_modules/" in path or ".venv/" in path:
+    parts = path.replace("\\", "/").split("/")
+    if any(part in ("node_modules", ".venv", "venv") for part in parts[:-1]):
         return False
     return bool(
-        _LEAKED_RX.search(os.path.basename(path))
-        or "vault_env_" in path
-        or "__pycache__" in path.split("/")
+        _LEAKED_RX.search(parts[-1])
+        or "__pycache__" in parts
     )
 
 
@@ -253,7 +256,7 @@ def _normalize_text_file(path: str, info: dict[str, str]) -> None:
         if force_lf:
             nl = "\n" if line.endswith(("\n", "\r")) else ""
         else:
-            nl = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+            nl = "\r\n" if line.endswith(("\r\n", "\n", "\r")) else ""
         cleaned = body + nl
         if cleaned != line:
             changed = True
@@ -294,8 +297,16 @@ def heal_staged_files(
         path for path in git_z("diff", "--cached", "-z", "--name-only", "--diff-filter=ACMR")
         if os.path.isfile(path)
     ]
-    staged_attrs = check_attrs(staged_acm)
-    for path in staged_acm:
+    unstaged_dirty = set(git_z("diff", "-z", "--name-only"))
+    skipped_partial = [path for path in staged_acm if path in unstaged_dirty]
+    if skipped_partial:
+        sys.stderr.write(
+            f"⚠️  [pre-commit] Skipping auto-heal on {len(skipped_partial)} partially staged file(s) with unstaged edits.\n"
+        )
+    healable = [path for path in staged_acm if path not in unstaged_dirty]
+
+    staged_attrs = check_attrs(healable)
+    for path in healable:
         info = staged_attrs.get(path, {})
         if info.get("filter") == "git-crypt" or info.get("binary") == "set":
             continue
@@ -303,8 +314,8 @@ def heal_staged_files(
             _normalize_text_file(path, info)
 
     prettier_targets = [
-        path for path in staged_acm
-        if path.endswith(PRETTIER_EXTS)
+        path for path in healable
+        if path.lower().endswith(PRETTIER_EXTS)
         and staged_attrs.get(path, {}).get("filter") != "git-crypt"
     ]
     if prettier_targets:
@@ -319,22 +330,25 @@ def heal_staged_files(
                 _safe_chmod(path, 0o600)
 
     if os.path.isfile(".scripts/audit/banners.py"):
-        sh_staged = [path for path in staged_acm if path.endswith(".sh")]
-        if sh_staged:
+        sh_staged = [path for path in healable if path.lower().endswith(".sh")]
+        for idx in range(0, len(sh_staged), 100):
+            chunk = sh_staged[idx:idx + 100]
             subprocess.run(
-                [sys.executable, "-B", ".scripts/audit/banners.py", "--fix", *sh_staged],
+                [sys.executable, "-B", ".scripts/audit/banners.py", "--fix", *chunk],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
             if vault_flag:
-                for path in sh_staged:
+                for path in chunk:
                     _safe_chmod(path, _target_mode(path, True))
 
-    if staged_acm:
-        dirty = git_z("diff", "-z", "--name-only", "--", *staged_acm)
-        if dirty:
+    if healable:
+        healed_dirty = sorted(set(git_z("diff", "-z", "--name-only")) & set(healable))
+        if healed_dirty:
+            payload = b"\0".join(path.encode("utf-8") for path in healed_dirty) + b"\0"
             subprocess.run(
-                ["git", "add", "--", *dirty],
+                ["git", "add", "--pathspec-from-file=-", "--pathspec-file-nul"],
+                input=payload,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
             )
@@ -349,7 +363,7 @@ def audit_conflict_markers(
     file_attrs = check_attrs(tracked, ("filter", "binary")) if attrs is None else attrs
     errors: list[str] = []
     for path in tracked:
-        if not os.path.isfile(path) or path.endswith(BINARY_SKIP_EXTS):
+        if not os.path.isfile(path) or path.lower().endswith(BINARY_SKIP_EXTS):
             continue
         info = file_attrs.get(path, {})
         if info.get("filter") == "git-crypt" or info.get("binary") == "set":
@@ -383,10 +397,10 @@ def audit_modes_and_eol() -> tuple[list[str], list[str], list[str], dict[str, di
     tracked_attrs = check_attrs(tracked)
     crlf_errors: list[str] = []
     for path in tracked:
-        if not os.path.isfile(path):
+        if not os.path.isfile(path) or path.lower().endswith(BINARY_SKIP_EXTS):
             continue
         info = tracked_attrs.get(path, {})
-        if info.get("filter") == "git-crypt":
+        if info.get("filter") == "git-crypt" or info.get("binary") == "set":
             continue
         if info.get("eol") == "lf":
             try:
@@ -444,14 +458,14 @@ def audit_static_policy(
         is_shell_src = ext_l in SHELL_SRC_EXTS or path.startswith(".githooks/")
         is_code = (
             ext_l in CODE_EXTS
-            or path in MAKEFILE_NAMES
+            or os.path.basename(path) in MAKEFILE_NAMES
             or path.startswith((".githooks/", ".scripts/", ".github/"))
         )
         if is_code or path in staged:
             try:
                 with open(path, "rb") as fp:
                     first_line = fp.readline()
-                if first_line.startswith(b"#!") and not first_line.startswith((b"#!/usr/bin/env", b"#!/usr/libexec/flua")):
+                if first_line.startswith(b"#!") and not _VALID_SHEBANG_RX.match(first_line):
                     decoded = first_line.decode("utf-8", "replace").strip()
                     results["shebang"].append(f"{path}: {decoded}")
             except OSError:
@@ -508,7 +522,13 @@ def audit_vault_encryption(
     plain_leaks: list[str] = []
     git_crypt_bin = shutil.which("git-crypt")
     if git_crypt_bin:
-        gc_res = subprocess.run([git_crypt_bin, "status"], capture_output=True, text=True)
+        gc_res = subprocess.run(
+            [git_crypt_bin, "status"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
         if gc_res.returncode == 0:
             prefix = "not encrypted: "
             for line in gc_res.stdout.splitlines():
