@@ -4008,9 +4008,9 @@ With interactive prefix argument, choose BACKEND explicitly."
           (delq nil
                 (list (getenv "CP_TEMPLATES_DIR")
                       (expand-file-name "Training/Algorithms" ws-root)
-                      (expand-file-name "Training/Marathon" ws-root)
+                      (expand-file-name "Training/ICPC" ws-root)
                       (expand-file-name "Workspace/Training/Algorithms" home)
-                      (expand-file-name "Workspace/Training/Marathon" home)))))
+                      (expand-file-name "Workspace/Training/ICPC" home)))))
     (delete-dups (seq-filter #'file-directory-p candidates))))
 
 (defun cp/new-problem (name &optional lang)

@@ -475,7 +475,7 @@
 (ert-deftest test-cp-org/templates-dir-resolution ()
   "Verify CP template directory discovery via WORKSPACE_DIR."
   (let* ((tmp (make-temp-file "emacs-cp-dirs-" t))
-         (ws-m (expand-file-name "Training/Marathon" tmp)))
+         (ws-m (expand-file-name "Training/ICPC" tmp)))
     (unwind-protect
         (progn
           (make-directory ws-m t)
