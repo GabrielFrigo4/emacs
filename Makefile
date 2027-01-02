@@ -10,12 +10,30 @@ MAKEFLAGS += --no-print-directory -s
 # ----------------------------------------------------------------
 # template:sync:local:end header
 
-_PY_           = python3
-_PY_Windows_NT = python
-PYTHON        ?= $(_PY_$(OS))
-PY               = $(PYTHON) -B -X utf8
-TASKS            = $(PY) .scripts/tasks
-UI               = $(PY) .scripts/_ui.py
+_PY_                 = python3
+_PY_Windows_NT       = python
+PYTHON              ?= $(_PY_$(OS))
+PY                   = $(PYTHON) -B -X utf8
+TASKS                = $(PY) .scripts/tasks
+_MODE_WIN_           = PY
+_MODE_WIN_UCRT64     = SH
+_MODE_WIN_MSYS       = SH
+_MODE_WIN_MINGW64    = SH
+_MODE_WIN_MINGW32    = SH
+_MODE_WIN_CLANG64    = SH
+_MODE_WIN_CLANGARM64 = SH
+_MODE_               = SH
+_MODE_Windows_NT     = $(_MODE_WIN_$(MSYSTEM))
+_MODE                = $(_MODE_$(OS))
+_UI_SH               = sh .scripts/ui.sh
+_UI_PY               = $(PY) .scripts/_ui.py
+UI                  ?= $(_UI_$(_MODE))
+_NL_SH               = printf '\n'
+_NL_PY               = $(PY) -c "print()"
+_NL                  = $(_NL_$(_MODE))
+_DOC_SH              = if command -v $(PYTHON) > "/dev/null" 2>&1 && [ "$$($(TASKS) check-py 2> "/dev/null" || true)" = "ok" ]; then $(TASKS) doctest; else $(UI) info "Python 3.11+ ausente; pulando doctests."; fi
+_DOC_PY              = $(PY) -c "import sys, subprocess; sys.exit(subprocess.call([sys.executable, '-B', '-X', 'utf8', '.scripts/tasks', 'doctest']) if sys.version_info >= (3, 11) else 0)"
+DOCTEST_OPTIONAL     = $(_DOC_$(_MODE))
 
 LOCAL_PHONY      =
 ACTIONS_REPOS    = .
