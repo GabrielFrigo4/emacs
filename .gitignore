@@ -43,6 +43,7 @@ $RECYCLE.BIN/
 # BUILD OUTPUTS & DEPENDENCY CACHES
 # ================================================================
 bin/
+!/bin/
 build/
 dist/
 out/
@@ -83,6 +84,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 core
+!core/
 *.core
 vgcore.*
 
